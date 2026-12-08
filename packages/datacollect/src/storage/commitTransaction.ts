@@ -31,8 +31,15 @@ export function commitTransaction(transaction: IDBTransaction): Promise<void> {
       else resolve();
     };
     transaction.oncomplete = () => finish();
-    transaction.onerror = () =>
+    transaction.onerror = (event) => {
+      // preventDefault() on a ConstraintError keeps the transaction alive.
+      // The DOM sets defaultPrevented; fake-indexeddb sets canceled instead.
+      const canceled =
+        event.defaultPrevented ||
+        (event as Event & { canceled?: boolean }).canceled === true;
+      if (canceled) return;
       finish(transaction.error ?? new DOMException("IndexedDB transaction failed"));
+    };
     transaction.onabort = () =>
       finish(transaction.error ?? new DOMException("IndexedDB transaction aborted"));
   });
