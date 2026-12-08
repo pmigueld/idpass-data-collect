@@ -135,11 +135,11 @@ export class LegacyAdapterWrapper implements ExternalSyncAdapterV2 {
     }
   }
 
-  async pull(_since?: string): Promise<SyncResult> {
+  async pull(since?: string): Promise<SyncResult> {
     const startTime = Date.now();
     try {
       if (typeof this.legacyAdapter.pullData === "function") {
-        await this.legacyAdapter.pullData();
+        await this.legacyAdapter.pullData(undefined, since);
       }
       return emptySyncResult(Date.now() - startTime);
     } catch (error) {

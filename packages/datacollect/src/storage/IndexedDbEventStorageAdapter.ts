@@ -19,6 +19,7 @@
 
 import { AuditLogEntry, EventStorageAdapter, FormSubmission, SyncLevel } from "../interfaces/types";
 import type { EffectiveScopeBody } from "../interfaces/scope";
+import { commitTransaction } from "./commitTransaction";
 import { createLogger } from "../utils/logger";
 
 const log = createLogger("IndexedDbEventStorageAdapter");
@@ -138,27 +139,34 @@ export class IndexedDbEventStorageAdapter implements EventStorageAdapter {
     const transaction = this.db.transaction(["events"], "readwrite");
     const objectStore = transaction.objectStore("events");
     const guids: string[] = [];
+    const committed = commitTransaction(transaction);
 
-    for (const event of events) {
-      const request = objectStore.put({ ...event });
-      await new Promise<void>((resolve, reject) => {
-        request.onsuccess = () => {
-          guids.push(event.guid);
-          resolve();
-        };
-        request.onerror = (e) => {
-          // Silently skip duplicates (unique guid index constraint),
-          // matching Postgres onConflictDoNothing behavior.
-          if (request.error?.name === "ConstraintError") {
-            e.preventDefault(); // prevent transaction abort
+    try {
+      for (const event of events) {
+        const request = objectStore.put({ ...event });
+        await new Promise<void>((resolve, reject) => {
+          request.onsuccess = () => {
+            guids.push(event.guid);
             resolve();
-            return;
-          }
-          reject(request.error);
-        };
-      });
+          };
+          request.onerror = (e) => {
+            // Silently skip duplicates (unique guid index constraint),
+            // matching Postgres onConflictDoNothing behavior.
+            if (request.error?.name === "ConstraintError") {
+              e.preventDefault(); // prevent transaction abort
+              resolve();
+              return;
+            }
+            reject(request.error);
+          };
+        });
+      }
+      await committed;
+      return guids;
+    } catch (error) {
+      await committed.catch(() => undefined);
+      throw error;
     }
-    return guids;
   }
 
   /**
@@ -207,13 +215,20 @@ export class IndexedDbEventStorageAdapter implements EventStorageAdapter {
 
     const transaction = this.db.transaction(["auditLog"], "readwrite");
     const objectStore = transaction.objectStore("auditLog");
+    const committed = commitTransaction(transaction);
 
-    for (const entry of entries) {
-      const request = objectStore.put(entry);
-      await new Promise<void>((resolve, reject) => {
-        request.onsuccess = () => resolve();
-        request.onerror = () => reject(request.error);
-      });
+    try {
+      for (const entry of entries) {
+        const request = objectStore.put(entry);
+        await new Promise<void>((resolve, reject) => {
+          request.onsuccess = () => resolve();
+          request.onerror = () => reject(request.error);
+        });
+      }
+      await committed;
+    } catch (error) {
+      await committed.catch(() => undefined);
+      throw error;
     }
   }
 
@@ -260,17 +275,13 @@ export class IndexedDbEventStorageAdapter implements EventStorageAdapter {
       throw new Error("IndexedDB is not initialized");
     }
 
-    const clearEvents = this.db.transaction(["events"], "readwrite").objectStore("events").clear();
-    await new Promise<void>((resolve, reject) => {
-      clearEvents.onsuccess = () => resolve();
-      clearEvents.onerror = () => reject(clearEvents.error);
-    });
+    const eventsTransaction = this.db.transaction(["events"], "readwrite");
+    eventsTransaction.objectStore("events").clear();
+    await commitTransaction(eventsTransaction);
 
-    const clearAuditLog = this.db.transaction(["auditLog"], "readwrite").objectStore("auditLog").clear();
-    await new Promise<void>((resolve, reject) => {
-      clearAuditLog.onsuccess = () => resolve();
-      clearAuditLog.onerror = () => reject(clearAuditLog.error);
-    });
+    const auditTransaction = this.db.transaction(["auditLog"], "readwrite");
+    auditTransaction.objectStore("auditLog").clear();
+    await commitTransaction(auditTransaction);
   }
 
   /**
@@ -282,28 +293,38 @@ export class IndexedDbEventStorageAdapter implements EventStorageAdapter {
    * @throws {Error} If IndexedDB is not initialized or the update operation fails.
    */
   async updateEventSyncLevel(id: string, syncLevel: SyncLevel): Promise<void> {
+    if (!this.db) {
+      throw new Error("IndexedDB is not initialized");
+    }
+
+    const transaction = this.db.transaction(["events"], "readwrite");
+    const store = transaction.objectStore("events");
+    const index = store.index("entityGuid");
+    const request = index.openCursor(IDBKeyRange.only(id));
+
     return new Promise((resolve, reject) => {
-      if (!this.db) {
-        throw new Error("IndexedDB is not initialized");
-      }
-
-      const transaction = this.db.transaction(["events"], "readwrite");
-      const store = transaction.objectStore("events");
-      const index = store.index("entityGuid");
-      const request = index.openCursor(IDBKeyRange.only(id));
-
-      request.onerror = () => reject(new Error("Failed to retrieve events"));
-
+      let settled = false;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        reject(error);
+      };
+      transaction.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      transaction.onerror = () => fail(transaction.error);
+      transaction.onabort = () => fail(transaction.error ?? new Error("IndexedDB transaction aborted"));
+      request.onerror = () => fail(new Error("Failed to retrieve events"));
       request.onsuccess = (event) => {
         const cursor = (event.target as IDBRequest).result;
         if (cursor) {
           const updateData = cursor.value;
           updateData.syncLevel = syncLevel;
           const updateRequest = cursor.update(updateData);
-          updateRequest.onerror = () => reject(new Error("Failed to update event sync level"));
+          updateRequest.onerror = () => fail(new Error("Failed to update event sync level"));
           cursor.continue();
-        } else {
-          resolve();
         }
       };
     });
@@ -318,28 +339,38 @@ export class IndexedDbEventStorageAdapter implements EventStorageAdapter {
    * @throws {Error} If IndexedDB is not initialized or the update operation fails.
    */
   async updateAuditLogSyncLevel(entityGuId: string, syncLevel: SyncLevel): Promise<void> {
+    if (!this.db) {
+      throw new Error("IndexedDB is not initialized");
+    }
+
+    const transaction = this.db.transaction(["auditLog"], "readwrite");
+    const store = transaction.objectStore("auditLog");
+    const index = store.index("entityGuid");
+    const request = index.openCursor(IDBKeyRange.only(entityGuId));
+
     return new Promise((resolve, reject) => {
-      if (!this.db) {
-        throw new Error("IndexedDB is not initialized");
-      }
-
-      const transaction = this.db.transaction(["auditLog"], "readwrite");
-      const store = transaction.objectStore("auditLog");
-      const index = store.index("entityGuid");
-      const request = index.openCursor(IDBKeyRange.only(entityGuId));
-
-      request.onerror = () => reject(new Error("Failed to retrieve events"));
-
+      let settled = false;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        reject(error);
+      };
+      transaction.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      transaction.onerror = () => fail(transaction.error);
+      transaction.onabort = () => fail(transaction.error ?? new Error("IndexedDB transaction aborted"));
+      request.onerror = () => fail(new Error("Failed to retrieve events"));
       request.onsuccess = (event) => {
         const cursor = (event.target as IDBRequest).result;
         if (cursor) {
           const updateData = cursor.value;
           updateData.syncLevel = syncLevel;
           const updateRequest = cursor.update(updateData);
-          updateRequest.onerror = () => reject(new Error("Failed to update event sync level"));
+          updateRequest.onerror = () => fail(new Error("Failed to update event sync level"));
           cursor.continue();
-        } else {
-          resolve();
         }
       };
     });
@@ -511,6 +542,7 @@ export class IndexedDbEventStorageAdapter implements EventStorageAdapter {
     const transaction = this.db.transaction(["events"], "readwrite");
     const objectStore = transaction.objectStore("events");
     const index = objectStore.index("guid");
+    const committed = commitTransaction(transaction);
 
     try {
       for (const event of events) {
@@ -531,8 +563,14 @@ export class IndexedDbEventStorageAdapter implements EventStorageAdapter {
         });
       }
       transaction.commit();
+      await committed;
     } catch (error) {
-      transaction.abort();
+      await committed.catch(() => undefined);
+      try {
+        transaction.abort();
+      } catch {
+        // The transaction may already be finished.
+      }
       throw error;
     }
   }
@@ -574,12 +612,8 @@ export class IndexedDbEventStorageAdapter implements EventStorageAdapter {
 
     const transaction = this.db.transaction(["syncTimestamp"], "readwrite");
     const objectStore = transaction.objectStore("syncTimestamp");
-    const request = objectStore.put({ id: "lastRemoteSyncTimestamp", value: timestamp });
-
-    return new Promise<void>((resolve, reject) => {
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
+    objectStore.put({ id: "lastRemoteSyncTimestamp", value: timestamp });
+    return commitTransaction(transaction);
   }
 
   /**
@@ -619,12 +653,8 @@ export class IndexedDbEventStorageAdapter implements EventStorageAdapter {
 
     const transaction = this.db.transaction(["syncTimestamp"], "readwrite");
     const objectStore = transaction.objectStore("syncTimestamp");
-    const request = objectStore.put({ id: "lastLocalSyncTimestamp", value: timestamp });
-
-    return new Promise<void>((resolve, reject) => {
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
+    objectStore.put({ id: "lastLocalSyncTimestamp", value: timestamp });
+    return commitTransaction(transaction);
   }
 
   /**
@@ -664,12 +694,8 @@ export class IndexedDbEventStorageAdapter implements EventStorageAdapter {
 
     const transaction = this.db.transaction(["syncTimestamp"], "readwrite");
     const objectStore = transaction.objectStore("syncTimestamp");
-    const request = objectStore.put({ id: "lastPullExternalSyncTimestamp", value: timestamp });
-
-    return new Promise<void>((resolve, reject) => {
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
+    objectStore.put({ id: "lastPullExternalSyncTimestamp", value: timestamp });
+    return commitTransaction(transaction);
   }
 
   /**
@@ -709,12 +735,8 @@ export class IndexedDbEventStorageAdapter implements EventStorageAdapter {
 
     const transaction = this.db.transaction(["syncTimestamp"], "readwrite");
     const objectStore = transaction.objectStore("syncTimestamp");
-    const request = objectStore.put({ id: "lastPushExternalSyncTimestamp", value: timestamp });
-
-    return new Promise<void>((resolve, reject) => {
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
+    objectStore.put({ id: "lastPushExternalSyncTimestamp", value: timestamp });
+    return commitTransaction(transaction);
   }
 
   /**
@@ -891,12 +913,8 @@ export class IndexedDbEventStorageAdapter implements EventStorageAdapter {
 
     const transaction = this.db.transaction(["syncTimestamp"], "readwrite");
     const objectStore = transaction.objectStore("syncTimestamp");
-    const request = objectStore.put({ id: "hashAnchor", value: hash });
-
-    return new Promise<void>((resolve, reject) => {
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
+    objectStore.put({ id: "hashAnchor", value: hash });
+    return commitTransaction(transaction);
   }
 
   /**

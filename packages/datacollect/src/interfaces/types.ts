@@ -928,7 +928,7 @@ export interface ExternalSyncAdapter {
   /** Push local changes to the external system. May return partial results. */
   pushData(credentials?: ExternalSyncCredentials): Promise<void | { pushed: number; failed: number; skipped: number; errors: Array<{ entityGuid?: string; code: string; message: string; retryable: boolean }> }>;
   /** Pull remote changes from the external system. May return partial results. */
-  pullData(credentials?: ExternalSyncCredentials): Promise<void | { pulled: number; failed: number; skipped: number; errors: Array<{ entityGuid?: string; code: string; message: string; retryable: boolean }> }>;
+  pullData(credentials?: ExternalSyncCredentials, since?: string): Promise<void | { pulled: number; failed: number; skipped: number; errors: Array<{ entityGuid?: string; code: string; message: string; retryable: boolean }> }>;
   /**
    * Backwards compatibility helper for adapters that implement a combined sync routine.
    * ExternalSyncManager will fall back to this when push/pull are not available.

@@ -31,6 +31,7 @@
     "build:web": "pnpm --filter @idpass/data-collect-web build",
     "test:web": "pnpm --filter @idpass/data-collect-web test:unit",
     "dev:docs": "pnpm --filter @idpass/data-collect-docs dev",
+    "check-invariants": "node scripts/invariants.mjs && node --test scripts/invariants.test.mjs",
     "check-licenses": "node scripts/check-license-headers.js",
     "check-licenses:fix": "node scripts/check-license-headers.js --fix",
     "seed": "bash scripts/seed.sh",

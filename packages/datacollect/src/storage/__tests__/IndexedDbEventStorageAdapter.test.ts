@@ -71,6 +71,37 @@ describe("IndexedDbEventStorageAdapter", () => {
     ]);
   });
 
+  test("saveEvents skips a duplicate guid and still commits new events in the same batch", async () => {
+    const original: FormSubmission = {
+      guid: "abc123",
+      entityGuid: "123",
+      timestamp: "2023-05-01T10:00:00.000Z",
+      type: "",
+      data: { name: "John" },
+      userId: "",
+      syncLevel: SyncLevel.LOCAL,
+    };
+    await adapter.saveEvents([original]);
+
+    await expect(adapter.saveEvents([original])).resolves.toEqual([]);
+
+    const mixed = await adapter.saveEvents([
+      original,
+      {
+        guid: "new789",
+        entityGuid: "789",
+        timestamp: "2023-05-03T12:00:00.000Z",
+        type: "",
+        data: { name: "Ada" },
+        userId: "",
+        syncLevel: SyncLevel.LOCAL,
+      },
+    ]);
+    expect(mixed).toEqual(["new789"]);
+    const stored = await adapter.getEvents();
+    expect(stored.map((event) => event.guid).sort()).toEqual(["abc123", "new789"]);
+  });
+
   test("saveAuditLog and getAuditLog should work correctly", async () => {
     const auditLogEntries: AuditLogEntry[] = [
       {

@@ -4,6 +4,10 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$REPO_ROOT/docker-compose.test.yaml"
 
+echo "Checking repository invariants..."
+node "$REPO_ROOT/scripts/invariants.mjs" || exit 1
+node --test "$REPO_ROOT/scripts/invariants.test.mjs" || exit 1
+
 EXITCODE=0
 MANAGED_DOCKER=false
 COMPOSE_CMD=""

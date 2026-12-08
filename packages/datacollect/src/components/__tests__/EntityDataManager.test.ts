@@ -1570,8 +1570,9 @@ describe("EntityDataManager", () => {
     expect(unsyncedEventsCount).toBe(0);
   });
 
-  // Run only when sync-server is running at localhost:3000
-  describe.skip("Sync with sync server", () => {
+  // Runs only when SYNC_SERVER_URL is set and a sync server is listening on localhost:3000.
+  const describeIfSyncServer = process.env.SYNC_SERVER_URL ? describe : describe.skip;
+  describeIfSyncServer("Sync with sync server", () => {
     it("should sync events with the sync server", async () => {
       const groupAGuid = uuidv4();
 

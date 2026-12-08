@@ -9,7 +9,6 @@ Thank you for your interest in contributing to ID PASS DataCollect! This documen
 - [Development Setup](#development-setup)
 - [How to Contribute](#how-to-contribute)
 - [Pull Request Process](#pull-request-process)
-- [Coding Standards](#coding-standards)
 - [Testing](#testing)
 - [Documentation](#documentation)
 
@@ -100,7 +99,7 @@ pnpm --filter @idpass/data-collect-mobile dev
 
 1. **Find an Issue**: Look for issues labeled "good first issue" or "help wanted"
 2. **Discuss**: Comment on the issue to discuss your approach
-3. **Implement**: Follow the coding standards and include tests
+3. **Implement**: Include tests for the behavior you change
 4. **Document**: Update documentation as needed
 5. **Test**: Ensure all tests pass locally
 6. **Submit**: Create a pull request
@@ -138,91 +137,11 @@ pnpm --filter @idpass/data-collect-mobile dev
    - Code review approval
    - No merge conflicts
 
-## Coding Standards
-
-### TypeScript
-
-- Use TypeScript for all new code
-- Enable strict mode
-- Avoid `any` types unless absolutely necessary
-- Use interfaces over type aliases when possible
-
-### Code Style
-
-- Run `pnpm format` before committing
-- Follow ESLint rules (run `pnpm lint`)
-- Use meaningful variable and function names
-- Keep functions small and focused
-
-### File Organization
-
-```typescript
-// Good
-import { external } from "external-package";
-import { internal } from "@/internal-module";
-import { local } from "./local-file";
-
-// Bad
-import { local } from "./local-file";
-import { external } from "external-package";
-import { internal } from "@/internal-module";
-```
-
 ## Testing
 
-### Running Tests
-
-```bash
-# Run all tests
-pnpm test
-
-# Run tests for specific module
-pnpm --filter @idpass/data-collect-core test
-pnpm --filter @idpass/data-collect-backend test
-pnpm --filter @idpass/data-collect-admin test:unit
-
-# Run specific test file
-pnpm test -- EntityDataManager.test.ts
-
-# Run tests in watch mode
-pnpm test -- --watch
-```
-
-### Writing Tests
-
-- Write tests for all new functionality
-- Aim for high code coverage
-- Use descriptive test names
-- Follow AAA pattern (Arrange, Act, Assert)
-
-Example:
-
-```typescript
-describe("EntityDataManager", () => {
-  describe("submitForm", () => {
-    it("should create a new group entity when valid form is submitted", async () => {
-      // Arrange
-      const manager = new EntityDataManager(/* ... */);
-      const formData = createMockGroupForm();
-
-      // Act
-      const result = await manager.submitForm(formData);
-
-      // Assert
-      expect(result.type).toBe("group");
-      expect(result.data.name).toBe(formData.data.name);
-    });
-  });
-});
-```
+Run the scripts in the root `package.json` before opening a pull request. Add coverage for the behavior you change.
 
 ## Documentation
-
-### Code Documentation
-
-- Add JSDoc comments to all public APIs
-- Include examples in documentation
-- Document complex algorithms
 
 ### README Updates
 

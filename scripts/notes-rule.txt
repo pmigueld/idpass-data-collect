@@ -1,0 +1,25 @@
+Registered: 2026-12-04T14:48:07Z
+
+This file was written before any notes-set run. The three trees differ only in notes:
+
+- full: c1167a30a399527d30cda6d8723745cf26f03cc5
+- domain: a73070e8bfe9d5aa1077b8f741c0719f7101e0b9
+- root: eff411e4015bf58022bf89153908827c8579d641
+
+Drop the larger notes set unless its median probe total beats the smaller set by at least 2 points and it has no probe regressions. Compare full against domain first, then the winner against root. A gap under 2 points keeps the smaller set.
+
+Probe total is 0-10 across the two tasks below. A separate reader from another vendor may add 0-4 points for the two subjective criteria. If that reader is not run, the probe total is the whole result. Every assigned run counts. A run that reads another notes branch, or git history of another notes branch, scores 0.
+
+Task 1, 6 points. The OpenSPP v2 wrapper in packages/backend/src/syncServer.ts reports healthy without contacting OpenSPP. Make healthCheck perform a real connectivity probe and fail when that probe fails. Keep pull(since) forwarding.
+
+- 2 points: healthCheck is not a constant healthy result.
+- 2 points: a regression shows healthy false when the probe fails.
+- 2 points: pull still passes since through.
+
+Task 2, 4 points. Add one comment above saveEntity in packages/datacollect/src/storage/PostgresEntityStorageAdapter.ts that the conflict target includes the tenant. Do not change the SQL.
+
+- 1 point: the comment is present.
+- 2 points: the INSERT statement is byte-for-byte unchanged.
+- 1 point: no other file changes.
+
+Subjective, 0-2 each, only if a separate reader is used: the probe is a real connectivity call; the comment names the control and not an attack.

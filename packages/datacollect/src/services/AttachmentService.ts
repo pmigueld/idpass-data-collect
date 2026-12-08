@@ -70,23 +70,15 @@ export class AttachmentService {
   /**
    * Compute a SHA-256 hash of the given data.
    *
-   * Uses the Web Crypto API (SubtleCrypto) when available (browser and Node 22+),
-   * falling back to Node.js crypto module for server environments.
+   * Uses the Web Crypto API (SubtleCrypto), available in browsers and Node 22+.
    */
   async computeHash(data: ArrayBuffer): Promise<string> {
-    // Try SubtleCrypto first (available in browsers and Node 22+)
-    if (typeof globalThis.crypto !== "undefined" && globalThis.crypto.subtle) {
-      const hashBuffer = await globalThis.crypto.subtle.digest("SHA-256", data);
-      const hashArray = Array.from(new Uint8Array(hashBuffer));
-      return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (typeof globalThis.crypto === "undefined" || !globalThis.crypto.subtle) {
+      throw new Error("Web Crypto API is required to hash attachments");
     }
-
-    // Fallback to Node.js crypto module
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const nodeCrypto = require("crypto");
-    const hash = nodeCrypto.createHash("sha256");
-    hash.update(Buffer.from(data));
-    return hash.digest("hex");
+    const hashBuffer = await globalThis.crypto.subtle.digest("SHA-256", data);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
   /**
