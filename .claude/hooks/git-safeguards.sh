@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Git safeguards hook — runs as PreToolUse on every Bash call.
 #
-# Blocks operations that modify remote state or irreversibly destroy local work.
+# Blocks force and remote-destructive pushes, remote rewiring, and operations
+# that irreversibly destroy local work. Ordinary `git push` is allowed.
 # Exit 2 = block + show message. Exit 0 = allow.
 
 input=$(cat)
@@ -13,13 +14,114 @@ block() {
   exit 2
 }
 
+block_push() {
+  block "force or destructive git push is not allowed" \
+    "Force-pushing or deleting remote refs requires explicit human action."
+}
+
+# Strip one matching pair of surrounding quotes from a command token.
+unquote_token() {
+  local t="$1"
+  if [[ ${#t} -ge 2 && ( "$t" == \'*\' || "$t" == \"*\" ) ]]; then
+    t="${t:1:$((${#t} - 2))}"
+  fi
+  printf '%s' "$t"
+}
+
+# Block force and remote-destructive push arguments. Ordinary refspecs,
+# -u / --set-upstream, and other non-destructive flags are allowed.
+check_push_args() {
+  local token opt cluster
+  local end_opts=0
+
+  for token in "$@"; do
+    token=$(unquote_token "$token")
+    [[ -z "$token" ]] && continue
+
+    if [[ "$end_opts" -eq 0 && "$token" == "--" ]]; then
+      end_opts=1
+      continue
+    fi
+    if [[ "$end_opts" -eq 0 && "$token" == --* ]]; then
+      opt="${token%%=*}"
+      case "$opt" in
+        --force|--force-*|--mirror|--delete) block_push ;;
+      esac
+      continue
+    fi
+    # Short clusters: -f / -uf force; -d / -ud delete.
+    if [[ "$end_opts" -eq 0 && "$token" == -* ]]; then
+      cluster="${token#-}"
+      if [[ "$cluster" == *f* || "$cluster" == *d* ]]; then
+        block_push
+      fi
+      continue
+    fi
+    # Leading + forces the update; a leading : deletes the remote ref.
+    if [[ "$token" == +* || "$token" == :* ]]; then
+      block_push
+    fi
+  done
+}
+
+# Inspect each simple command. `git [global opts] push` is allowed unless
+# the push itself is forced or remote-destructive. Leading VAR=value
+# assignments and global options (-C, -c, --git-dir, ...) are skipped.
+block_dangerous_pushes() {
+  local cmd="$1"
+  local segment token opt
+  local -a tokens=()
+  local i=0
+
+  while IFS= read -r segment || [[ -n "${segment:-}" ]]; do
+    segment="${segment#"${segment%%[![:space:]]*}"}"
+    segment="${segment%"${segment##*[![:space:]]}"}"
+    [[ -z "$segment" ]] && continue
+
+    read -ra tokens <<< "$segment"
+    [[ ${#tokens[@]} -eq 0 ]] && continue
+
+    i=0
+    token=""
+    while [[ "$i" -lt ${#tokens[@]} ]]; do
+      token=$(unquote_token "${tokens[$i]}")
+      if [[ "$token" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+        i=$((i + 1))
+        continue
+      fi
+      break
+    done
+    [[ "$i" -ge ${#tokens[@]} || "$token" != "git" ]] && continue
+
+    i=$((i + 1))
+    while [[ "$i" -lt ${#tokens[@]} ]]; do
+      token=$(unquote_token "${tokens[$i]}")
+      if [[ "$token" == "push" ]]; then
+        if [[ $((i + 1)) -lt ${#tokens[@]} ]]; then
+          check_push_args "${tokens[@]:$((i + 1))}"
+        fi
+        break
+      fi
+      # Global options only; anything else is a different subcommand.
+      if [[ "$token" != -* ]]; then
+        break
+      fi
+      opt="${token%%=*}"
+      case "$opt" in
+        -C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env)
+          if [[ "$token" != *=* ]]; then
+            i=$((i + 1))
+          fi
+          ;;
+      esac
+      i=$((i + 1))
+    done
+  done < <(printf '%s\n' "$cmd" | tr ';|&' '\n')
+}
+
 # ── Remote writes ────────────────────────────────────────────────────────────
 
-# git push (all variants, including --force / -f)
-if echo "$command" | grep -qE '(^|[;&|])\s*git\s+push(\s|$)'; then
-  block "git push is not allowed" \
-    "Pushing to remote requires explicit human action."
-fi
+block_dangerous_pushes "$command"
 
 # git remote set-url (rewiring remotes)
 if echo "$command" | grep -qE '(^|[;&|])\s*git\s+remote\s+set-url'; then
