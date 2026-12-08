@@ -4,10 +4,17 @@
 
 import "core-js/stable/structured-clone";
 import "fake-indexeddb/auto";
+import { webcrypto } from "node:crypto";
 import { TextEncoder, TextDecoder } from "util";
 
 // Polyfill TextEncoder/TextDecoder for jsdom environment
 Object.assign(global, { TextEncoder, TextDecoder });
+
+// jsdom exposes crypto without subtle. Hashing uses the Web Crypto API.
+Object.defineProperty(globalThis, "crypto", {
+  value: webcrypto,
+  configurable: true,
+});
 
 jest.mock("../../utils/logger", () => ({
   createLogger: () => ({
