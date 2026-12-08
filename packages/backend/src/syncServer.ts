@@ -326,7 +326,7 @@ export async function run(config: SyncServerConfig): Promise<SyncServerInstance>
       tenantIds: [] as string[],
     };
     await userStore.saveUser(initialAdmin);
-    log.info({ email: initialAdmin.email }, "Initial admin user created");
+    log.info("Initial admin user created");
   }
 
   // Add a cron job to run every 30 minutes

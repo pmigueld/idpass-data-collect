@@ -18,6 +18,7 @@
  */
 
 import { AuthStorageAdapter } from "../interfaces/types";
+import { commitTransaction } from "./commitTransaction";
 import { createLogger } from "../utils/logger";
 
 const log = createLogger("IndexedDbAuthStorageAdapter");
@@ -223,20 +224,13 @@ export class IndexedDbAuthStorageAdapter implements AuthStorageAdapter {
     }
 
     const transaction = this.db.transaction([this.storeName], "readwrite");
-    const objectStore = transaction.objectStore(this.storeName);
-
-    return new Promise((resolve, reject) => {
-      const request = objectStore.clear();
-
-      request.onerror = () => {
-        log.error({ err: request.error }, "Error removing all tokens from IndexedDB");
-        reject(request.error);
-      };
-
-      request.onsuccess = () => {
-        resolve();
-      };
-    });
+    transaction.objectStore(this.storeName).clear();
+    try {
+      await commitTransaction(transaction);
+    } catch (error) {
+      log.error({ err: error }, "Error removing all tokens from IndexedDB");
+      throw error;
+    }
   }
 
   /**
@@ -343,24 +337,17 @@ export class IndexedDbAuthStorageAdapter implements AuthStorageAdapter {
     }
 
     const transaction = this.db.transaction([this.storeName], "readwrite");
-    const objectStore = transaction.objectStore(this.storeName);
-
-    return new Promise((resolve, reject) => {
-      const storeRequest = objectStore.put({
-        id: "username",
-        username: username,
-        timestamp: new Date().toISOString(),
-      });
-
-      storeRequest.onerror = () => {
-        log.error({ err: storeRequest.error }, "Error storing username");
-        reject(storeRequest.error);
-      };
-
-      storeRequest.onsuccess = () => {
-        resolve();
-      };
+    transaction.objectStore(this.storeName).put({
+      id: "username",
+      username: username,
+      timestamp: new Date().toISOString(),
     });
+    try {
+      await commitTransaction(transaction);
+    } catch (error) {
+      log.error({ err: error }, "Error storing username");
+      throw error;
+    }
   }
 
   /**
@@ -385,24 +372,17 @@ export class IndexedDbAuthStorageAdapter implements AuthStorageAdapter {
     }
 
     const transaction = this.db.transaction([this.storeName], "readwrite");
-    const objectStore = transaction.objectStore(this.storeName);
-
-    return new Promise((resolve, reject) => {
-      const storeRequest = objectStore.put({
-        id: key,
-        token: token,
-        timestamp: new Date().toISOString(),
-      });
-
-      storeRequest.onerror = () => {
-        log.error({ err: storeRequest.error }, "Error storing token");
-        reject(storeRequest.error);
-      };
-
-      storeRequest.onsuccess = () => {
-        resolve();
-      };
+    transaction.objectStore(this.storeName).put({
+      id: key,
+      token: token,
+      timestamp: new Date().toISOString(),
     });
+    try {
+      await commitTransaction(transaction);
+    } catch (error) {
+      log.error({ err: error }, "Error storing token");
+      throw error;
+    }
   }
 
   /**
@@ -418,20 +398,13 @@ export class IndexedDbAuthStorageAdapter implements AuthStorageAdapter {
     }
 
     const transaction = this.db.transaction([this.storeName], "readwrite");
-    const objectStore = transaction.objectStore(this.storeName);
-
-    return new Promise((resolve, reject) => {
-      const request = objectStore.delete(key);
-
-      request.onerror = () => {
-        log.error({ err: request.error }, "Error removing token from IndexedDB");
-        reject(request.error);
-      };
-
-      request.onsuccess = () => {
-        resolve();
-      };
-    });
+    transaction.objectStore(this.storeName).delete(key);
+    try {
+      await commitTransaction(transaction);
+    } catch (error) {
+      log.error({ err: error }, "Error removing token from IndexedDB");
+      throw error;
+    }
   }
 
   /**
@@ -458,19 +431,12 @@ export class IndexedDbAuthStorageAdapter implements AuthStorageAdapter {
     }
 
     const transaction = this.db.transaction([this.storeName], "readwrite");
-    const objectStore = transaction.objectStore(this.storeName);
-
-    return new Promise((resolve, reject) => {
-      const request = objectStore.clear();
-
-      request.onerror = () => {
-        log.error({ err: request.error }, "Error clearing auth store");
-        reject(request.error);
-      };
-
-      request.onsuccess = () => {
-        resolve();
-      };
-    });
+    transaction.objectStore(this.storeName).clear();
+    try {
+      await commitTransaction(transaction);
+    } catch (error) {
+      log.error({ err: error }, "Error clearing auth store");
+      throw error;
+    }
   }
 }

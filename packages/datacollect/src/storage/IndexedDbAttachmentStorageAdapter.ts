@@ -240,26 +240,30 @@ export class IndexedDbAttachmentStorageAdapter implements AttachmentStore {
     const getRequest = metadataStore.get(guid);
 
     return new Promise((resolve, reject) => {
-      getRequest.onerror = () => {
-        reject(getRequest.error);
+      let settled = false;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        reject(error);
       };
+      transaction.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      transaction.onerror = () => fail(transaction.error);
+      transaction.onabort = () => fail(transaction.error);
 
+      getRequest.onerror = () => fail(getRequest.error);
       getRequest.onsuccess = () => {
         if (!getRequest.result) {
-          reject(new Error(`Attachment with guid "${guid}" not found`));
+          fail(new Error(`Attachment with guid "${guid}" not found`));
           return;
         }
 
         const updated = { ...getRequest.result, syncStatus: status };
         const putRequest = metadataStore.put(updated);
-
-        putRequest.onerror = () => {
-          reject(putRequest.error);
-        };
-
-        putRequest.onsuccess = () => {
-          resolve();
-        };
+        putRequest.onerror = () => fail(putRequest.error);
       };
     });
   }

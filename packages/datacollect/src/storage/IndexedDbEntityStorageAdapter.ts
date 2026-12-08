@@ -18,6 +18,7 @@
  */
 
 import { EntityPair, EntityStorageAdapter, SearchCriteria } from "../interfaces/types";
+import { commitTransaction } from "./commitTransaction";
 import { createLogger } from "../utils/logger";
 import { compileBoundedSearchRegex } from "./searchRegex";
 
@@ -583,9 +584,9 @@ export class IndexedDbEntityStorageAdapter implements EntityStorageAdapter {
 
     const transaction = this.db.transaction([this.storeName], "readwrite");
     const objectStore = transaction.objectStore(this.storeName);
-    await objectStore.delete(id);
+    objectStore.delete(id);
+    await commitTransaction(transaction);
 
-    // delete from potentialDuplicates
     const potentialDuplicatesTransaction = this.db.transaction(["potentialDuplicates"], "readwrite");
     const potentialDuplicatesObjectStore = potentialDuplicatesTransaction.objectStore("potentialDuplicates");
     const index = potentialDuplicatesObjectStore.index("entityGuid");
@@ -603,6 +604,7 @@ export class IndexedDbEntityStorageAdapter implements EntityStorageAdapter {
         potentialDuplicatesObjectStore.delete([request2.result.entityGuid, id]);
       }
     };
+    await commitTransaction(potentialDuplicatesTransaction);
   }
 
   /**
@@ -633,13 +635,14 @@ export class IndexedDbEntityStorageAdapter implements EntityStorageAdapter {
 
     const transaction = this.db.transaction(["potentialDuplicates"], "readwrite");
     const objectStore = transaction.objectStore("potentialDuplicates");
-
+    for (const duplicate of duplicates) {
+      objectStore.put(duplicate);
+    }
     try {
-      for (const duplicate of duplicates) {
-        await objectStore.put(duplicate);
-      }
+      await commitTransaction(transaction);
     } catch (error) {
       log.error({ err: error }, "Error saving potential duplicates");
+      throw error;
     }
   }
 
@@ -713,14 +716,14 @@ export class IndexedDbEntityStorageAdapter implements EntityStorageAdapter {
 
     const transaction = this.db.transaction(["potentialDuplicates", this.storeName], "readwrite");
     const duplicatesObjectStore = transaction.objectStore("potentialDuplicates");
-
+    for (const { entityGuid, duplicateGuid } of duplicates) {
+      duplicatesObjectStore.delete([entityGuid, duplicateGuid]);
+    }
     try {
-      for (const { entityGuid, duplicateGuid } of duplicates) {
-        // Remove the duplicate entry from the potentialDuplicates store
-        await duplicatesObjectStore.delete([entityGuid, duplicateGuid]);
-      }
+      await commitTransaction(transaction);
     } catch (error) {
       log.error({ err: error }, "Error resolving potential duplicates");
+      throw error;
     }
   }
 
@@ -749,18 +752,20 @@ export class IndexedDbEntityStorageAdapter implements EntityStorageAdapter {
 
     try {
       const entitiesTransaction = this.db.transaction([this.storeName], "readwrite");
-      const entitiesObjectStore = entitiesTransaction.objectStore(this.storeName);
-      await entitiesObjectStore.clear();
+      entitiesTransaction.objectStore(this.storeName).clear();
+      await commitTransaction(entitiesTransaction);
     } catch (error) {
       log.error({ err: error }, "Error clearing entities object store");
+      throw error;
     }
 
     try {
       const duplicatesTransaction = this.db.transaction(["potentialDuplicates"], "readwrite");
-      const duplicatesObjectStore = duplicatesTransaction.objectStore("potentialDuplicates");
-      await duplicatesObjectStore.clear();
+      duplicatesTransaction.objectStore("potentialDuplicates").clear();
+      await commitTransaction(duplicatesTransaction);
     } catch (error) {
       log.error({ err: error }, "Error clearing potential duplicates object store");
+      throw error;
     }
   }
 }

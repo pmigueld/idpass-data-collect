@@ -951,3 +951,35 @@ describe("EventApplierService – program-enrolment-rejected", () => {
     ).rejects.toMatchObject({ code: "INVALID_PROGRAM_ID" });
   });
 });
+
+describe("EventApplierService duplicate queue", () => {
+  let entityStore: EntityStore;
+  let eventStore: EventStore;
+  let service: EventApplierService;
+
+  beforeEach(async () => {
+    entityStore = new EntityStoreImpl(new IndexedDbEntityStorageAdapter());
+    await entityStore.initialize();
+    eventStore = new EventStoreImpl(new IndexedDbEventStorageAdapter());
+    await eventStore.initialize();
+    service = new EventApplierService(eventStore, entityStore);
+  });
+
+  afterEach(async () => {
+    await entityStore.clearStore();
+    await eventStore.clearStore();
+  });
+
+  it("enqueues a locally created entity", async () => {
+    const enqueue = jest.spyOn(service.getDuplicateDetectionService(), "enqueue");
+    await service.submitForm(makeForm({ syncLevel: SyncLevel.LOCAL }));
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not enqueue an event imported from another system", async () => {
+    const enqueue = jest.spyOn(service.getDuplicateDetectionService(), "enqueue");
+    await service.submitForm(makeForm({ syncLevel: SyncLevel.REMOTE }));
+    await service.submitForm(makeForm({ syncLevel: SyncLevel.EXTERNAL }));
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+});
