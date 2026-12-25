@@ -174,13 +174,13 @@ jobs:
           target: backend
           tags: idpass-backend
           load: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
 
       - name: Load bcrypt and verify OpenAPI spec inside the image
         run: >-
           docker run --rm --entrypoint node idpass-backend
-          -e "const fs=require('fs');const {createRequire}=require('module');if(!fs.existsSync('/app/openapi.yaml'))process.exit(1);const req=createRequire('/app/package.json');const b=req('bcrypt');const h=b.hashSync('x',10);if(!b.compareSync('x',h))process.exit(1);console.log('bcrypt ok',req('bcrypt/package.json').version)"
+          -e "const fs=require('fs');const {createRequire}=require('module');if(!fs.existsSync('/app/dist/index.js')||!fs.existsSync('/app/openapi.yaml'))process.exit(1);const req=createRequire('/app/package.json');const b=req('bcrypt');const h=b.hashSync('x',10);if(!b.compareSync('x',h))process.exit(1);console.log('bcrypt ok',req('bcrypt/package.json').version)"
 
       - name: Build admin-ui image
         uses: docker/build-push-action@v6
@@ -189,8 +189,8 @@ jobs:
           file: docker/Dockerfile
           target: admin-ui
           push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=admin-ui
+          cache-to: type=gha,mode=max,scope=admin-ui
 
       - name: Build web-ui image
         uses: docker/build-push-action@v6
@@ -199,5 +199,5 @@ jobs:
           file: docker/Dockerfile
           target: web-ui
           push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=web-ui
+          cache-to: type=gha,mode=max,scope=web-ui

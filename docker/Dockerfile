@@ -2,6 +2,7 @@
 
 FROM node:22-bookworm-slim AS base
 ENV PNPM_HOME="/pnpm"
+ENV COREPACK_HOME="/pnpm/corepack"
 ENV PATH="$PNPM_HOME:$PATH"
 RUN corepack enable && corepack prepare pnpm@10.14.0 --activate
 
@@ -30,7 +31,8 @@ COPY packages/adapter-mock packages/adapter-mock
 COPY packages/backend packages/backend
 RUN pnpm --filter @idpass/adapter-openspp --filter @idpass/adapter-openfn --filter @idpass/adapter-mock build
 RUN pnpm run build:backend
-RUN pnpm --filter @idpass/data-collect-backend deploy --prod --legacy /prod/backend \
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+  pnpm --filter @idpass/data-collect-backend deploy --prod --legacy /prod/backend \
   && cp packages/backend/openapi.yaml /prod/backend/openapi.yaml
 
 FROM node:22-bookworm-slim AS backend
