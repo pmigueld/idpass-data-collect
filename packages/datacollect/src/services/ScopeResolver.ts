@@ -106,21 +106,28 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
  * Resolve an {@link EffectiveTimeWindow} to a concrete lower-bound `Date` at
- * request time (`now`). Returns `null` when unbounded.
+ * request time (`now`). Returns `null` when unbounded or when any timestamp
+ * input is malformed (`NaN`).
  */
 export function resolveTimeWindowFloor(
   tw: EffectiveTimeWindow | null | undefined,
   now: Date = new Date(),
 ): Date | null {
   if (tw == null) return null;
+  const nowMs = now.getTime();
+  if (Number.isNaN(nowMs)) return null;
   if (tw.type === "rolling") {
-    return new Date(now.getTime() - tw.days * MS_PER_DAY);
+    if (!Number.isFinite(tw.days) || tw.days <= 0) return null;
+    return new Date(nowMs - tw.days * MS_PER_DAY);
   }
   if (tw.type === "fixed") {
-    return new Date(tw.floor);
+    const fixedMs = Date.parse(tw.floor);
+    return Number.isNaN(fixedMs) ? null : new Date(fixedMs);
   }
-  const rollingFloorMs = now.getTime() - tw.rollingDays * MS_PER_DAY;
-  const fixedFloorMs = new Date(tw.fixedFloor).getTime();
+  if (!Number.isFinite(tw.rollingDays) || tw.rollingDays <= 0) return null;
+  const fixedFloorMs = Date.parse(tw.fixedFloor);
+  if (Number.isNaN(fixedFloorMs)) return null;
+  const rollingFloorMs = nowMs - tw.rollingDays * MS_PER_DAY;
   return new Date(Math.max(rollingFloorMs, fixedFloorMs));
 }
 
@@ -300,22 +307,23 @@ export function validateEventScope(
     }
   }
 
-  // timeWindow dimension
+  // timeWindow dimension (fail closed on malformed floor or timestamps)
   if (scope.timeWindow !== null) {
     const floor = resolveTimeWindowFloor(scope.timeWindow, now);
-    if (floor !== null) {
-      const floorMs = floor.getTime();
-      if (typeof event.timestamp === "string" && event.timestamp.length > 0) {
-        const eventMs = Date.parse(event.timestamp);
-        if (!Number.isNaN(eventMs) && eventMs < floorMs) {
-          return { ok: false, reason: "out_of_scope" };
-        }
+    if (floor === null) {
+      return { ok: false, reason: "out_of_scope" };
+    }
+    const floorMs = floor.getTime();
+    if (typeof event.timestamp === "string" && event.timestamp.length > 0) {
+      const eventMs = Date.parse(event.timestamp);
+      if (Number.isNaN(eventMs) || eventMs < floorMs) {
+        return { ok: false, reason: "out_of_scope" };
       }
-      if (typeof entityCreatedAt === "string" && entityCreatedAt.length > 0) {
-        const createdMs = Date.parse(entityCreatedAt);
-        if (!Number.isNaN(createdMs) && createdMs < floorMs) {
-          return { ok: false, reason: "out_of_scope" };
-        }
+    }
+    if (typeof entityCreatedAt === "string" && entityCreatedAt.length > 0) {
+      const createdMs = Date.parse(entityCreatedAt);
+      if (Number.isNaN(createdMs) || createdMs < floorMs) {
+        return { ok: false, reason: "out_of_scope" };
       }
     }
   }

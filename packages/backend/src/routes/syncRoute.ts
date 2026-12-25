@@ -305,10 +305,11 @@ export function createSyncRouter(
       if (shouldFilter) {
         if (
           (hasAreaFilter && effectiveAreaIds!.length === 0) ||
-          (hasTypeFilter && scope.entityTypes!.length === 0)
+          (hasTypeFilter && scope.entityTypes!.length === 0) ||
+          (hasTimeFilter && floorDate === null)
         ) {
-          // Disjoint between server scope and query hint (or empty type set) —
-          // deliver nothing, never widen.
+          // Disjoint between server scope and query hint, empty type set, or
+          // malformed timeWindow — fail closed, deliver nothing, never widen.
           result.events = [];
           result.nextCursor = null;
         } else {
@@ -322,7 +323,7 @@ export function createSyncRouter(
             if (!allowedEntityGuids.has(event.entityGuid)) return false;
             if (floorMs !== null) {
               const eventMs = Date.parse(event.timestamp);
-              if (!Number.isNaN(eventMs) && eventMs < floorMs) return false;
+              if (Number.isNaN(eventMs) || eventMs < floorMs) return false;
             }
             return true;
           });
@@ -455,7 +456,12 @@ export function createSyncRouter(
               const pair = await appInstance.edm.getEntity(guid);
               const areaIdRaw = (pair.modified.data as Record<string, unknown> | undefined)?.area_id;
               const areaId = typeof areaIdRaw === "string" ? areaIdRaw : null;
-              const createdAt = pair.initial?.lastUpdated ?? pair.modified.lastUpdated ?? null;
+              const createdAt = scope.timeWindow !== null
+                ? (await appInstance.edm.getEntityCreatedAt(guid)) ??
+                  pair.initial?.lastUpdated ??
+                  pair.modified.lastUpdated ??
+                  null
+                : null;
               return [guid, { type: pair.modified.type, areaId, createdAt } as EntityScopeRef];
             } catch {
               // getEntity throws ENTITY_NOT_FOUND for unknown ids — surface as
@@ -524,7 +530,12 @@ export function createSyncRouter(
                 const pair = await appInstance.edm.getEntity(memberGuid);
                 const areaIdRaw = (pair.modified.data as Record<string, unknown> | undefined)?.area_id;
                 const areaId = typeof areaIdRaw === "string" ? areaIdRaw : null;
-                const createdAt = pair.initial?.lastUpdated ?? pair.modified.lastUpdated ?? null;
+                const createdAt = scope.timeWindow !== null
+                  ? (await appInstance.edm.getEntityCreatedAt(memberGuid)) ??
+                    pair.initial?.lastUpdated ??
+                    pair.modified.lastUpdated ??
+                    null
+                  : null;
                 ref = { type: pair.modified.type as EntityScopeRef["type"], areaId, createdAt };
               } catch {
                 // Not a pre-existing entity — brand-new member, always allowed.

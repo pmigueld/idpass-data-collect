@@ -689,4 +689,46 @@ describe("syncMachine scope handling", () => {
 
     actor.stop();
   });
+
+  test("empty out-of-scope page advances watermark via syncCursor and persists compound timeWindow", async () => {
+    const input = createInput();
+    (input.eventStore.getLastRemoteSyncTimestamp as jest.Mock).mockResolvedValue("");
+    (input.eventStore.getLastScopeHash as jest.Mock).mockResolvedValue(null);
+
+    const mock = new MockAdapter(input.axiosInstance);
+    mock.onGet(/\/api\/sync\/pull/).reply(200, {
+      events: [],
+      nextCursor: null,
+      syncCursor: "2026-05-02T00:00:00.000Z|evt-out-only",
+      scope: {
+        hash: "sha256:compound",
+        areaIds: ["A1"],
+        entityTypes: null,
+        timeWindow: {
+          type: "compound",
+          rollingDays: 30,
+          fixedFloor: "2026-03-01T00:00:00.000Z",
+        },
+      },
+    });
+
+    const actor = startActor(input);
+    actor.send({ type: "SYNC", syncId: "empty-out-of-scope" });
+    await waitFor("empty-out-of-scope", "resolve");
+
+    expect(input.eventStore.setLastRemoteSyncTimestamp).toHaveBeenCalledWith(
+      "2026-05-02T00:00:00.000Z|evt-out-only",
+    );
+    expect(input.eventStore.setLastScope).toHaveBeenCalledWith({
+      areaIds: ["A1"],
+      entityTypes: null,
+      timeWindow: {
+        type: "compound",
+        rollingDays: 30,
+        fixedFloor: "2026-03-01T00:00:00.000Z",
+      },
+      hash: "sha256:compound",
+    });
+    actor.stop();
+  });
 });

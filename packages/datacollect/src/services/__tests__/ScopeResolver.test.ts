@@ -231,4 +231,50 @@ describe("validateEventScope — timeWindow enforcement", () => {
       ),
     ).toEqual({ ok: false, reason: "out_of_scope" });
   });
+
+  test("fails closed on malformed timeWindow floor or malformed event/entity timestamps", () => {
+    expect(resolveTimeWindowFloor({ type: "fixed", floor: "not-a-date" }, now)).toBeNull();
+    expect(
+      resolveTimeWindowFloor(
+        { type: "compound", rollingDays: 30, fixedFloor: "not-a-date" },
+        now,
+      ),
+    ).toBeNull();
+
+    const malformedScope = resolveEffectiveScope(
+      { timeWindow: { type: "fixed", floor: "not-a-date" } },
+      undefined,
+    );
+    expect(
+      validateEventScope(
+        {
+          type: "create-individual",
+          entityGuid: "e1",
+          data: {},
+          timestamp: "2026-04-20T00:00:00.000Z",
+        },
+        malformedScope,
+        () => undefined,
+        now,
+      ),
+    ).toEqual({ ok: false, reason: "out_of_scope" });
+
+    const validScope = resolveEffectiveScope(
+      { timeWindow: { type: "fixed", floor: "2026-04-01T00:00:00.000Z" } },
+      undefined,
+    );
+    expect(
+      validateEventScope(
+        {
+          type: "create-individual",
+          entityGuid: "e2",
+          data: {},
+          timestamp: "not-a-date",
+        },
+        validScope,
+        () => undefined,
+        now,
+      ),
+    ).toEqual({ ok: false, reason: "out_of_scope" });
+  });
 });

@@ -1105,5 +1105,65 @@ describeIfPostgres("Sync route — scope advertisement & enforcement", () => {
       expect(pull2.body.nextCursor).toBeNull();
       expect(pull2.body.syncCursor).toBe(`${outOfScope2.timestamp}|${outOfScope2.guid}`);
     });
+
+    test("pre-floor entity updated post-floor is excluded on /pull (no orphaned update) and rejected on /push", async () => {
+      const currentApp = requireApp();
+      const twConfig: AppConfig = {
+        ...baseConfig,
+        syncScope: {
+          timeWindow: { type: "fixed", floor: "2026-04-01T00:00:00.000Z" },
+        },
+      };
+      await currentApp.appConfigStore.saveConfig(twConfig);
+      await currentApp.appInstanceStore.createAppInstance(twConfig.id);
+
+      const manager = (await currentApp.appInstanceStore.getAppInstance(twConfig.id))?.edm;
+
+      // Seed a pre-floor entity, then update it post-floor via admin/in-process path.
+      const preFloorCreate = buildCreateIndividual({
+        data: { name: "PreFloor", age: 40 },
+        timestamp: "2026-01-10T00:00:00.000Z",
+      });
+      const postFloorUpdate: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: preFloorCreate.entityGuid,
+        type: "update-individual",
+        data: { name: "PreFloor Updated Post-Floor" },
+        timestamp: "2026-04-15T00:00:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      await manager?.submitForm(preFloorCreate);
+      await manager?.submitForm(postFloorUpdate);
+
+      // /pull must NOT deliver the orphaned post-floor update for the pre-floor entity.
+      const pullRes = await request(currentApp.httpServer)
+        .get(`/api/sync/pull?configId=${twConfig.id}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+      expect(pullRes.status).toBe(200);
+      expect(pullRes.body.events).toHaveLength(0);
+
+      // /push must also reject a new post-floor update targeting that pre-floor entity.
+      const clientUpdate: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: preFloorCreate.entityGuid,
+        type: "update-individual",
+        data: { name: "Client Attempt" },
+        timestamp: "2026-04-20T00:00:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      const pushRes = await request(currentApp.httpServer)
+        .post("/api/sync/push")
+        .send({ events: [clientUpdate], configId: twConfig.id })
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+      expect(pushRes.status).toBe(422);
+      expect(pushRes.body.failed[0]).toMatchObject({
+        guid: clientUpdate.guid,
+        reason: "out_of_scope",
+      });
+    });
   });
 });

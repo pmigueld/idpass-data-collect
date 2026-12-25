@@ -25,6 +25,23 @@ import { createLogger } from "../../utils/logger";
 
 const log = createLogger("syncMachine");
 
+function parseCursorTuple(cursor: string): [number, string] | null {
+  const sep = cursor.indexOf("|");
+  const tsPart = sep === -1 ? cursor : cursor.slice(0, sep);
+  const guidPart = sep === -1 ? "" : cursor.slice(sep + 1);
+  const ms = Date.parse(tsPart);
+  if (Number.isNaN(ms)) return null;
+  return [ms, guidPart];
+}
+
+function isCursorAfter(candidate: string, current: string): boolean {
+  const a = parseCursorTuple(candidate);
+  const b = parseCursorTuple(current);
+  if (!a || !b) return false;
+  if (a[0] !== b[0]) return a[0] > b[0];
+  return a[1] > b[1];
+}
+
 /**
  * Callback type for resolving/rejecting sync promises held in the wrapper.
  */
@@ -453,7 +470,7 @@ export function createSyncMachine(
               if (await eventStore.isEventExisted(event.guid)) continue;
               await eventApplierService.submitForm({ ...event, syncLevel: SyncLevel.REMOTE });
             }
-            if (syncCursor && syncCursor > latestEventTimestamp) {
+            if (syncCursor && isCursorAfter(syncCursor, latestEventTimestamp)) {
               latestEventTimestamp = syncCursor;
             }
             await eventStore.setLastRemoteSyncTimestamp(latestEventTimestamp);

@@ -603,6 +603,11 @@ export interface EntityStore {
    * (areaIds, entityTypes, createdAfter) for the current tenant.
    */
   getEntityGuidsByScope?(filter: EntityScopeFilter): Promise<Set<string>>;
+  /**
+   * Return the immutable creation timestamp (ISO string) for an entity,
+   * derived from `MIN(events.timestamp)` when available.
+   */
+  getEntityCreatedAt?(entityGuid: string): Promise<string | null>;
   /** Get all entities in the store */
   getAllEntities(): Promise<EntityPair[]>;
   /** Get entities modified since a timestamp (for sync) */
@@ -645,6 +650,11 @@ export interface EntityStorageAdapter {
    * (areaIds, entityTypes, createdAfter) for the current tenant.
    */
   getEntityGuidsByScope?(filter: EntityScopeFilter): Promise<Set<string>>;
+  /**
+   * Return the immutable creation timestamp (ISO string) for an entity,
+   * derived from `MIN(events.timestamp)` when available.
+   */
+  getEntityCreatedAt?(entityGuid: string): Promise<string | null>;
   /** Get all entities from storage */
   getAllEntities(): Promise<EntityPair[]>;
   /** Get entities modified since a timestamp (for sync) */

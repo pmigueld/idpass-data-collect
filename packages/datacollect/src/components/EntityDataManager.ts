@@ -502,35 +502,23 @@ export class EntityDataManager {
    * Return the set of entity GUIDs matching all active scope dimensions
    * (areaIds, entityTypes, createdAfter) for the current tenant.
    */
-  async getEntityGuidsByScope(filter: {
-    areaIds?: string[] | null;
-    entityTypes?: string[] | null;
-    createdAfter?: string | null;
-  }): Promise<Set<string>> {
+  async getEntityGuidsByScope(filter: import("../interfaces/types").EntityScopeFilter): Promise<Set<string>> {
     if (this.entityStore.getEntityGuidsByScope) {
       return await this.entityStore.getEntityGuidsByScope(filter);
     }
-    const all = await this.entityStore.getAllEntities();
-    const areaSet = filter.areaIds != null ? new Set(filter.areaIds) : null;
-    const typeSet = filter.entityTypes != null ? new Set(filter.entityTypes) : null;
-    const floorMs = filter.createdAfter ? Date.parse(filter.createdAfter) : null;
+    return new Set();
+  }
 
-    const result = new Set<string>();
-    for (const pair of all) {
-      if (areaSet !== null) {
-        const areaId = (pair.modified.data as Record<string, unknown> | undefined)?.area_id;
-        if (typeof areaId !== "string" || !areaSet.has(areaId)) continue;
-      }
-      if (typeSet !== null) {
-        if (!typeSet.has(pair.modified.type)) continue;
-      }
-      if (floorMs !== null && !Number.isNaN(floorMs)) {
-        const ts = pair.modified.lastUpdated ?? pair.initial?.lastUpdated;
-        if (typeof ts !== "string" || Date.parse(ts) < floorMs) continue;
-      }
-      result.add(pair.guid);
+  /**
+   * Return the immutable creation timestamp (ISO string) for an entity,
+   * derived from `MIN(events.timestamp)` when backed by Postgres.
+   */
+  async getEntityCreatedAt(entityGuid: string): Promise<string | null> {
+    if (this.entityStore.getEntityCreatedAt) {
+      return await this.entityStore.getEntityCreatedAt(entityGuid);
     }
-    return result;
+    const pair = await this.entityStore.getEntity(entityGuid);
+    return pair?.initial?.lastUpdated ?? pair?.modified.lastUpdated ?? null;
   }
 
   /**

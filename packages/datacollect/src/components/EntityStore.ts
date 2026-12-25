@@ -179,10 +179,13 @@ export class EntityStoreImpl implements EntityStore {
     if (this.entityStorageAdapter.getEntityGuidsByScope) {
       return await this.entityStorageAdapter.getEntityGuidsByScope(filter);
     }
+    const floorMs = filter.createdAfter ? Date.parse(filter.createdAfter) : null;
+    if (floorMs !== null && Number.isNaN(floorMs)) {
+      return new Set();
+    }
     const all = await this.entityStorageAdapter.getAllEntities();
     const areaSet = filter.areaIds != null ? new Set(filter.areaIds) : null;
     const typeSet = filter.entityTypes != null ? new Set(filter.entityTypes) : null;
-    const floorMs = filter.createdAfter ? Date.parse(filter.createdAfter) : null;
 
     const result = new Set<string>();
     for (const pair of all) {
@@ -193,13 +196,22 @@ export class EntityStoreImpl implements EntityStore {
       if (typeSet !== null) {
         if (!typeSet.has(pair.modified.type)) continue;
       }
-      if (floorMs !== null && !Number.isNaN(floorMs)) {
-        const ts = pair.modified.lastUpdated ?? pair.initial?.lastUpdated;
-        if (typeof ts !== "string" || Date.parse(ts) < floorMs) continue;
+      if (floorMs !== null) {
+        const ts = pair.initial?.lastUpdated ?? pair.modified.lastUpdated;
+        const tsMs = typeof ts === "string" ? Date.parse(ts) : Number.NaN;
+        if (Number.isNaN(tsMs) || tsMs < floorMs) continue;
       }
       result.add(pair.guid);
     }
     return result;
+  }
+
+  async getEntityCreatedAt(entityGuid: string): Promise<string | null> {
+    if (this.entityStorageAdapter.getEntityCreatedAt) {
+      return await this.entityStorageAdapter.getEntityCreatedAt(entityGuid);
+    }
+    const pair = await this.entityStorageAdapter.getEntity(entityGuid);
+    return pair?.initial?.lastUpdated ?? pair?.modified.lastUpdated ?? null;
   }
 
   /**

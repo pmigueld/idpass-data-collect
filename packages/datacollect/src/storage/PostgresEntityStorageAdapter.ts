@@ -22,7 +22,7 @@ import { and, eq, gt, or, sql, type SQL } from "drizzle-orm";
 import { EntityPair, EntityScopeFilter, EntityStorageAdapter, SearchCriteria } from "../interfaces/types";
 import { createLogger } from "../utils/logger";
 import { createDrizzleFromPool, DrizzleDatabase, withClient } from "../db/connection";
-import { entities, potentialDuplicates } from "../db/schema";
+import { entities, events, potentialDuplicates } from "../db/schema";
 import { assertBoundedSearchRegex } from "./searchRegex";
 
 const log = createLogger("PostgresEntityStorageAdapter");
@@ -723,8 +723,16 @@ export class PostgresEntityStorageAdapter implements EntityStorageAdapter {
     }
 
     if (filter.createdAfter) {
+      const floorMs = Date.parse(filter.createdAfter);
+      if (Number.isNaN(floorMs)) {
+        return new Set();
+      }
+      const floorDate = new Date(floorMs);
       conditions.push(
-        sql`COALESCE(${entities.modified}->>'lastUpdated', ${entities.initial}->>'lastUpdated') >= ${filter.createdAfter}`,
+        sql`COALESCE(
+          (SELECT MIN(${events.timestamp}) FROM ${events} WHERE ${events.entityGuid} = ${entities.guid} AND ${events.tenantId} = ${this.tenantId}),
+          (COALESCE(${entities.initial}->>'lastUpdated', ${entities.modified}->>'lastUpdated'))::timestamptz
+        ) >= ${floorDate}::timestamptz`,
       );
     }
 
@@ -734,6 +742,27 @@ export class PostgresEntityStorageAdapter implements EntityStorageAdapter {
       .where(and(eq(entities.tenantId, this.tenantId), ...conditions));
 
     return new Set(rows.map((r) => r.guid));
+  }
+
+  /**
+   * Return the immutable creation timestamp (ISO string) for an entity,
+   * derived from `MIN(events.timestamp)` for the current tenant.
+   */
+  async getEntityCreatedAt(entityGuid: string): Promise<string | null> {
+    const rows = await this.db
+      .select({ minTs: sql<Date | string | null>`MIN(${events.timestamp})` })
+      .from(events)
+      .where(and(eq(events.tenantId, this.tenantId), eq(events.entityGuid, entityGuid)));
+
+    const raw = rows[0]?.minTs;
+    if (raw instanceof Date) {
+      return Number.isNaN(raw.getTime()) ? null : raw.toISOString();
+    }
+    if (typeof raw === "string" && raw.length > 0) {
+      const ms = Date.parse(raw);
+      return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+    }
+    return null;
   }
 
   /**
