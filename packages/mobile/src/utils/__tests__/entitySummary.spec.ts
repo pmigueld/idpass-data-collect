@@ -1,0 +1,65 @@
+/*
+ * Licensed to the Association pour la cooperation numerique (ACN) under one
+ * or more contributor license agreements. See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership. The ACN licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import { describe, it, expect } from 'vitest'
+import { extractEntitySummaryFields, formatFieldLabel } from '../entitySummary'
+
+describe('entitySummary', () => {
+  it('formats camelCase, snake_case, and kebab-case keys into readable labels', () => {
+    expect(formatFieldLabel('first_name')).toBe('First Name')
+    expect(formatFieldLabel('dateOfBirth')).toBe('Date Of Birth')
+    expect(formatFieldLabel('national-id')).toBe('National Id')
+  })
+
+  it('skips internal keys and empty values while formatting user-facing fields', () => {
+    const fields = extractEntitySummaryFields({
+      _displayName: 'Jane Doe',
+      _injiVerifications: { name: { vcDigest: 'abc' } },
+      parentGuid: 'parent-1',
+      entityName: 'individual',
+      claim169_verifiedBy: 'did:example:issuer',
+      pendingProgramEnrolments: [{ programId: 1 }],
+      enrolledPrograms: [],
+      rejectedPrograms: [],
+      submit: true,
+      fullName: 'Jane Doe',
+      age: 34,
+      isHead: true,
+      hasDisability: false,
+      emptyString: '   ',
+      nullVal: null,
+      undefVal: undefined,
+      emptyArr: [],
+      tags: ['priority', 'rural'],
+      emptyObj: {},
+    })
+
+    expect(fields).toEqual([
+      { key: 'fullName', label: 'Full Name', value: 'Jane Doe' },
+      { key: 'age', label: 'Age', value: '34' },
+      { key: 'isHead', label: 'Is Head', value: 'Yes' },
+      { key: 'hasDisability', label: 'Has Disability', value: 'No' },
+      { key: 'tags', label: 'Tags', value: 'priority, rural' },
+    ])
+  })
+
+  it('returns empty array for undefined input', () => {
+    expect(extractEntitySummaryFields(undefined)).toEqual([])
+  })
+})

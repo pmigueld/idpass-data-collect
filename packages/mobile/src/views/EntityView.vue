@@ -140,18 +140,17 @@ const formatTimestamp = (timestamp: string) => {
 </script>
 
 <template>
-  <v-container v-if="tenantapp" fluid class="pa-4">
-    <div class="d-flex justify-end align-center mb-4">
-      <div class="d-flex align-center ga-2">
-        <v-chip size="small" color="info" variant="tonal">{{ entityForm?.displayTemplate || 'Form' }}</v-chip>
-      </div>
-    </div>
-
-    <v-card elevation="2" class="mb-4">
-      <v-card-text class="d-flex justify-space-between align-start ga-3">
-        <div>
-          <div class="text-h6 font-weight-bold">{{ entityForm?.title }}</div>
-          <p class="text-body-2 text-medium-emphasis mt-1">
+  <v-container v-if="tenantapp" fluid class="pa-3">
+    <v-card elevation="1" class="mb-3">
+      <v-card-text class="pa-3 d-flex justify-space-between align-center ga-3">
+        <div class="min-width-0 flex-grow-1">
+          <div class="d-flex align-center ga-2">
+            <div class="text-subtitle-1 font-weight-bold text-truncate">{{ entityForm?.title }}</div>
+            <v-chip size="x-small" color="info" variant="tonal" class="flex-shrink-0">
+              {{ entityForm?.displayTemplate || 'Form' }}
+            </v-chip>
+          </div>
+          <p class="text-caption text-medium-emphasis text-truncate mt-1 mb-0">
             {{ entityForm?.description || 'View saved submissions and continue data collection.' }}
           </p>
         </div>
@@ -160,6 +159,7 @@ const formatTimestamp = (timestamp: string) => {
           color="secondary"
           variant="flat"
           size="small"
+          class="flex-shrink-0"
           @click="router.push(route.path + '/new')"
           aria-label="New entry"
         />
@@ -177,14 +177,14 @@ const formatTimestamp = (timestamp: string) => {
       clearable
       rounded="pill"
       single-line
-      class="mb-3"
+      class="mb-2"
     />
 
-    <div class="text-caption text-medium-emphasis mb-2">
+    <div class="text-caption text-medium-emphasis mb-1">
       {{ filteredSubmissions.length }} entities {{ filteredSubmissions.length === submissions.length ? 'total' : 'found' }}
     </div>
 
-    <v-list v-if="filteredSubmissions.length" lines="three" rounded="lg" elevation="1" bg-color="surface">
+    <v-list v-if="filteredSubmissions.length" lines="two" rounded="lg" elevation="1" bg-color="surface">
       <v-list-item
         v-for="submission in filteredSubmissions"
         :key="submission.guid"

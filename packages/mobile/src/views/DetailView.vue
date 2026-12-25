@@ -27,6 +27,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { v4 as uuidv4 } from 'uuid'
 import type { FormSubmission, EntityDoc } from '@idpass/data-collect-core'
 import { SyncLevel } from '@idpass/data-collect-core'
+import { extractEntitySummaryFields } from '@/utils/entitySummary'
 
 const route = useRoute()
 const router = useRouter()
@@ -263,6 +264,11 @@ const getSyncColor = (syncLevel: SyncLevel) => {
   return 'warning'
 }
 
+const summaryFields = computed(() => {
+  const data = storedEntityData.value?.[0]?.modified?.data as Record<string, unknown> | undefined
+  return extractEntitySummaryFields(data)
+})
+
 const getEntityName = () => {
   if (!storedEntityData.value || storedEntityData.value.length === 0) {
     return entityForm.value?.title || 'Entity'
@@ -274,14 +280,14 @@ const getEntityName = () => {
 </script>
 
 <template>
-  <v-container v-if="tenantapp && storedEntityData" fluid class="pa-4">
+  <v-container v-if="tenantapp && storedEntityData" fluid class="pa-3">
     <!-- Entity header -->
-    <v-card elevation="2" class="mb-4">
-      <v-card-text>
-        <div class="d-flex justify-space-between align-start ga-3">
-          <div class="flex-grow-1">
-            <div class="text-h6 font-weight-bold">{{ getEntityName() }}</div>
-            <div class="d-flex align-center ga-2 flex-wrap mt-2">
+    <v-card elevation="1" class="mb-3">
+      <v-card-text class="pa-3">
+        <div class="d-flex justify-space-between align-start ga-2">
+          <div class="flex-grow-1 min-width-0">
+            <div class="text-subtitle-1 font-weight-bold text-truncate">{{ getEntityName() }}</div>
+            <div class="d-flex align-center ga-1 flex-wrap mt-1">
               <v-chip size="x-small" variant="tonal">
                 Updated {{ storedEntityData && storedEntityData[0] ? new Date(storedEntityData[0].modified.lastUpdated).toLocaleString() : '' }}
               </v-chip>
@@ -313,7 +319,7 @@ const getEntityName = () => {
               </v-chip>
             </div>
           </div>
-          <div class="d-flex ga-2 flex-shrink-0">
+          <div class="d-flex ga-1 flex-shrink-0">
             <v-btn icon="mdi-pencil" color="secondary" variant="flat" size="small" @click="router.push('edit')" aria-label="Edit" />
             <v-btn icon="mdi-eye" variant="tonal" size="small" @click="openViewDialog = true" aria-label="View JSON" />
           </div>
@@ -321,14 +327,31 @@ const getEntityName = () => {
       </v-card-text>
     </v-card>
 
+    <!-- Inline Entity Data Summary -->
+    <v-card
+      v-if="summaryFields.length > 0"
+      elevation="1"
+      class="mb-3"
+      data-testid="entity-summary-card"
+    >
+      <v-card-text class="pa-3">
+        <dl class="summary-grid">
+          <template v-for="field in summaryFields" :key="field.key">
+            <dt class="summary-grid__label">{{ field.label }}</dt>
+            <dd class="summary-grid__value">{{ field.value }}</dd>
+          </template>
+        </dl>
+      </v-card-text>
+    </v-card>
+
     <!-- Program Enrollment — standalone card, only shown for the widow individual entity -->
     <v-card
       v-if="canEnrolInProgram && programs.length > 0"
-      class="mb-4 enrolment-card"
+      class="mb-3 enrolment-card"
       elevation="0"
       rounded="lg"
     >
-      <v-card-text class="pa-4">
+      <v-card-text class="pa-3">
         <div class="d-flex align-center ga-2 mb-3 enrolment-card__title">
           <v-icon icon="mdi-seal" color="success" size="20" />
           <span class="text-subtitle-1 font-weight-bold">Program Enrollment</span>
@@ -600,8 +623,30 @@ const getEntityName = () => {
 /* Section heading rhythm — every top-level section (Dependent Forms, Events)
  * sits at the same vertical cadence so the page reads as one stack with even
  * gutters instead of the cramped run-on that the demo screenshot caught. */
+.summary-grid {
+  display: grid;
+  grid-template-columns: minmax(90px, 38%) 1fr;
+  row-gap: 6px;
+  column-gap: 12px;
+  margin: 0;
+}
+
+.summary-grid__label {
+  color: rgba(0, 0, 0, 0.6);
+  font-weight: 500;
+  font-size: 0.8rem;
+  word-break: break-word;
+}
+
+.summary-grid__value {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-main, #1a202c);
+  word-break: break-word;
+}
+
 .section-heading {
-  margin: 24px 0 10px;
+  margin: 16px 0 8px;
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.04em;
