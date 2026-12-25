@@ -158,6 +158,6 @@ On native devices the app locks itself on launch, when it is sent to the backgro
 
 ## 12. Settings
 
-The **Settings** tab reports the app version and network state, a **Sync Queue** section showing sync status, pending event count, total entities, last sync time, and the last error if there was one (with actions to copy the error or re-login), and a **Sync History** section listing past sync attempts with timestamps, **OK** / **Failed** status, and error details (plus request/response debug info in development builds).
+The **Settings** tab reports the app version and network state, a **Sync Queue** section showing sync status, pending event count, total entities, last sync time, and the last error if there was one (with actions to copy the error or re-login), and a **Sync History** section listing past sync attempts with timestamps, **OK** / **Failed** status, and error details (plus request/response debug info when `VITE_DEVELOP=true` is set in development builds).
 
-In development builds, a **Developer** section also provides a **Clear all data** action to wipe all local programs, records, and storage.
+When `VITE_DEVELOP=true` is set in development builds, a **Developer** section also provides a **Clear all data** action to wipe all local programs, records, and storage.

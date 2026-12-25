@@ -28,7 +28,7 @@ This section is written for programme managers, administrators, and field agents
   </a>
 </div>
 
-<div className="guide-section">Mobile app</div>
+<div className="guide-section">Mobile & web apps</div>
 <div className="guide-cards">
   <a href="/user-guide/mobile-app" className="guide-card">
     <div className="guide-card__title">Mobile app guide</div>

@@ -32,10 +32,10 @@ const jsonBuffer = await exportImportManager.exportData('json')
 For server-side deployments, data can be exported using standard PostgreSQL tools:
 
 ```bash
-# Export all entities for a specific program
+# Export all entities and events across all programs
 pg_dump -t entities -t events --data-only your_database > export.sql
 
-# Export as CSV
+# Export entities for a specific program as CSV
 psql your_database -c "COPY (SELECT * FROM entities WHERE tenant_id = 'your-program-id') TO STDOUT WITH CSV HEADER" > entities.csv
 ```
 

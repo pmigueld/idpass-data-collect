@@ -200,7 +200,7 @@ Configures the trusted issuers and credential templates (supporting **SD-JWT**, 
 - **Self-Service Access** — lets beneficiaries reach their own data through the web app. Enable it, then choose **Authentication Methods** (`OTP (SMS/Email)`, `ID Verification`, `QR Code`) and the **Allowed Forms** beneficiaries may view or submit.
 
 :::note Web App self-service auth methods
-The Admin wizard offers `otp`, `id`, and `qr` checkboxes, whereas the Web App Citizen Portal currently supports `otp`, `id`, and `oidc` (and ignores `qr`). To enable OIDC login (e.g., eSignet), configure `selfService.authMethods` with `"oidc"` and add `selfService.oidcConfig` via the JSON configuration.
+The Admin wizard's **Authentication Methods** multi-select offers `otp`, `id`, and `qr`, whereas the Web App Citizen Portal currently supports `otp`, `id`, and `oidc` (and ignores `qr`). To enable OIDC login (e.g., eSignet), configure `selfService.authMethods` with `"oidc"` and add `selfService.oidcConfig` via the JSON configuration.
 :::
 
 ### Review
