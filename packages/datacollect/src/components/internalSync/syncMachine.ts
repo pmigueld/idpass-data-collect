@@ -25,6 +25,23 @@ import { createLogger } from "../../utils/logger";
 
 const log = createLogger("syncMachine");
 
+function parseCursorTuple(cursor: string): [number, string] | null {
+  const sep = cursor.indexOf("|");
+  const tsPart = sep === -1 ? cursor : cursor.slice(0, sep);
+  const guidPart = sep === -1 ? "" : cursor.slice(sep + 1);
+  const ms = Date.parse(tsPart);
+  if (Number.isNaN(ms)) return null;
+  return [ms, guidPart];
+}
+
+function isCursorAfter(candidate: string, current: string): boolean {
+  const a = parseCursorTuple(candidate);
+  const b = parseCursorTuple(current);
+  if (!a || !b) return false;
+  if (a[0] !== b[0]) return a[0] > b[0];
+  return a[1] > b[1];
+}
+
 /**
  * Callback type for resolving/rejecting sync promises held in the wrapper.
  */
@@ -245,6 +262,7 @@ export function createSyncMachine(
         }): Promise<{
           events: FormSubmission[];
           nextCursor: string | Date | null;
+          syncCursor: string | null;
           responseScopeHash: string | null;
           responseScope: EffectiveScopeBody | null;
         }> => {
@@ -256,6 +274,7 @@ export function createSyncMachine(
           type PullResponse = {
             events: FormSubmission[];
             nextCursor: string | Date | null;
+            syncCursor?: string | null;
             error?: string;
             scope?: {
               areaIds?: string[] | null;
@@ -264,6 +283,8 @@ export function createSyncMachine(
               hash?: string | null;
             } | null;
           };
+          const extractSyncCursor = (data: PullResponse): string | null =>
+            typeof data.syncCursor === "string" && data.syncCursor.length > 0 ? data.syncCursor : null;
           const extractScopeHash = (data: PullResponse): string | null => {
             const raw = data.scope?.hash;
             return typeof raw === "string" && raw.length > 0 ? raw : null;
@@ -278,6 +299,13 @@ export function createSyncMachine(
             if (t === "fixed") {
               const floor = (tw as { floor?: unknown }).floor;
               return typeof floor === "string" && floor.length > 0 ? { type: "fixed", floor } : null;
+            }
+            if (t === "compound") {
+              const rollingDays = (tw as { rollingDays?: unknown }).rollingDays;
+              const fixedFloor = (tw as { fixedFloor?: unknown }).fixedFloor;
+              return typeof rollingDays === "number" && rollingDays > 0 && typeof fixedFloor === "string" && fixedFloor.length > 0
+                ? { type: "compound", rollingDays, fixedFloor }
+                : null;
             }
             return null;
           };
@@ -306,6 +334,7 @@ export function createSyncMachine(
             return {
               events: data.events,
               nextCursor: data.nextCursor,
+              syncCursor: extractSyncCursor(data),
               responseScopeHash: extractScopeHash(data),
               responseScope: extractScopeBody(data),
             };
@@ -327,6 +356,7 @@ export function createSyncMachine(
                 return {
                   events: data.events,
                   nextCursor: data.nextCursor,
+                  syncCursor: extractSyncCursor(data),
                   responseScopeHash: extractScopeHash(data),
                   responseScope: extractScopeBody(data),
                 };
@@ -347,6 +377,7 @@ export function createSyncMachine(
             context: SyncContext;
             events: FormSubmission[];
             nextCursor: string | Date | null;
+            syncCursor: string | null;
             responseScopeHash: string | null;
             responseScope: EffectiveScopeBody | null;
           };
@@ -381,7 +412,7 @@ export function createSyncMachine(
             inScopeGuids,
             purgeOutOfScope,
           } = input.context;
-          const { events, nextCursor, responseScopeHash, responseScope } = input;
+          const { events, nextCursor, syncCursor, responseScopeHash, responseScope } = input;
 
           // Establishment: first sync ever for this scope (no persisted hash).
           // Apply events normally; at end of pagination persist the hash, no purge.
@@ -439,7 +470,13 @@ export function createSyncMachine(
               if (await eventStore.isEventExisted(event.guid)) continue;
               await eventApplierService.submitForm({ ...event, syncLevel: SyncLevel.REMOTE });
             }
+            if (syncCursor && isCursorAfter(syncCursor, latestEventTimestamp)) {
+              latestEventTimestamp = syncCursor;
+            }
             await eventStore.setLastRemoteSyncTimestamp(latestEventTimestamp);
+          } else if (syncCursor) {
+            latestEventTimestamp = syncCursor;
+            await eventStore.setLastRemoteSyncTimestamp(syncCursor);
           }
 
           // End-of-pagination housekeeping for scope state. Only runs once
@@ -828,6 +865,7 @@ export function createSyncMachine(
                   output: {
                     events: FormSubmission[];
                     nextCursor: string | Date | null;
+                    syncCursor: string | null;
                     responseScopeHash: string | null;
                     responseScope: EffectiveScopeBody | null;
                   };
@@ -836,6 +874,7 @@ export function createSyncMachine(
                   context,
                   events: pullOutput.events,
                   nextCursor: pullOutput.nextCursor,
+                  syncCursor: pullOutput.syncCursor,
                   responseScopeHash: pullOutput.responseScopeHash,
                   responseScope: pullOutput.responseScope,
                 };

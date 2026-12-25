@@ -18,14 +18,35 @@
  */
 
 import { Pool } from "pg";
-import { and, eq, gt, or, sql } from "drizzle-orm";
-import { EntityPair, EntityStorageAdapter, SearchCriteria } from "../interfaces/types";
+import { and, asc, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm";
+import { EntityPair, EntityScopeFilter, EntityStorageAdapter, SearchCriteria } from "../interfaces/types";
 import { createLogger } from "../utils/logger";
 import { createDrizzleFromPool, DrizzleDatabase, withClient } from "../db/connection";
-import { entities, potentialDuplicates } from "../db/schema";
+import { entities, events, potentialDuplicates } from "../db/schema";
 import { assertBoundedSearchRegex } from "./searchRegex";
 
 const log = createLogger("PostgresEntityStorageAdapter");
+
+function normalizeEventTimestamp(raw: unknown): string | null {
+  if (raw instanceof Date) {
+    return Number.isNaN(raw.getTime()) ? null : raw.toISOString();
+  }
+  if (typeof raw === "string" && raw.length > 0) {
+    const ms = Date.parse(raw);
+    return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+  }
+  return null;
+}
+
+function inferEntityTypeFromEvents(rows: Array<{ type: string | null }>): string | null {
+  for (const row of rows) {
+    const type = row.type ?? "";
+    const match = /(?:^|-)(individual|group|record)$/.exec(type);
+    if (match) return match[1];
+    if (type === "add-member" || type === "remove-member") return "group";
+  }
+  return null;
+}
 
 /**
  * PostgreSQL implementation of the EntityStorageAdapter for server-side entity persistence.
@@ -688,6 +709,167 @@ export class PostgresEntityStorageAdapter implements EntityStorageAdapter {
           ),
         );
     }
+  }
+
+  /**
+   * Return the set of entity GUIDs matching all active scope dimensions
+   * (areaIds, entityTypes, createdAfter) for the current tenant in a single
+   * parameterized query.
+   */
+  async getEntityGuidsByScope(filter: EntityScopeFilter): Promise<Set<string>> {
+    const conditions: SQL[] = [];
+
+    if (filter.areaIds !== undefined && filter.areaIds !== null) {
+      if (filter.areaIds.length === 0) {
+        return new Set();
+      }
+      conditions.push(
+        sql`${entities.modified}->'data'->>'area_id' IN (${sql.join(
+          filter.areaIds.map((id) => sql`${id}`),
+          sql`, `,
+        )})`,
+      );
+    }
+
+    if (filter.entityTypes !== undefined && filter.entityTypes !== null) {
+      if (filter.entityTypes.length === 0) {
+        return new Set();
+      }
+      conditions.push(
+        sql`${entities.modified}->>'type' IN (${sql.join(
+          filter.entityTypes.map((t) => sql`${t}`),
+          sql`, `,
+        )})`,
+      );
+    }
+
+    if (filter.createdAfter) {
+      const floorMs = Date.parse(filter.createdAfter);
+      if (Number.isNaN(floorMs)) {
+        return new Set();
+      }
+      const floorDate = new Date(floorMs);
+      conditions.push(
+        sql`COALESCE(
+          (SELECT MIN(${events.timestamp}) FROM ${events} WHERE ${events.entityGuid} = ${entities.guid} AND ${events.tenantId} = ${this.tenantId}),
+          (COALESCE(${entities.initial}->>'lastUpdated', ${entities.modified}->>'lastUpdated'))::timestamptz
+        ) >= ${floorDate}::timestamptz`,
+      );
+    }
+
+    const rows = await this.db
+      .select({ guid: entities.guid })
+      .from(entities)
+      .where(and(eq(entities.tenantId, this.tenantId), ...conditions));
+
+    return new Set(rows.map((r) => r.guid));
+  }
+
+  /**
+   * Return the subset of `candidateGuids` whose entity projection row has been
+   * deleted but whose retained event history matches all active scope
+   * dimensions. Delete-entity events target an entity whose row is gone, so
+   * the live scope query would otherwise reject the deletion event.
+   */
+  async getDeletedEntityGuidsByScope(
+    filter: EntityScopeFilter,
+    candidateGuids: string[],
+  ): Promise<Set<string>> {
+    const uniqueCandidates = Array.from(new Set(candidateGuids.filter((guid) => guid.length > 0)));
+    if (uniqueCandidates.length === 0) return new Set();
+
+    const liveRows = await this.db
+      .select({ guid: entities.guid })
+      .from(entities)
+      .where(and(eq(entities.tenantId, this.tenantId), inArray(entities.guid, uniqueCandidates)));
+    const liveGuids = new Set(liveRows.map((row) => row.guid));
+    const deletedCandidates = uniqueCandidates.filter((guid) => !liveGuids.has(guid));
+    if (deletedCandidates.length === 0) return new Set();
+
+    const eventRows = await this.db
+      .select({
+        entityGuid: events.entityGuid,
+        type: events.type,
+        data: events.data,
+        timestamp: events.timestamp,
+      })
+      .from(events)
+      .where(and(eq(events.tenantId, this.tenantId), inArray(events.entityGuid, deletedCandidates)))
+      .orderBy(asc(events.timestamp), asc(events.guid));
+
+    const rowsByGuid = new Map<string, typeof eventRows>();
+    for (const row of eventRows) {
+      if (!row.entityGuid) continue;
+      const existing = rowsByGuid.get(row.entityGuid);
+      if (existing) {
+        existing.push(row);
+      } else {
+        rowsByGuid.set(row.entityGuid, [row]);
+      }
+    }
+
+    const areaFilter = filter.areaIds !== undefined && filter.areaIds !== null ? new Set(filter.areaIds) : null;
+    const typeFilter =
+      filter.entityTypes !== undefined && filter.entityTypes !== null ? new Set(filter.entityTypes) : null;
+    let floorMs: number | null = null;
+    if (filter.createdAfter) {
+      floorMs = Date.parse(filter.createdAfter);
+      if (Number.isNaN(floorMs)) return new Set();
+    }
+
+    const result = new Set<string>();
+    for (const [guid, rows] of rowsByGuid) {
+      const createdAt =
+        rows.map((row) => normalizeEventTimestamp(row.timestamp)).find((value) => value !== null) ?? null;
+      if (floorMs !== null) {
+        if (createdAt === null) continue;
+        const createdMs = Date.parse(createdAt);
+        if (Number.isNaN(createdMs) || createdMs < floorMs) continue;
+      }
+
+      if (typeFilter !== null) {
+        const type = inferEntityTypeFromEvents(rows);
+        if (type === null || !typeFilter.has(type)) continue;
+      }
+
+      if (areaFilter !== null) {
+        let areaId: string | null = null;
+        for (const row of rows) {
+          if (row.type === "delete-entity") continue;
+          const data = row.data;
+          if (data && typeof data === "object" && Object.prototype.hasOwnProperty.call(data, "area_id")) {
+            const rawArea = (data as Record<string, unknown>).area_id;
+            areaId = typeof rawArea === "string" ? rawArea : null;
+          }
+        }
+        if (areaId === null || !areaFilter.has(areaId)) continue;
+      }
+
+      result.add(guid);
+    }
+
+    return result;
+  }
+
+  /**
+   * Return the immutable creation timestamp (ISO string) for an entity,
+   * derived from `MIN(events.timestamp)` for the current tenant.
+   */
+  async getEntityCreatedAt(entityGuid: string): Promise<string | null> {
+    const rows = await this.db
+      .select({ minTs: sql<Date | string | null>`MIN(${events.timestamp})` })
+      .from(events)
+      .where(and(eq(events.tenantId, this.tenantId), eq(events.entityGuid, entityGuid)));
+
+    const raw = rows[0]?.minTs;
+    if (raw instanceof Date) {
+      return Number.isNaN(raw.getTime()) ? null : raw.toISOString();
+    }
+    if (typeof raw === "string" && raw.length > 0) {
+      const ms = Date.parse(raw);
+      return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+    }
+    return null;
   }
 
   /**

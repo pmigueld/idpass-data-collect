@@ -253,7 +253,13 @@ export * from "./components/AdapterRegistry";
 export * from "./interfaces/types";
 export * from "./interfaces/adapter-configs";
 export * from "./interfaces/scope";
-export { resolveEffectiveScope, computeScopeHash, validateEventScope } from "./services/ScopeResolver";
+export {
+  resolveEffectiveScope,
+  intersectTimeWindow,
+  resolveTimeWindowFloor,
+  computeScopeHash,
+  validateEventScope,
+} from "./services/ScopeResolver";
 export type { ScopeValidationResult, EntityScopeRef } from "./services/ScopeResolver";
 
 // Self-Service Components

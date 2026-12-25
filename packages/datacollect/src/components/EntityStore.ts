@@ -17,7 +17,7 @@
  * under the License.
  */
 
-import { EntityStore, EntityDoc, EntityStorageAdapter, SearchCriteria, EntityPair } from "../interfaces/types";
+import { EntityStore, EntityDoc, EntityScopeFilter, EntityStorageAdapter, SearchCriteria, EntityPair } from "../interfaces/types";
 
 /**
  * Entity store implementation for managing current entity state with change tracking.
@@ -173,6 +173,55 @@ export class EntityStoreImpl implements EntityStore {
    */
   async searchEntities(criteria: SearchCriteria): Promise<EntityPair[]> {
     return await this.entityStorageAdapter.searchEntities(criteria);
+  }
+
+  async getEntityGuidsByScope(filter: EntityScopeFilter): Promise<Set<string>> {
+    if (this.entityStorageAdapter.getEntityGuidsByScope) {
+      return await this.entityStorageAdapter.getEntityGuidsByScope(filter);
+    }
+    const floorMs = filter.createdAfter ? Date.parse(filter.createdAfter) : null;
+    if (floorMs !== null && Number.isNaN(floorMs)) {
+      return new Set();
+    }
+    const all = await this.entityStorageAdapter.getAllEntities();
+    const areaSet = filter.areaIds != null ? new Set(filter.areaIds) : null;
+    const typeSet = filter.entityTypes != null ? new Set(filter.entityTypes) : null;
+
+    const result = new Set<string>();
+    for (const pair of all) {
+      if (areaSet !== null) {
+        const areaId = (pair.modified.data as Record<string, unknown> | undefined)?.area_id;
+        if (typeof areaId !== "string" || !areaSet.has(areaId)) continue;
+      }
+      if (typeSet !== null) {
+        if (!typeSet.has(pair.modified.type)) continue;
+      }
+      if (floorMs !== null) {
+        const ts = pair.initial?.lastUpdated ?? pair.modified.lastUpdated;
+        const tsMs = typeof ts === "string" ? Date.parse(ts) : Number.NaN;
+        if (Number.isNaN(tsMs) || tsMs < floorMs) continue;
+      }
+      result.add(pair.guid);
+    }
+    return result;
+  }
+
+  async getDeletedEntityGuidsByScope(
+    filter: EntityScopeFilter,
+    candidateGuids: string[],
+  ): Promise<Set<string>> {
+    if (this.entityStorageAdapter.getDeletedEntityGuidsByScope) {
+      return await this.entityStorageAdapter.getDeletedEntityGuidsByScope(filter, candidateGuids);
+    }
+    return new Set();
+  }
+
+  async getEntityCreatedAt(entityGuid: string): Promise<string | null> {
+    if (this.entityStorageAdapter.getEntityCreatedAt) {
+      return await this.entityStorageAdapter.getEntityCreatedAt(entityGuid);
+    }
+    const pair = await this.entityStorageAdapter.getEntity(entityGuid);
+    return pair?.initial?.lastUpdated ?? pair?.modified.lastUpdated ?? null;
   }
 
   /**

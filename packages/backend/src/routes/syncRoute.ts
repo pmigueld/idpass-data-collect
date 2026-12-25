@@ -23,6 +23,7 @@ import { Pool } from "pg";
 import {
   ExternalSyncCredentials,
   SyncProgress,
+  resolveTimeWindowFloor,
   validateEventScope,
   type EntityScopeRef,
   type FormSubmission,
@@ -78,12 +79,8 @@ function requireDeviceIdIfScoped(
   | { ok: true }
   | { ok: false; status: 400; body: { status: "error"; code: "DEVICE_ID_REQUIRED"; message: string } } {
   const eff = req.scope!.effective;
-  // TODO: timeWindow-only scopes intentionally bypass the
-  // X-Device-Id requirement (and the scope-aware telemetry it gates) until
-  // time-window enforcement is wired in /pull and /push. When that lands,
-  // include `eff.timeWindow !== null` in `isBounded` below so scoped clients
-  // on time-windowed tenants must also identify themselves.
-  const isBounded = eff.areaIds !== null || eff.entityTypes !== null;
+  const isBounded =
+    eff.areaIds !== null || eff.entityTypes !== null || eff.timeWindow !== null;
   if (!isBounded) return { ok: true };
   if (readDeviceIdHeader(req) !== null) return { ok: true };
   return {
@@ -288,58 +285,79 @@ export function createSyncRouter(
           effectiveAreaIds = queryAreaIdHint.filter((a) => tenantSet.has(a));
         }
       }
-      // shouldFilter distinguishes "tenant has a scope policy" from
-      // "intersection happens to be non-empty". An empty intersection
-      // (effectiveAreaIds.length === 0) means the client requested areas
-      // disjoint from its server-side scope — deliver nothing, never widen.
-      const shouldFilter = effectiveAreaIds !== null;
-      // Time-window enforcement is intentionally NOT wired in Phase 2 (no PM use
-      // case yet). The dimension is advertised in scope.timeWindow but does not
-      // filter events. Wire alongside the area filter when a customer asks.
+      const hasAreaFilter = effectiveAreaIds !== null;
+      const hasTypeFilter = scope.entityTypes !== null;
+      const hasTimeFilter = scope.timeWindow !== null;
+      const shouldFilter = hasAreaFilter || hasTypeFilter || hasTimeFilter;
+      const floorDate = hasTimeFilter ? resolveTimeWindowFloor(scope.timeWindow) : null;
+      const floorIso = floorDate ? floorDate.toISOString() : null;
+      const floorMs = floorDate ? floorDate.getTime() : null;
 
-      // Use larger pages when area filtering to reduce empty-page round-trips
+      // Use larger pages when scope filtering to reduce empty-page round-trips
       const pageSize = shouldFilter ? 100 : 10;
       const result = await edm.getEventsSincePagination(sinceValue, pageSize);
+      const rawLastEvent = result.events.length > 0 ? result.events[result.events.length - 1] : null;
+      const rawTailCursor = rawLastEvent ? `${rawLastEvent.timestamp}|${rawLastEvent.guid}` : null;
+      let syncCursor: string | null = null;
 
-      // Apply server-side area filtering when an effective area list is set.
-      // This enables selective sync: clients only receive events for entities
-      // in their assigned geographic areas.
+      // Apply server-side scope filtering across all active dimensions
+      // (areaIds, entityTypes, timeWindow).
       if (shouldFilter) {
-        if (effectiveAreaIds!.length === 0) {
-          // Disjoint between server scope and query hint — deliver nothing.
-          // Advancing the cursor would never expose anything (the filter list
-          // is empty for the rest of this request), so set nextCursor to null.
+        if (
+          (hasAreaFilter && effectiveAreaIds!.length === 0) ||
+          (hasTypeFilter && scope.entityTypes!.length === 0) ||
+          (hasTimeFilter && floorDate === null)
+        ) {
+          // Disjoint between server scope and query hint, empty type set, or
+          // malformed timeWindow — fail closed, deliver nothing, never widen.
           result.events = [];
           result.nextCursor = null;
         } else {
-          const allowedEntityGuids = new Set<string>();
+          const scopeFilter = {
+            areaIds: effectiveAreaIds,
+            entityTypes: scope.entityTypes,
+            createdAfter: floorIso,
+          };
+          const allowedEntityGuids = await edm.getEntityGuidsByScope(scopeFilter);
 
-          const searchResults = await Promise.all(
-            effectiveAreaIds!.map((areaId) =>
-              edm.searchEntities([{ area_id: areaId }]),
+          // A `delete-entity` event targets an entity whose projection row is
+          // already gone (cascadeDeleteEntity removes it). Resolve those
+          // unmatched GUIDs from retained event history so deletions are not
+          // silently dropped after the first sync.
+          const unresolvedEntityGuids = Array.from(
+            new Set(
+              result.events
+                .map((event) => event.entityGuid)
+                .filter((guid) => !allowedEntityGuids.has(guid)),
             ),
           );
-
-          for (const matches of searchResults) {
-            for (const entityPair of matches) {
-              allowedEntityGuids.add(entityPair.guid);
+          if (unresolvedEntityGuids.length > 0) {
+            const historicalGuids = await edm.getDeletedEntityGuidsByScope(
+              scopeFilter,
+              unresolvedEntityGuids,
+            );
+            for (const guid of historicalGuids) {
+              allowedEntityGuids.add(guid);
             }
           }
 
-          // Filter events to only those targeting allowed entities
-          result.events = result.events.filter(
-            (event) => allowedEntityGuids.has(event.entityGuid),
-          );
+          result.events = result.events.filter((event) => {
+            if (!allowedEntityGuids.has(event.entityGuid)) return false;
+            if (floorMs !== null) {
+              const eventMs = Date.parse(event.timestamp);
+              if (Number.isNaN(eventMs) || eventMs < floorMs) return false;
+            }
+            return true;
+          });
 
-          // Recompute nextCursor from the last *delivered* event so the client
-          // doesn't skip events it never received. If all events were filtered
-          // out but the raw page was full, keep the original nextCursor so the
-          // client advances through pages that don't match until it reaches the
-          // end.
-          if (result.events.length > 0) {
-            const lastDelivered = result.events[result.events.length - 1];
-            result.nextCursor = `${lastDelivered.timestamp}|${lastDelivered.guid}`;
-          }
+          // Preserve `result.nextCursor` from the raw page:
+          // - When the raw page had fewer than `pageSize` events, `nextCursor`
+          //   is already `null` (end of stream); do NOT overwrite it with a
+          //   non-null cursor or the client will make an extra empty round-trip.
+          // - Expose `syncCursor` (the raw page's tail cursor) so the client
+          //   advances `lastRemoteSyncTimestamp` past trailing out-of-scope
+          //   events on Cycle 2.
+          syncCursor = rawTailCursor;
         }
       }
 
@@ -367,8 +385,8 @@ export function createSyncRouter(
       };
       res.setHeader("X-Sync-Scope-Hash", scopeBody.hash);
       const responseBody: Record<string, unknown> = warnings.length > 0
-        ? { ...result, warnings, scope: scopeBody }
-        : { ...result, scope: scopeBody };
+        ? { ...result, ...(syncCursor ? { syncCursor } : {}), warnings, scope: scopeBody }
+        : { ...result, ...(syncCursor ? { syncCursor } : {}), scope: scopeBody };
       res.json(responseBody);
     }),
   );
@@ -430,7 +448,9 @@ export function createSyncRouter(
       // Per-event scope validation (Phase 3)
       // ---------------------------------------------------------------
       const scope = (req as ScopeAwareRequest).scope!.effective;
-      const isBounded = scope.areaIds !== null || scope.entityTypes !== null;
+      const isBounded =
+        scope.areaIds !== null || scope.entityTypes !== null || scope.timeWindow !== null;
+      const now = new Date();
 
       type ScopeRejection = {
         guid: string;
@@ -458,7 +478,13 @@ export function createSyncRouter(
               const pair = await appInstance.edm.getEntity(guid);
               const areaIdRaw = (pair.modified.data as Record<string, unknown> | undefined)?.area_id;
               const areaId = typeof areaIdRaw === "string" ? areaIdRaw : null;
-              return [guid, { type: pair.modified.type, areaId } as EntityScopeRef];
+              const createdAt = scope.timeWindow !== null
+                ? (await appInstance.edm.getEntityCreatedAt(guid)) ??
+                  pair.initial?.lastUpdated ??
+                  pair.modified.lastUpdated ??
+                  null
+                : null;
+              return [guid, { type: pair.modified.type, areaId, createdAt } as EntityScopeRef];
             } catch {
               // getEntity throws ENTITY_NOT_FOUND for unknown ids — surface as
               // "no ref" so the validator returns unknown_entity (unless an
@@ -490,14 +516,14 @@ export function createSyncRouter(
             const areaIdRaw = (evt.data as Record<string, unknown> | undefined)?.area_id;
             const areaId = typeof areaIdRaw === "string" ? areaIdRaw : null;
             const type: EntityScopeRef["type"] = evt.type.endsWith("-individual") ? "individual" : "group";
-            lookupMap.set(evt.entityGuid, { type, areaId });
+            lookupMap.set(evt.entityGuid, { type, areaId, createdAt: evt.timestamp });
           }
         }
         const lookup = (guid: string): EntityScopeRef | undefined => lookupMap.get(guid);
 
         const accepted: FormSubmission[] = [];
         for (const evt of allEvents) {
-          const result = validateEventScope(evt, scope, lookup);
+          const result = validateEventScope(evt, scope, lookup, now);
           if (result.ok) {
             accepted.push(evt);
           } else {
@@ -526,7 +552,13 @@ export function createSyncRouter(
                 const pair = await appInstance.edm.getEntity(memberGuid);
                 const areaIdRaw = (pair.modified.data as Record<string, unknown> | undefined)?.area_id;
                 const areaId = typeof areaIdRaw === "string" ? areaIdRaw : null;
-                ref = { type: pair.modified.type as EntityScopeRef["type"], areaId };
+                const createdAt = scope.timeWindow !== null
+                  ? (await appInstance.edm.getEntityCreatedAt(memberGuid)) ??
+                    pair.initial?.lastUpdated ??
+                    pair.modified.lastUpdated ??
+                    null
+                  : null;
+                ref = { type: pair.modified.type as EntityScopeRef["type"], areaId, createdAt };
               } catch {
                 // Not a pre-existing entity — brand-new member, always allowed.
                 return true;
@@ -538,6 +570,7 @@ export function createSyncRouter(
                 { type: "member-write", entityGuid: memberGuid, data: {} },
                 scope,
                 () => ref,
+                now,
               ).ok;
             },
           }
