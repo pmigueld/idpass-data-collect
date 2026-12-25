@@ -68,8 +68,7 @@ function makeJwt(expSeconds: number): string {
 describe("MockRegistryClient", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockedAxios.isAxiosError = (((err: unknown) =>
-      !!err && typeof err === "object" && (err as Record<string, unknown>).isAxiosError === true) as unknown) as typeof axios.isAxiosError;
+    mockedAxios.isAxiosError.mockImplementation(jest.requireActual<typeof axios>("axios").isAxiosError);
   });
 
   describe("constructor", () => {

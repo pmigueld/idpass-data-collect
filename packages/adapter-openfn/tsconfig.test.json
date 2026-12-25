@@ -1,6 +1,9 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "rootDir": "..",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "types": ["jest", "node"]
   },
   "include": ["src/**/*.ts", "src/**/*.spec.ts", "src/**/*.test.ts"],

@@ -31,10 +31,11 @@
   "scripts": {
     "test": "jest --silent",
     "clean": "rimraf dist/",
-    "build": "pnpm run clean && pnpm run build:types && pnpm run build:cjs && pnpm run build:esm",
+    "build": "pnpm run clean && pnpm run build:types && pnpm run build:cjs && pnpm run build:esm && pnpm run check:exports",
     "build:types": "tsc --project tsconfig.json --emitDeclarationOnly --outDir dist/types",
-    "build:cjs": "tsc --project tsconfig.json --module commonjs --outDir dist/cjs",
-    "build:esm": "tsc --project tsconfig.json --module esnext --outDir dist/esm",
+    "build:cjs": "tsc --project tsconfig.json --declaration false --outDir dist/cjs",
+    "build:esm": "node scripts/build-esm.mjs",
+    "check:exports": "node scripts/check-exports.mjs && node --conditions=browser scripts/check-exports.mjs",
     "docs": "typedoc",
     "docs:watch": "typedoc --watch",
     "docs:serve": "npx http-server ../../docs/api/datacollect -p 8080 -o",
@@ -46,7 +47,7 @@
     "db:push": "drizzle-kit push"
   },
   "dependencies": {
-    "axios": "1.18.1",
+    "axios": "^1.23.0",
     "crypto-js": "^4.2.0",
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
@@ -67,9 +68,11 @@
     "@types/lodash": "^4.17.25",
     "@types/node": "^22.19.11",
     "@types/pg": "^8.23.1",
+    "@typescript/native": "catalog:",
     "axios-mock-adapter": "^2.1.0",
     "core-js": "^3.50.0",
     "drizzle-kit": "^0.31.10",
+    "esbuild": "^0.28.1",
     "eslint": "^9.39.2",
     "fake-indexeddb": "^6.2.5",
     "globals": "^17.11.0",
@@ -83,7 +86,7 @@
     "ts-node": "^10.9.2",
     "typedoc": "^0.28.20",
     "typedoc-plugin-markdown": "^4.12.0",
-    "typescript": "^5.9.3",
+    "typescript": "catalog:",
     "typescript-eslint": "^8.67.0"
   },
   "repository": {

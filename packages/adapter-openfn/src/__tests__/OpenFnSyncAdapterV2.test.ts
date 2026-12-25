@@ -137,12 +137,11 @@ describe("OpenFnSyncAdapterV2", () => {
 
       await adapter.initialize({ url: "http://openfn.org/inbox/123", apiKey: "key" });
 
-      const axiosError = new Error("Request failed with status code 403");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (axiosError as any).isAxiosError = true;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (axiosError as any).response = { status: 403 };
-      mockedAxios.isAxiosError = jest.fn().mockReturnValue(true);
+      const axiosError = Object.assign(new Error("Request failed with status code 403"), {
+        isAxiosError: true,
+        response: { status: 403 },
+      });
+      mockedAxios.isAxiosError.mockReturnValueOnce(true);
       mockedAxios.get.mockRejectedValue(axiosError);
 
       const result = await adapter.healthCheck();
