@@ -8,17 +8,16 @@
 
 ## Overview
 
-`@idpass/data-collect-web` is a Vue 3 progressive web application that provides browser-based data collection for field agents and self-service registration for citizens. It uses `@idpass/data-collect-core` for offline-first data management with IndexedDB.
+`@idpass/data-collect-web` is an online Vue 3 web application that provides browser-based data collection for field agents and self-service registration for citizens, communicating directly with the DataCollect backend REST API.
 
 > **Note:** This is a private package and is not published to a package registry.
 
 ## Key Features
 
-- **Offline-First**: Full functionality without network connectivity using IndexedDB
+- **Online Agent Workflow**: Browser-based form submission (`/api/reviews/submit`), server-backed entity search, and multi-program selection
 - **Multiple Auth Methods**: OTP (one-time password), National ID, and OIDC (OpenID Connect)
 - **Dynamic Forms**: Form.io-based configurable entity forms loaded from server config
-- **Sync**: Automatic synchronization with the backend when connectivity is restored
-- **Internationalization**: Built-in i18n support via vue-i18n
+- **Internationalization**: Built-in EN/FR i18n support via vue-i18n
 
 ## Quick Start
 
