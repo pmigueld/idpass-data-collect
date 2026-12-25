@@ -2,13 +2,14 @@
 .git
 .gitignore
 .github
+.husky
 
 # Claude Code (worktrees can be multi-GB)
 .claude
 
 # Node modules (will be installed in container)
 node_modules
-*/node_modules
+**/node_modules
 
 # Development files
 .env
@@ -37,6 +38,7 @@ Thumbs.db
 
 # Logs
 *.log
+**/*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -44,15 +46,27 @@ lerna-debug.log*
 
 # Coverage and test files
 coverage
+**/coverage
 .nyc_output
 .jest
 *.lcov
+**/playwright-report
+**/test-results
 
 # Build outputs (will be generated in container)
 dist
+**/dist
 build
 .next
 .nuxt
+
+# Non-containerized workspace areas and native mobile projects
+website/**
+!website/package.json
+e2e
+examples
+packages/mobile/android
+packages/mobile/ios
 
 # Temporary files
 tmp
