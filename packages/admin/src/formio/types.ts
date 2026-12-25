@@ -43,3 +43,62 @@ export interface FormioBuilderInstance {
 export interface FormioFormInstance {
   destroy(): Promise<void> | void
 }
+
+export interface FormioOptionItem {
+  label: string
+  value: string
+}
+
+export type FormioOptionSource = () => FormioOptionItem[]
+
+export type FormioBuilderComponentConfig = boolean | Record<string, unknown>
+
+export interface FormioBuilderGroupConfig {
+  title?: string
+  weight?: number
+  default?: boolean
+  components?: Record<string, FormioBuilderComponentConfig>
+  [key: string]: unknown
+}
+
+export interface FormioPaletteConfig {
+  includeGroups?: string[]
+  excludeGroups?: string[]
+  includeComponents?: string[]
+  excludeComponents?: string[]
+  customGroups?: Record<string, FormioBuilderGroupConfig>
+}
+
+export interface FormioCustomValidator {
+  message: string
+  check: (value: unknown, setting: unknown, component: unknown) => boolean
+}
+
+export interface EditFormTabContext {
+  componentType: string
+  getOptions: (sourceKey: string) => FormioOptionItem[]
+}
+
+export interface EditFormTabSchema {
+  key: string
+  label: string
+  weight?: number
+  components: Array<Record<string, unknown>>
+  [key: string]: unknown
+}
+
+export interface EditFormTabSpec {
+  key: string
+  label: string
+  weight?: number
+  targetTypes?: string[] | '*'
+  excludeTypes?: string[]
+  build: (context: EditFormTabContext) => EditFormTabSchema
+}
+
+export interface FormioBuilderExtensionConfig {
+  palette?: FormioPaletteConfig
+  validators?: Record<string, FormioCustomValidator>
+  optionSources?: Record<string, FormioOptionSource>
+  editFormTabs?: EditFormTabSpec[]
+}

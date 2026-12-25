@@ -20,7 +20,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getApp, updateApp } from '@/api'
+import { getApp, updateApp, type InjiConfig } from '@/api'
 import { useSnackBarStore } from '@/stores/snackBar'
 import FormioBuilder from '@/components/FormioBuilder.vue'
 
@@ -46,6 +46,7 @@ interface AppConfig {
   id: string
   name: string
   entityForms?: EntityForm[]
+  inji?: InjiConfig | null
   [key: string]: unknown
 }
 
@@ -160,7 +161,11 @@ const save = async () => {
     </v-alert>
 
     <div v-else class="form-edit-view__builder">
-      <FormioBuilder v-model="schema" class="form-edit-view__builder-host" />
+      <FormioBuilder
+        v-model="schema"
+        :credential-templates="config?.inji?.credentialTemplates ?? []"
+        class="form-edit-view__builder-host"
+      />
     </div>
   </div>
 </template>

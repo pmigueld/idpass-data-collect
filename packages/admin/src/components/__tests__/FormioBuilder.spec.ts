@@ -46,6 +46,9 @@ const builderMock = vi.fn<
 vi.mock('@formio/js', () => ({
   Formio: {
     builder: (...args: unknown[]) => builderMock(...(args as [HTMLElement, object, object?])),
+    createForm: vi.fn(async () => ({ destroy: vi.fn() })),
+    Components: { components: {} },
+    Validator: { validators: {} },
   },
 }))
 
@@ -205,5 +208,99 @@ describe('FormioBuilder', () => {
     // The created builder must have been destroyed despite never being assigned
     // to the component's `builder` ref.
     expect(builderInstance.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('forwards palette options from the options prop to Formio.builder', async () => {
+    mount(FormioBuilder, {
+      props: {
+        modelValue: { components: [] },
+        options: {
+          palette: {
+            includeGroups: ['basic'],
+          },
+        },
+      },
+      global: { plugins: [vuetify] },
+    })
+    await flushPromises()
+    expect(builderMock).toHaveBeenCalledTimes(1)
+    const [, , opts] = builderMock.mock.calls[0]
+    expect(opts).toEqual({
+      builder: {
+        advanced: false,
+        layout: false,
+        data: false,
+        premium: false,
+      },
+    })
+  })
+
+  it('switches between Design, Preview (Desktop/Mobile), and JSON modes', async () => {
+    const initial = { components: [{ type: 'textfield', key: 'firstName', label: 'First Name' }] }
+    const wrapper = mount(FormioBuilder, {
+      props: { modelValue: initial },
+      global: { plugins: [vuetify] },
+    })
+    await flushPromises()
+
+    // Switch to Preview mode and toggle Mobile viewport.
+    await wrapper.get('[data-testid="builder-mode-preview"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="builder-preview-pane"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="builder-preview-pane"]').classes()).not.toContain(
+      'formio-builder-preview--mobile',
+    )
+
+    await wrapper.get('[data-testid="builder-preview-mobile"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="builder-preview-pane"]').classes()).toContain(
+      'formio-builder-preview--mobile',
+    )
+
+    // Switch to JSON mode, test invalid JSON error and valid JSON sync.
+    await wrapper.get('[data-testid="builder-mode-json"]').trigger('click')
+    await flushPromises()
+    const editor = wrapper.get('[data-testid="builder-json-editor"]')
+    await editor.setValue('{ invalid json')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="builder-json-error"]').exists()).toBe(true)
+
+    const updated = { components: [{ type: 'number', key: 'age', label: 'Age' }] }
+    await editor.setValue(JSON.stringify(updated, null, 2))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="builder-json-error"]').exists()).toBe(false)
+    const emitted = wrapper.emitted('update:modelValue')
+    expect(emitted).toBeTruthy()
+    expect(emitted![emitted!.length - 1][0]).toEqual(updated)
+    expect(builderInstance.setForm).toHaveBeenCalledWith(updated)
+  })
+
+  it('filters visible palette components via the Design mode search input', async () => {
+    const wrapper = mount(FormioBuilder, {
+      props: { modelValue: { components: [] } },
+      global: { plugins: [vuetify] },
+    })
+    await flushPromises()
+
+    const host = wrapper.get('.formio-builder-host').element as HTMLElement
+    host.innerHTML = `
+      <div class="form-builder-panel">
+        <span class="formcomponent">Text Field</span>
+        <span class="formcomponent">Date / Time</span>
+      </div>
+    `
+
+    const search = wrapper.get('[data-testid="builder-palette-search"]')
+    await search.setValue('date')
+    await flushPromises()
+
+    const buttons = host.querySelectorAll<HTMLElement>('.formcomponent')
+    expect(buttons[0].hidden).toBe(true)
+    expect(buttons[1].hidden).toBe(false)
+
+    await search.setValue('')
+    await flushPromises()
+    expect(buttons[0].hidden).toBe(false)
+    expect(buttons[1].hidden).toBe(false)
   })
 })
