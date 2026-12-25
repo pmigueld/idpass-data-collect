@@ -70,7 +70,7 @@
     "@types/supertest": "^7.2.1",
     "@types/yamljs": "^0.2.34",
     "@typescript/native": "catalog:",
-    "axios": "1.18.1",
+    "axios": "^1.23.0",
     "copyfiles": "^2.4.1",
     "drizzle-kit": "^0.31.10",
     "eslint": "^9.39.2",

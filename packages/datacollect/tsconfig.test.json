@@ -3,7 +3,13 @@
   "compilerOptions": {
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "types": ["jest", "node"]
+    "types": ["jest", "node"],
+    // axios ships index.d.ts and index.d.cts. ts-jest can resolve our imports to the first and
+    // axios-mock-adapter's to the second, and axios >= 1.19 brands its response types with a
+    // `unique symbol`, so the two AxiosInstance types stop being assignable. Load one of them.
+    "paths": {
+      "axios": ["./node_modules/axios/index.d.ts"]
+    }
   },
   "include": ["src/**/*.ts", "src/**/*.spec.ts", "src/**/*.test.ts"],
   "exclude": ["node_modules", "dist"]
