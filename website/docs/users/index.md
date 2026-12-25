@@ -18,9 +18,17 @@ This section is written for programme managers, administrators, and field agents
     <div className="guide-card__title">Admin UI dashboard walkthrough</div>
     <p className="guide-card__desc">Step-by-step instructions for managing configurations, users, and deployments.</p>
   </a>
+  <a href="/user-guide/import-openspp-fields" className="guide-card">
+    <div className="guide-card__title">Import OpenSPP fields</div>
+    <p className="guide-card__desc">Fetch OpenSPP V1 or V2 fields and configure field mappings in the Admin wizard.</p>
+  </a>
+  <a href="/user-guide/data-export" className="guide-card">
+    <div className="guide-card__title">Data export</div>
+    <p className="guide-card__desc">Export beneficiary records and event history for portability, backup, or compliance.</p>
+  </a>
 </div>
 
-<div className="guide-section">Mobile app</div>
+<div className="guide-section">Mobile & web apps</div>
 <div className="guide-cards">
   <a href="/user-guide/mobile-app" className="guide-card">
     <div className="guide-card__title">Mobile app guide</div>

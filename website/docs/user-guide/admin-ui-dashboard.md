@@ -74,21 +74,23 @@ A true permanent delete exists as **Delete (Dev Only)** → **Delete Forever**, 
 
 ## 3. The Collection Program Detail Page
 
-Clicking a card opens the program detail page: a status chip (**Local only** / **Sync enabled** / **Syncing…**), the version, the program name, an **Edit** button, and a **⋮** menu offering **Deploy to Device**, **Duplicates**, **View device sync activity**, **Conflicts**, **Duplicate Config**, **Download JSON**, and **Archive**.
+Clicking a card opens the program detail page: a status chip (**Local only**, **Syncing...**, **Ready**, **Last sync OK**, **Sync warnings**, or **Sync failed**), the version, the program name, an **Edit** button, and a **⋮** menu offering **Deploy to Device**, **Duplicates**, **View device sync activity**, **Conflicts**, **Duplicate Config**, **Download JSON**, and **Archive**.
+
+A sidebar **Overview** card summarizes the program's Forms and Entities counts, Config ID, Artifact ID, Version, Last updated timestamp, and last external sync time.
 
 ### Tabs
 
 | Tab | Contents |
 |-----|----------|
 | **Entities** | Latest captured records per form, in tables of GUID, Name, Type, Last Updated. Rows are clickable and open the entity detail page. |
-| **Forms** | The program's entity forms; each card has an **Edit** button opening a single-form editor |
+| **Forms** | The program's entity forms, with a panel-level **Edit Forms** button to open the wizard step. Clicking a form card opens a **Form Preview** dialog, and each card has an **Edit** button opening the standalone single-form editor. |
 | **Integration** | Current adapter settings, with **Edit Integration** (or **Configure Integration** if unset) |
-| **Programs** | OpenSPP program-enrolment offerings — only shown for OpenSPP adapters |
-| **Claim-169** | Trusted-issuer configuration — only shown for OpenSPP adapters |
+| **Programs** | OpenSPP program-enrolment offerings — only shown for OpenSPP adapters, edited inline directly on the tab |
+| **Claim-169** | Trusted-issuer configuration — only shown for OpenSPP adapters, edited inline directly on the tab |
 | **Field Mapping** | Current mappings, with **Edit Mapping** / **Configure Mapping** |
 | **Authentication** | Auth providers, with **Edit Authentication** / **Configure Authentication** |
 
-Each tab's edit button deep-links to the matching wizard step.
+The **Forms**, **Integration**, **Field Mapping**, and **Authentication** edit buttons deep-link to the matching wizard step, whereas **Programs** and **Claim-169** are edited inline directly via their cards on the detail page.
 
 ### Sync
 
@@ -120,6 +122,7 @@ The wizard warns on small screens that it is designed for desktop use; on a tabl
 | **Field Mapping** | Only for OpenSPP adapters |
 | **Programs** | Only for OpenSPP adapters |
 | **Claim-169** | Only for OpenSPP adapters |
+| **Inji Verify** | Always |
 | **Authentication** | Always |
 | **Review** | Always |
 
@@ -127,7 +130,7 @@ The three OpenSPP-only steps simply do not appear in the sidebar for other adapt
 
 ### General
 
-Program name, ID, description, and version.
+Program name, description, and version. The program ID is generated automatically from the program name.
 
 ### Integration
 
@@ -156,7 +159,7 @@ The UI describes Entity Type as fixed after creation. It is a data-model decisio
 
 A status chip on each card reads **Ready**, **Needs Form Design**, or **Incomplete**.
 
-**Design Form** (or **Edit Form Design** once a schema exists) opens the full-page **Form Designer** — a Form.io-based drag-and-drop builder where you add components, set validation, and lay out the form. Save with **Save Form Design**; leaving with unsaved work prompts **Keep Editing**, **Discard**, or **Save & Exit**.
+**Design Form** (or **Edit Form Design** once a schema exists) opens the full-page **Form Designer** — a Form.io-based drag-and-drop builder where you add components, set validation, and lay out the form. Each input field's settings include an **Inji Verification** tab where you can bind the field to a credential template (`properties.injiTemplate`) and JSONPath claim (`properties.injiClaimPath`) defined in the **Inji Verify** step. Save with **Save Form Design**; leaving with unsaved work prompts **Keep Editing**, **Discard**, or **Save & Exit**.
 
 For OpenSPP programs, this step also offers **Import from OpenSPP YAML**: upload a program specification and entity forms are generated from it.
 
@@ -187,10 +190,18 @@ Declares the OpenSPP programs beneficiaries can be enrolled into, keyed by the n
 
 Configures the trusted issuers whose Claim-169 credentials this tenant accepts. Field-agent devices verify credential signatures offline against these keys, with no network call at scan time.
 
+### Inji Verify
+
+Configures the trusted issuers and credential templates (supporting **SD-JWT**, **JWT-VC**, and **JSON-LD (`ldp_vc`)** credentials) that field-agent devices can verify offline against individual form fields. Templates defined here populate the **Inji Verification** tab in the Form Designer.
+
 ### Authentication
 
 - One or more auth configurations, each with an **Authentication Type** (None, Auth0, or Keycloak) and its **Configuration Fields** as key/value pairs. Common Auth0 fields are `domain`, `clientId`, `audience`; common Keycloak fields are `realm`, `url`, `clientId`.
-- **Self-Service Access** — lets beneficiaries reach their own data through the web app. Enable it, then choose **Authentication Methods** (OTP (SMS/Email), ID Verification, QR Code) and the **Allowed Forms** beneficiaries may view or submit.
+- **Self-Service Access** — lets beneficiaries reach their own data through the web app. Enable it, then choose **Authentication Methods** (`OTP (SMS/Email)`, `ID Verification`, `QR Code`) and the **Allowed Forms** beneficiaries may view or submit.
+
+:::note Web App self-service auth methods
+The Admin wizard's **Authentication Methods** multi-select offers `otp`, `id`, and `qr`, whereas the Web App Citizen Portal currently supports `otp`, `id`, and `oidc` (and ignores `qr`). To enable OIDC login (e.g., eSignet), configure `selfService.authMethods` with `"oidc"` and add `selfService.oidcConfig` via the JSON configuration.
+:::
 
 ### Review
 
@@ -216,7 +227,7 @@ Row actions edit or delete a user; deletion is confirmed by a **Delete User** di
 | **Potential Duplicates** | Program detail → **⋮ → Duplicates** | Review and **Resolve** entity records flagged as possible duplicates |
 | **Conflicts** | Program detail → **⋮ → Conflicts** | Review and resolve version conflicts detected during sync |
 | **Per-device sync activity** | Program detail → **⋮ → View device sync activity** | Which devices have synced: Device, User, Last pull, Last push, Total pulled, Total pushed |
-| Entity detail | Program detail → **Entities** tab → click a row | Entity Information and Entity Data, with GUID, ID, and Last Updated |
+| Entity detail | Program detail → **Entities** tab → click a row | Entity Information, Entity Data, **Members** (clickable member links for groups), **Event History** (expandable timeline with event GUID, user, sync level, and JSON payload), and **Attachments** (upload, download, delete) |
 | Single-form editor | Program detail → **Forms** tab → **Edit** on a form card | Edit one form's design without walking the wizard |
 
 :::note Feature-flagged

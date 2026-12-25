@@ -23,10 +23,13 @@ Field agents use the web app to collect and manage beneficiary data in a browser
 
 ### Features
 
-- Form-based data collection using the same form configurations as mobile
-- Offline-capable with IndexedDB storage
-- Sync with the backend server
-- QR code scanning for configuration loading
+- Form-based data collection using the same Form.io configurations as mobile
+- Online REST-based submission directly to the backend server with live server-side entity search
+- Multi-tenant program selector on `/agent/login` when an agent is assigned to more than one program
+
+:::note Online-only
+Unlike the mobile app, the web app does not provide offline IndexedDB storage, client-side sync, or QR code configuration scanning. It requires an active connection to the backend server.
+:::
 
 ### Agent Routes
 
@@ -91,7 +94,7 @@ Request throttling: 5 code requests and 10 verification attempts per 15 minutes,
 3. After authentication the provider redirects back to `/callback` (or to whatever `redirectUri` the tenant config sets).
 4. `OidcCallbackView` completes the provider handshake, then exchanges the resulting tokens with the backend for a scoped self-service JWT and forwards the citizen to their dashboard.
 
-The OIDC provider, client ID, redirect URI, scopes, and optional ACR values are all configured per-tenant in the app config's `selfService.oidcConfig` block.
+The OIDC provider, client ID, redirect URI, scopes, and optional ACR values are all configured per-tenant in the app config's `selfService.oidcConfig` block (configured via JSON; the Admin UI wizard's Self-Service **Authentication Methods** selector does not currently expose OIDC).
 
 ### Self-Service Routes
 
@@ -109,6 +112,7 @@ The OIDC provider, client ID, redirect URI, scopes, and optional ACR values are 
 - View personal records and submission history
 - Submit change request forms configured by the program administrator
 - Authentication via OTP, National ID, or OIDC — whichever methods are enabled for the tenant
+- Built-in English and French localization driven by the tenant's `selfService.languages` setting
 
 ### Security
 
