@@ -149,3 +149,16 @@ jobs:
       - name: Run security audit
         continue-on-error: true
         run: pnpm audit --prod
+
+  backend-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build backend image
+        run: docker build -f docker/Dockerfile --target backend -t idpass-backend .
+
+      - name: Load bcrypt inside the image
+        run: >-
+          docker run --rm --entrypoint node idpass-backend
+          -e "const {createRequire}=require('module');const req=createRequire('/app/packages/backend/package.json');const b=req('bcrypt');const h=b.hashSync('x',10);if(!b.compareSync('x',h))process.exit(1);console.log('bcrypt ok',req('bcrypt/package.json').version)"
