@@ -587,4 +587,106 @@ describe("syncMachine scope handling", () => {
     expect(mock.history.get).toHaveLength(1);
     actor.stop();
   });
+
+  test("2nd cycle: syncCursor advances watermark past trailing out-of-scope events without extra round-trip", async () => {
+    let persistedCursor = "";
+    let persistedHash: string | null = null;
+    const appliedGuids = new Set<string>();
+
+    const eventStore = createMockEventStore();
+    (eventStore.getLastRemoteSyncTimestamp as jest.Mock).mockImplementation(async () => persistedCursor);
+    (eventStore.setLastRemoteSyncTimestamp as jest.Mock).mockImplementation(async (ts: string) => {
+      persistedCursor = ts;
+    });
+    (eventStore.getLastScopeHash as jest.Mock).mockImplementation(async () => persistedHash);
+    (eventStore.setLastScopeHash as jest.Mock).mockImplementation(async (h: string) => {
+      persistedHash = h;
+    });
+    (eventStore.isEventExisted as jest.Mock).mockImplementation(async (g: string) => appliedGuids.has(g));
+
+    const eventApplierService = createMockEventApplierService();
+    (eventApplierService.submitForm as jest.Mock).mockImplementation(async (e: FormSubmission) => {
+      appliedGuids.add(e.guid);
+    });
+
+    const input = createInput({ eventStore, eventApplierService });
+    const mock = new MockAdapter(input.axiosInstance);
+
+    const evtCycle1: FormSubmission = {
+      guid: "evt-in-1",
+      entityGuid: "ent-in-1",
+      type: "create-individual",
+      data: { name: "InScope1", area_id: "A1" },
+      timestamp: "2026-05-01T00:00:00.000Z",
+      userId: "u1",
+      syncLevel: 0,
+    };
+    const evtCycle2: FormSubmission = {
+      guid: "evt-in-2",
+      entityGuid: "ent-in-1",
+      type: "update-individual",
+      data: { name: "InScope1 Updated" },
+      timestamp: "2026-05-01T00:02:00.000Z",
+      userId: "u1",
+      syncLevel: 0,
+    };
+
+    const scopeBody = {
+      hash: "sha256:fixedscope",
+      areaIds: ["A1"],
+      entityTypes: ["individual"],
+      timeWindow: null,
+    };
+
+    let pullCall = 0;
+    mock.onGet(/\/api\/sync\/pull/).reply(() => {
+      pullCall += 1;
+      if (pullCall === 1) {
+        // Cycle 1: 1 in-scope event + trailing out-of-scope event excluded on server
+        return [
+          200,
+          {
+            events: [evtCycle1],
+            nextCursor: null,
+            syncCursor: "2026-05-01T00:01:00.000Z|evt-out-1",
+            scope: scopeBody,
+          },
+        ];
+      }
+      // Cycle 2: 1 new in-scope edit + trailing out-of-scope event excluded on server
+      return [
+        200,
+        {
+          events: [evtCycle2],
+          nextCursor: null,
+          syncCursor: "2026-05-01T00:03:00.000Z|evt-out-2",
+          scope: scopeBody,
+        },
+      ];
+    });
+
+    const actor = startActor(input);
+    actor.send({ type: "SYNC", syncId: "cycle-1" });
+    await waitFor("cycle-1", "resolve");
+
+    // Cycle 1 made exactly 1 request and advanced watermark past the trailing out-of-scope event
+    expect(mock.history.get).toHaveLength(1);
+    expect(persistedCursor).toBe("2026-05-01T00:01:00.000Z|evt-out-1");
+
+    // Cycle 2 sends the advanced cursor and receives only evtCycle2
+    actor.send({ type: "SYNC", syncId: "cycle-2" });
+    await waitFor("cycle-2", "resolve");
+
+    expect(mock.history.get).toHaveLength(2);
+    expect(mock.history.get[1].url).toContain(
+      `since=${encodeURIComponent("2026-05-01T00:01:00.000Z|evt-out-1")}`,
+    );
+    expect(persistedCursor).toBe("2026-05-01T00:03:00.000Z|evt-out-2");
+    expect((eventApplierService.submitForm as jest.Mock).mock.calls.map((c) => c[0].guid)).toEqual([
+      "evt-in-1",
+      "evt-in-2",
+    ]);
+
+    actor.stop();
+  });
 });

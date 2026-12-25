@@ -572,6 +572,16 @@ export type ImportResult = {
 export type SearchCriteria = Record<string, any>[];
 
 /**
+ * Multi-dimension filter used by server-side `/pull` scope enforcement.
+ * All active (non-null, non-undefined) dimensions are intersected.
+ */
+export interface EntityScopeFilter {
+  areaIds?: string[] | null;
+  entityTypes?: string[] | null;
+  createdAfter?: string | null;
+}
+
+/**
  * Entity store interface for managing current entity state.
  *
  * Stores the materialized view of entities derived from applying events.
@@ -588,6 +598,11 @@ export interface EntityStore {
   getEntityByExternalId(externalId: string): Promise<EntityPair | null>;
   /** Search entities using query criteria */
   searchEntities(criteria: SearchCriteria): Promise<EntityPair[]>;
+  /**
+   * Return the set of entity GUIDs matching all active scope dimensions
+   * (areaIds, entityTypes, createdAfter) for the current tenant.
+   */
+  getEntityGuidsByScope?(filter: EntityScopeFilter): Promise<Set<string>>;
   /** Get all entities in the store */
   getAllEntities(): Promise<EntityPair[]>;
   /** Get entities modified since a timestamp (for sync) */
@@ -625,6 +640,11 @@ export interface EntityStorageAdapter {
   getEntityByExternalId(externalId: string): Promise<EntityPair | null>;
   /** Search entities using query criteria */
   searchEntities(criteria: SearchCriteria): Promise<EntityPair[]>;
+  /**
+   * Return the set of entity GUIDs matching all active scope dimensions
+   * (areaIds, entityTypes, createdAfter) for the current tenant.
+   */
+  getEntityGuidsByScope?(filter: EntityScopeFilter): Promise<Set<string>>;
   /** Get all entities from storage */
   getAllEntities(): Promise<EntityPair[]>;
   /** Get entities modified since a timestamp (for sync) */

@@ -17,7 +17,13 @@
  * under the License.
  */
 
-import { resolveEffectiveScope, computeScopeHash } from "../ScopeResolver";
+import {
+  resolveEffectiveScope,
+  intersectTimeWindow,
+  resolveTimeWindowFloor,
+  computeScopeHash,
+  validateEventScope,
+} from "../ScopeResolver";
 import type { SyncScopePolicy, SyncScopeOverride } from "../../interfaces/scope";
 
 describe("resolveEffectiveScope", () => {
@@ -54,11 +60,75 @@ describe("resolveEffectiveScope", () => {
     expect(r.entityTypes).toEqual(["individual"]);
   });
 
-  test("timeWindow override replaces tenant value", () => {
-    const tenant: SyncScopePolicy = { timeWindow: { type: "rolling", days: 90 } };
-    const override: SyncScopeOverride = { timeWindow: { type: "rolling", days: 30 } };
-    const r = resolveEffectiveScope(tenant, override);
-    expect(r.timeWindow).toEqual({ type: "rolling", days: 30 });
+  test("timeWindow rolling+rolling narrows to Math.min and never widens", () => {
+    const tenant: SyncScopePolicy = { timeWindow: { type: "rolling", days: 30 } };
+    const widerOverride: SyncScopeOverride = { timeWindow: { type: "rolling", days: 90 } };
+    expect(resolveEffectiveScope(tenant, widerOverride).timeWindow).toEqual({
+      type: "rolling",
+      days: 30,
+    });
+
+    const narrowerOverride: SyncScopeOverride = { timeWindow: { type: "rolling", days: 14 } };
+    expect(resolveEffectiveScope(tenant, narrowerOverride).timeWindow).toEqual({
+      type: "rolling",
+      days: 14,
+    });
+  });
+
+  test("timeWindow fixed+fixed keeps the later (narrower) floor", () => {
+    const tenant: SyncScopePolicy = {
+      timeWindow: { type: "fixed", floor: "2026-03-01T00:00:00.000Z" },
+    };
+    const widerOverride: SyncScopeOverride = {
+      timeWindow: { type: "fixed", floor: "2026-01-01T00:00:00.000Z" },
+    };
+    expect(resolveEffectiveScope(tenant, widerOverride).timeWindow).toEqual({
+      type: "fixed",
+      floor: "2026-03-01T00:00:00.000Z",
+    });
+
+    const narrowerOverride: SyncScopeOverride = {
+      timeWindow: { type: "fixed", floor: "2026-04-15T00:00:00.000Z" },
+    };
+    expect(resolveEffectiveScope(tenant, narrowerOverride).timeWindow).toEqual({
+      type: "fixed",
+      floor: "2026-04-15T00:00:00.000Z",
+    });
+  });
+
+  test("timeWindow mixed rolling+fixed produces deterministic compound window", () => {
+    const a = resolveEffectiveScope(
+      { timeWindow: { type: "rolling", days: 30 } },
+      { timeWindow: { type: "fixed", floor: "2026-03-01T00:00:00.000Z" } },
+    );
+    const b = resolveEffectiveScope(
+      { timeWindow: { type: "fixed", floor: "2026-03-01T00:00:00.000Z" } },
+      { timeWindow: { type: "rolling", days: 30 } },
+    );
+    expect(a.timeWindow).toEqual({
+      type: "compound",
+      rollingDays: 30,
+      fixedFloor: "2026-03-01T00:00:00.000Z",
+    });
+    expect(b.timeWindow).toEqual(a.timeWindow);
+    expect(computeScopeHash(a)).toBe(computeScopeHash(b));
+  });
+
+  test("resolveTimeWindowFloor evaluates max(rollingFloor, fixedFloor) for compound", () => {
+    const compound = intersectTimeWindow(
+      { type: "rolling", days: 30 },
+      { type: "fixed", floor: "2026-03-01T00:00:00.000Z" },
+    );
+    // When now = 2026-03-15, rollingFloor = 2026-02-13 < fixedFloor 2026-03-01 -> fixed wins
+    const earlierNow = new Date("2026-03-15T00:00:00.000Z");
+    expect(resolveTimeWindowFloor(compound, earlierNow)?.toISOString()).toBe(
+      "2026-03-01T00:00:00.000Z",
+    );
+    // When now = 2026-05-01, rollingFloor = 2026-04-01 > fixedFloor 2026-03-01 -> rolling wins
+    const laterNow = new Date("2026-05-01T00:00:00.000Z");
+    expect(resolveTimeWindowFloor(compound, laterNow)?.toISOString()).toBe(
+      "2026-04-01T00:00:00.000Z",
+    );
   });
 
   test("areaIds order is normalized for hashing stability", () => {
@@ -96,5 +166,69 @@ describe("computeScopeHash", () => {
   test("hash format is sha256:<64 hex>", () => {
     const a = resolveEffectiveScope({ areaIds: ["A1"] }, undefined);
     expect(computeScopeHash(a)).toMatch(/^sha256:[0-9a-f]{64}$/);
+  });
+});
+
+describe("validateEventScope — timeWindow enforcement", () => {
+  const now = new Date("2026-05-01T00:00:00.000Z");
+
+  test("rejects create event with timestamp before fixed floor", () => {
+    const scope = resolveEffectiveScope(
+      { timeWindow: { type: "fixed", floor: "2026-04-01T00:00:00.000Z" } },
+      undefined,
+    );
+    expect(
+      validateEventScope(
+        {
+          type: "create-individual",
+          entityGuid: "e1",
+          data: {},
+          timestamp: "2026-03-15T00:00:00.000Z",
+        },
+        scope,
+        () => undefined,
+        now,
+      ),
+    ).toEqual({ ok: false, reason: "out_of_scope" });
+  });
+
+  test("accepts create event at or after rolling floor", () => {
+    const scope = resolveEffectiveScope(
+      { timeWindow: { type: "rolling", days: 30 } },
+      undefined,
+    );
+    expect(
+      validateEventScope(
+        {
+          type: "create-individual",
+          entityGuid: "e1",
+          data: {},
+          timestamp: "2026-04-20T00:00:00.000Z",
+        },
+        scope,
+        () => undefined,
+        now,
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  test("rejects update event on entity whose createdAt is before timeWindow floor", () => {
+    const scope = resolveEffectiveScope(
+      { timeWindow: { type: "fixed", floor: "2026-04-01T00:00:00.000Z" } },
+      undefined,
+    );
+    expect(
+      validateEventScope(
+        {
+          type: "update-individual",
+          entityGuid: "e-old",
+          data: { name: "Updated" },
+          timestamp: "2026-04-25T00:00:00.000Z",
+        },
+        scope,
+        () => ({ type: "individual", areaId: null, createdAt: "2026-01-10T00:00:00.000Z" }),
+        now,
+      ),
+    ).toEqual({ ok: false, reason: "out_of_scope" });
   });
 });

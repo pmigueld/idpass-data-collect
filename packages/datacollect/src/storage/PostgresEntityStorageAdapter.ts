@@ -18,8 +18,8 @@
  */
 
 import { Pool } from "pg";
-import { and, eq, gt, or, sql } from "drizzle-orm";
-import { EntityPair, EntityStorageAdapter, SearchCriteria } from "../interfaces/types";
+import { and, eq, gt, or, sql, type SQL } from "drizzle-orm";
+import { EntityPair, EntityScopeFilter, EntityStorageAdapter, SearchCriteria } from "../interfaces/types";
 import { createLogger } from "../utils/logger";
 import { createDrizzleFromPool, DrizzleDatabase, withClient } from "../db/connection";
 import { entities, potentialDuplicates } from "../db/schema";
@@ -688,6 +688,52 @@ export class PostgresEntityStorageAdapter implements EntityStorageAdapter {
           ),
         );
     }
+  }
+
+  /**
+   * Return the set of entity GUIDs matching all active scope dimensions
+   * (areaIds, entityTypes, createdAfter) for the current tenant in a single
+   * parameterized query.
+   */
+  async getEntityGuidsByScope(filter: EntityScopeFilter): Promise<Set<string>> {
+    const conditions: SQL[] = [];
+
+    if (filter.areaIds !== undefined && filter.areaIds !== null) {
+      if (filter.areaIds.length === 0) {
+        return new Set();
+      }
+      conditions.push(
+        sql`${entities.modified}->'data'->>'area_id' IN (${sql.join(
+          filter.areaIds.map((id) => sql`${id}`),
+          sql`, `,
+        )})`,
+      );
+    }
+
+    if (filter.entityTypes !== undefined && filter.entityTypes !== null) {
+      if (filter.entityTypes.length === 0) {
+        return new Set();
+      }
+      conditions.push(
+        sql`${entities.modified}->>'type' IN (${sql.join(
+          filter.entityTypes.map((t) => sql`${t}`),
+          sql`, `,
+        )})`,
+      );
+    }
+
+    if (filter.createdAfter) {
+      conditions.push(
+        sql`COALESCE(${entities.modified}->>'lastUpdated', ${entities.initial}->>'lastUpdated') >= ${filter.createdAfter}`,
+      );
+    }
+
+    const rows = await this.db
+      .select({ guid: entities.guid })
+      .from(entities)
+      .where(and(eq(entities.tenantId, this.tenantId), ...conditions));
+
+    return new Set(rows.map((r) => r.guid));
   }
 
   /**
