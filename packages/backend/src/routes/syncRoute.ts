@@ -313,11 +313,33 @@ export function createSyncRouter(
           result.events = [];
           result.nextCursor = null;
         } else {
-          const allowedEntityGuids = await edm.getEntityGuidsByScope({
+          const scopeFilter = {
             areaIds: effectiveAreaIds,
             entityTypes: scope.entityTypes,
             createdAfter: floorIso,
-          });
+          };
+          const allowedEntityGuids = await edm.getEntityGuidsByScope(scopeFilter);
+
+          // A `delete-entity` event targets an entity whose projection row is
+          // already gone (cascadeDeleteEntity removes it). Resolve those
+          // unmatched GUIDs from retained event history so deletions are not
+          // silently dropped after the first sync.
+          const unresolvedEntityGuids = Array.from(
+            new Set(
+              result.events
+                .map((event) => event.entityGuid)
+                .filter((guid) => !allowedEntityGuids.has(guid)),
+            ),
+          );
+          if (unresolvedEntityGuids.length > 0) {
+            const historicalGuids = await edm.getDeletedEntityGuidsByScope(
+              scopeFilter,
+              unresolvedEntityGuids,
+            );
+            for (const guid of historicalGuids) {
+              allowedEntityGuids.add(guid);
+            }
+          }
 
           result.events = result.events.filter((event) => {
             if (!allowedEntityGuids.has(event.entityGuid)) return false;

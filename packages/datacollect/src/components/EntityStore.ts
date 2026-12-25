@@ -206,6 +206,16 @@ export class EntityStoreImpl implements EntityStore {
     return result;
   }
 
+  async getDeletedEntityGuidsByScope(
+    filter: EntityScopeFilter,
+    candidateGuids: string[],
+  ): Promise<Set<string>> {
+    if (this.entityStorageAdapter.getDeletedEntityGuidsByScope) {
+      return await this.entityStorageAdapter.getDeletedEntityGuidsByScope(filter, candidateGuids);
+    }
+    return new Set();
+  }
+
   async getEntityCreatedAt(entityGuid: string): Promise<string | null> {
     if (this.entityStorageAdapter.getEntityCreatedAt) {
       return await this.entityStorageAdapter.getEntityCreatedAt(entityGuid);

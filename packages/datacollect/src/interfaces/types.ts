@@ -604,6 +604,13 @@ export interface EntityStore {
    */
   getEntityGuidsByScope?(filter: EntityScopeFilter): Promise<Set<string>>;
   /**
+   * Return the subset of `candidateGuids` whose entity projection row has been
+   * deleted but whose retained event history matches all active scope
+   * dimensions. Used by scoped `/pull` so `delete-entity` events survive after
+   * `cascadeDeleteEntity` removes the live row.
+   */
+  getDeletedEntityGuidsByScope?(filter: EntityScopeFilter, candidateGuids: string[]): Promise<Set<string>>;
+  /**
    * Return the immutable creation timestamp (ISO string) for an entity,
    * derived from `MIN(events.timestamp)` when available.
    */
@@ -650,6 +657,13 @@ export interface EntityStorageAdapter {
    * (areaIds, entityTypes, createdAfter) for the current tenant.
    */
   getEntityGuidsByScope?(filter: EntityScopeFilter): Promise<Set<string>>;
+  /**
+   * Return the subset of `candidateGuids` whose entity projection row has been
+   * deleted but whose retained event history matches all active scope
+   * dimensions. Used by scoped `/pull` so `delete-entity` events survive after
+   * `cascadeDeleteEntity` removes the live row.
+   */
+  getDeletedEntityGuidsByScope?(filter: EntityScopeFilter, candidateGuids: string[]): Promise<Set<string>>;
   /**
    * Return the immutable creation timestamp (ISO string) for an entity,
    * derived from `MIN(events.timestamp)` when available.

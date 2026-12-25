@@ -24,6 +24,7 @@ import {
   DetailGroupDoc,
   EntityDoc,
   EntityPair,
+  EntityScopeFilter,
   EntityStore,
   EventStore,
   FormSubmission,
@@ -502,9 +503,23 @@ export class EntityDataManager {
    * Return the set of entity GUIDs matching all active scope dimensions
    * (areaIds, entityTypes, createdAfter) for the current tenant.
    */
-  async getEntityGuidsByScope(filter: import("../interfaces/types").EntityScopeFilter): Promise<Set<string>> {
+  async getEntityGuidsByScope(filter: EntityScopeFilter): Promise<Set<string>> {
     if (this.entityStore.getEntityGuidsByScope) {
       return await this.entityStore.getEntityGuidsByScope(filter);
+    }
+    return new Set();
+  }
+
+  /**
+   * Return the subset of `candidateGuids` whose entity row has been deleted
+   * but whose retained event history still matches the scope filter.
+   */
+  async getDeletedEntityGuidsByScope(
+    filter: EntityScopeFilter,
+    candidateGuids: string[],
+  ): Promise<Set<string>> {
+    if (this.entityStore.getDeletedEntityGuidsByScope) {
+      return await this.entityStore.getDeletedEntityGuidsByScope(filter, candidateGuids);
     }
     return new Set();
   }
