@@ -9,6 +9,12 @@ BUILD_DIR="$PROJECT_DIR/build"
 
 cd "$PROJECT_DIR"
 
+if [ "$MODE" = "debug" ]; then
+  export VITE_ALLOW_HTTP=true
+else
+  export VITE_ALLOW_HTTP=false
+fi
+
 pnpm run build
 cap sync android
 

@@ -20,7 +20,7 @@
 <script setup lang="ts">
 import { useAuthStore } from '@/store/auth'
 import { getSyncServerUrlByAppId } from '@/utils/getSyncServerByAppId'
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { useSnackbar } from '@/composables/useSnackbar'
@@ -33,16 +33,26 @@ const form = ref({
   email: '',
   password: ''
 })
+const resolvedSyncServerUrl = ref('')
 
 const { getErrorMessage } = useErrorHandler()
 
+onMounted(async () => {
+  const appId = route.params.id as string
+  if (appId) {
+    resolvedSyncServerUrl.value = await getSyncServerUrlByAppId(appId)
+  }
+})
+
 const onLogin = async () => {
+  let serverUrl = resolvedSyncServerUrl.value
   try {
-    const serverUrl = await getSyncServerUrlByAppId(route.params.id as string)
+    serverUrl = await getSyncServerUrlByAppId(route.params.id as string)
+    resolvedSyncServerUrl.value = serverUrl
     await authStore.loginSyncServer(serverUrl, form.value)
     router.push({ name: 'app', params: { id: route.params.id as string }, replace: true })
   } catch (error) {
-    const message = getErrorMessage(error)
+    const message = getErrorMessage(error, { syncServerUrl: serverUrl })
     showError(message)
     console.error(error)
   }
@@ -69,6 +79,9 @@ const onLogin = async () => {
           <v-btn type="submit" color="secondary" variant="flat" size="large">
             Login
           </v-btn>
+          <p v-if="resolvedSyncServerUrl" class="text-caption text-medium-emphasis mt-3 text-center">
+            Server: {{ resolvedSyncServerUrl }}
+          </p>
         </v-form>
       </v-col>
     </v-row>

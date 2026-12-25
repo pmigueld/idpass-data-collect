@@ -324,6 +324,27 @@ const qrUrl = computed(() => {
   }
 })
 
+const deployUrlWarning = computed(() => {
+  const targetUrl = downloadUrl.value || qrUrl.value
+  if (!targetUrl) {
+    return ''
+  }
+  try {
+    const parsed = new URL(targetUrl)
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0'
+    if (isLoopback) {
+      return `The deployment URL (${parsed.origin}) uses a local loopback host that mobile devices cannot reach. Configure an HTTPS PUBLIC_BASE_URL on the backend before distributing to devices.`
+    }
+    if (parsed.protocol === 'http:') {
+      return `The deployment URL (${parsed.origin}) uses plain HTTP, which is blocked in release mobile builds. Configure an HTTPS PUBLIC_BASE_URL on the backend before distributing to devices.`
+    }
+  } catch {
+    return ''
+  }
+  return ''
+})
+
 const handleQrError = () => {
   qrError.value = true
 }
@@ -1105,6 +1126,16 @@ watch(
         <p v-if="!qrError" class="text-body-2 text-medium-emphasis">
           Scan from the mobile app to load this program configuration onto a device.
         </p>
+        <v-alert
+          v-if="deployUrlWarning"
+          type="warning"
+          variant="tonal"
+          density="compact"
+          class="mt-3 text-left"
+          data-testid="deploy-url-warning"
+        >
+          {{ deployUrlWarning }}
+        </v-alert>
         <v-alert v-if="qrError" type="warning" variant="tonal" density="compact" class="mt-2">
           Ensure the URL in the code is accessible from your network.
           If using localhost, configure PUBLIC_BASE_URL in your backend environment.

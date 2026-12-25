@@ -21,6 +21,14 @@ import { getDatabase } from '@/database'
 const db = getDatabase()
 const cache = new Map<string, string>()
 
+export const invalidateSyncServerUrlCache = (appId?: string): void => {
+  if (appId) {
+    cache.delete(appId)
+  } else {
+    cache.clear()
+  }
+}
+
 export const getSyncServerUrlByAppId = async (appId: string): Promise<string> => {
   const cached = cache.get(appId)
   if (cached) {
