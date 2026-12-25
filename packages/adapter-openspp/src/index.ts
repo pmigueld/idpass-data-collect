@@ -58,6 +58,9 @@ export {
   getCR,
   setCR,
   deleteCR,
+  listAllCRs,
   listInFlightCRs,
+  summarizeCRs,
+  computeDetailHash,
 } from "./v2/changeRequestStore";
-export type { CRRecord } from "./v2/changeRequestStore";
+export type { CRRecord, CRSummary } from "./v2/changeRequestStore";

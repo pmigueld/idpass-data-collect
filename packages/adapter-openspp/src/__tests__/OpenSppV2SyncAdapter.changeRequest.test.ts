@@ -648,7 +648,7 @@ describe("OpenSppV2SyncAdapter — submitVia: 'change-request' submit failure", 
     expect(result.failed).toBe(1);
 
     const stored = readStoredCR(metadata, "ind-submit-fail-1");
-    expect(stored).toEqual({
+    expect(stored).toMatchObject({
       reference: "CR/2026/00400",
       status: "draft",
     });
@@ -756,5 +756,127 @@ describe("OpenSppV2SyncAdapter — enrol-in-program CR push", () => {
     expect(mockV2ClientImplementation.createChangeRequest).toHaveBeenCalledTimes(1);
     const call = mockV2ClientImplementation.createChangeRequest.mock.calls[0][0] as ChangeRequestCreate;
     expect(call.detail).toEqual({ program_id: 11 });
+  });
+
+  it("2nd-cycle applied CR: re-pushing unchanged v1 creates no second CR, editing to v2 creates CR #2", async () => {
+    const guid = "ind-2nd-cycle";
+    const v1 = individualPair({ guid, firstName: "Amina", lastName: "One" });
+    v1.modified.version = 1;
+    const { store, metadata } = makeEventStore();
+    const applier = makeApplierService([v1]);
+
+    // Cycle 1: push v1 -> CR #1 pending
+    mockV2ClientImplementation.createChangeRequest.mockResolvedValueOnce(
+      crResponse({ reference: "CR/2026/00101", status: "draft" }),
+    );
+    mockV2ClientImplementation.submitChangeRequest.mockResolvedValueOnce(
+      crResponse({ reference: "CR/2026/00101", status: "pending", submittedDate: "2026-05-15T00:00:00.000Z" }),
+    );
+
+    const cfg: ExternalSyncConfig = {
+      type: "openspp-v2-adapter",
+      url: "https://openspp.example.org",
+      adapterConfig: {
+        clientId: "cid",
+        clientSecret: "csec",
+        submitVia: "change-request",
+        maxRetries: 0,
+      },
+    };
+    const adapter = new OpenSppV2SyncAdapter(store, applier, cfg);
+    const push1 = await adapter.pushData();
+    expect(push1.pushed).toBe(1);
+    expect(mockV2ClientImplementation.createChangeRequest).toHaveBeenCalledTimes(1);
+
+    // Pull marks CR #1 as applied
+    mockV2ClientImplementation.searchIndividuals.mockResolvedValue({ data: [], total: 0 });
+    mockV2ClientImplementation.searchGroups.mockResolvedValue({ data: [], total: 0 });
+    mockV2ClientImplementation.getChangeRequest.mockResolvedValueOnce(
+      crResponse({ reference: "CR/2026/00101", status: "applied", appliedDate: "2026-05-15T01:00:00.000Z" }),
+    );
+    await adapter.pullData();
+    const afterPull = readStoredCR(metadata, guid);
+    expect(afterPull?.status).toBe("applied");
+
+    // Re-push same v1 -> NO second CR created
+    const push1Repeat = await adapter.pushData();
+    expect(push1Repeat.failed).toBe(0);
+    expect(mockV2ClientImplementation.createChangeRequest).toHaveBeenCalledTimes(1);
+
+    // Edit entity to v2 -> Push v2 creates CR #2 (pending)
+    const v2 = individualPair({ guid, firstName: "Amina", lastName: "Two" });
+    v2.modified.version = 2;
+    const mockEntityStore = applier.getEntityStore() as unknown as {
+      getModifiedEntitiesSince: jest.Mock;
+    };
+    mockEntityStore.getModifiedEntitiesSince.mockResolvedValue([v2]);
+    mockV2ClientImplementation.createChangeRequest.mockResolvedValueOnce(
+      crResponse({ reference: "CR/2026/00102", status: "draft" }),
+    );
+    mockV2ClientImplementation.submitChangeRequest.mockResolvedValueOnce(
+      crResponse({ reference: "CR/2026/00102", status: "pending", submittedDate: "2026-05-15T02:00:00.000Z" }),
+    );
+
+    const push2 = await adapter.pushData();
+    expect(push2.pushed).toBe(1);
+    expect(mockV2ClientImplementation.createChangeRequest).toHaveBeenCalledTimes(2);
+    const storedV2 = readStoredCR(metadata, guid);
+    expect(storedV2?.reference).toBe("CR/2026/00102");
+    expect(storedV2?.status).toBe("pending");
+    expect(storedV2?.entityVersion).toBe(2);
+  });
+
+  it("healthCheck probes remote OpenSPP V2 endpoint and reports healthy/unhealthy accurately", async () => {
+    const { store } = makeEventStore();
+    const applier = makeApplierService([]);
+    const cfg: ExternalSyncConfig = {
+      type: "openspp-v2-adapter",
+      url: "https://openspp.example.org",
+      adapterConfig: {
+        clientId: "cid",
+        clientSecret: "csec",
+        submitVia: "change-request",
+        maxRetries: 0,
+      },
+    };
+    const adapter = new OpenSppV2SyncAdapter(store, applier, cfg);
+
+    mockV2ClientImplementation.searchIndividuals.mockResolvedValueOnce({ data: [], total: 0 });
+    const ok = await adapter.healthCheck();
+    expect(ok.healthy).toBe(true);
+    expect(typeof ok.latency).toBe("number");
+    expect(mockV2ClientImplementation.searchIndividuals).toHaveBeenCalledWith({ _count: "1" });
+
+    mockV2ClientImplementation.searchIndividuals.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    const fail = await adapter.healthCheck();
+    expect(fail.healthy).toBe(false);
+    expect(fail.message).toContain("ECONNREFUSED");
+  });
+
+  it("supports top-level externalSync.submitVia fallback", async () => {
+    const guid = "ind-top-level-submitvia";
+    const { store } = makeEventStore();
+    const applier = makeApplierService([individualPair({ guid, firstName: "Top", lastName: "Level" })]);
+    mockV2ClientImplementation.createChangeRequest.mockResolvedValueOnce(
+      crResponse({ reference: "CR/2026/00201", status: "draft" }),
+    );
+    mockV2ClientImplementation.submitChangeRequest.mockResolvedValueOnce(
+      crResponse({ reference: "CR/2026/00201", status: "pending" }),
+    );
+
+    const topLevelConfig = {
+      type: "openspp-v2-adapter",
+      url: "https://openspp.example.org",
+      adapterConfig: {
+        clientId: "cid",
+        clientSecret: "csec",
+      },
+      submitVia: "change-request",
+    } as unknown as ExternalSyncConfig;
+
+    const adapter = new OpenSppV2SyncAdapter(store, applier, topLevelConfig);
+    const result = await adapter.pushData();
+    expect(result.pushed).toBe(1);
+    expect(mockV2ClientImplementation.createChangeRequest).toHaveBeenCalledTimes(1);
   });
 });

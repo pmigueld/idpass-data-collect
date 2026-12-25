@@ -380,6 +380,11 @@ export interface EventStore {
    * Used for namespaced scans (e.g. `cr:` change-request records).
    */
   listMetadataKeys(prefix: string): Promise<string[]>;
+  /**
+   * Optional single-query batch read of metadata `(key, value)` pairs matching
+   * `prefix` (tenant-scoped). Avoids N+1 lookups when reading many entries.
+   */
+  listMetadataEntries?(prefix: string): Promise<Array<{ key: string; value: string }>>;
 }
 
 /**
@@ -489,6 +494,11 @@ export interface EventStorageAdapter {
    * Used for namespaced scans (e.g. `cr:` change-request records).
    */
   listMetadataKeys(prefix: string): Promise<string[]>;
+  /**
+   * Optional single-query batch read of metadata `(key, value)` pairs matching
+   * `prefix` (tenant-scoped). Avoids N+1 lookups when reading many entries.
+   */
+  listMetadataEntries?(prefix: string): Promise<Array<{ key: string; value: string }>>;
 }
 
 /**

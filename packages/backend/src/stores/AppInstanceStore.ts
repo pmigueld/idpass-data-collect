@@ -148,6 +148,7 @@ export class AppInstanceStoreImpl implements AppInstanceStore {
       config,
       edm: manager,
       conflictStore,
+      eventStore,
     };
     return this.instances[configId];
   }

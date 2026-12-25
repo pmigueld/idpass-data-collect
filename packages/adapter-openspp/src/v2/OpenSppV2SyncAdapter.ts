@@ -29,6 +29,7 @@ import {
   createTransformer,
   type TransformerType,
   type SyncError,
+  type HealthCheckResult,
   createLogger,
 } from "@idpass/data-collect-core";
 import { EventApplierService } from "@idpass/data-collect-core";
@@ -55,7 +56,7 @@ import type {
   ChangeRequestCreate,
   RegistrantRef,
 } from "./ChangeRequestTypes";
-import { getCR, setCR, listInFlightCRs, type CRRecord } from "./changeRequestStore";
+import { getCR, setCR, listInFlightCRs, computeDetailHash, type CRRecord } from "./changeRequestStore";
 import { v4 as uuidv4 } from "uuid";
 
 const log = createLogger("adapter-openspp:v2");
@@ -159,24 +160,26 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
   constructor(
     private eventStore: EventStore,
     private eventApplierService: EventApplierService,
-    private config: ExternalSyncConfig,
+    private config?: ExternalSyncConfig,
   ) {
-    this.url = config.url ?? "";
-    this.clientId = getAdapterConfigValue<string>(config, "clientId") ?? "";
-    this.clientSecret = getAdapterConfigValue<string>(config, "clientSecret") ?? "";
+    const cfg = config ?? ({ type: "openspp-v2-adapter", url: "" } as ExternalSyncConfig);
+    this.config = cfg;
+    this.url = cfg.url ?? "";
+    this.clientId = getAdapterConfigValue<string>(cfg, "clientId") ?? "";
+    this.clientSecret = getAdapterConfigValue<string>(cfg, "clientSecret") ?? "";
     this.identifierNamespace =
-      getAdapterConfigValue<string>(config, "identifierNamespace") ?? "urn:openspp:vocab:id-type#";
+      getAdapterConfigValue<string>(cfg, "identifierNamespace") ?? "urn:openspp:vocab:id-type#";
     this.includeStudioExtensions =
-      getAdapterConfigValue<string>(config, "includeStudioExtensions") !== "false";
-    this.batchSize = getAdapterConfigValue<number>(config, "batchSize", 50) ?? 50;
-    this.batchDelayMs = getAdapterConfigValue<number>(config, "batchDelayMs", 1000) ?? 1000;
-    this.maxRetries = getAdapterConfigValue<number>(config, "maxRetries", 2) ?? 2;
+      getAdapterConfigValue<string>(cfg, "includeStudioExtensions") !== "false";
+    this.batchSize = getAdapterConfigValue<number>(cfg, "batchSize", 50) ?? 50;
+    this.batchDelayMs = getAdapterConfigValue<number>(cfg, "batchDelayMs", 1000) ?? 1000;
+    this.maxRetries = getAdapterConfigValue<number>(cfg, "maxRetries", 2) ?? 2;
     this.identifierType =
-      getAdapterConfigValue<string>(config, "identifierType") ?? "system_id";
+      getAdapterConfigValue<string>(cfg, "identifierType") ?? "system_id";
     this.groupIdentifierType =
-      getAdapterConfigValue<string>(config, "groupIdentifierType") ?? this.identifierType;
-    this.submitVia = readSubmitVia(config);
-    this.changeRequestTypeMap = readChangeRequestTypeMap(config);
+      getAdapterConfigValue<string>(cfg, "groupIdentifierType") ?? this.identifierType;
+    this.submitVia = readSubmitVia(cfg);
+    this.changeRequestTypeMap = readChangeRequestTypeMap(cfg);
   }
 
   /**
@@ -189,6 +192,29 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
     } catch (error) {
       log.error({ err: error }, "Authentication failed");
       return false;
+    }
+  }
+
+  /**
+   * Probe the remote OpenSPP V2 endpoint to verify connectivity and auth.
+   * Never returns healthy without executing a live remote request.
+   */
+  async healthCheck(): Promise<HealthCheckResult> {
+    const start = Date.now();
+    try {
+      await this.ensureClient();
+      await this.getClient().searchIndividuals({ _count: "1" });
+      return {
+        healthy: true,
+        latency: Date.now() - start,
+        message: "OpenSPP V2 REST adapter healthy",
+      };
+    } catch (error) {
+      return {
+        healthy: false,
+        latency: Date.now() - start,
+        message: error instanceof Error ? error.message : String(error),
+      };
     }
   }
 
@@ -424,6 +450,7 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
               this.eventStore,
               entityGuid,
               {
+                ...record,
                 reference: fresh.reference,
                 status: fresh.status,
                 submittedAt: record.submittedAt,
@@ -647,9 +674,9 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
         while (attempt <= this.maxRetries && !success) {
           try {
             if (entityType === "individual") {
-              await this.pushIndividual(entity.guid, entity.data, externalId, enrolmentsOnly);
+              await this.pushIndividual(entity.guid, entity.data, externalId, enrolmentsOnly, entity.version);
             } else {
-              await this.pushGroup(entity.guid, entity.data, externalId, enrolmentsOnly);
+              await this.pushGroup(entity.guid, entity.data, externalId, enrolmentsOnly, entity.version);
             }
             success = true;
           } catch (error) {
@@ -716,10 +743,11 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
     data: Record<string, unknown>,
     externalId?: string,
     enrolmentsOnly = false,
+    entityVersion?: number,
   ): Promise<void> {
     if (!enrolmentsOnly) {
       if (this.submitVia === "change-request") {
-        await this.pushIndividualViaCR(guid, data, externalId);
+        await this.pushIndividualViaCR(guid, data, externalId, entityVersion);
       } else {
         await this.pushIndividualDirect(guid, data, externalId);
       }
@@ -870,10 +898,11 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
     data: Record<string, unknown>,
     externalId?: string,
     enrolmentsOnly = false,
+    entityVersion?: number,
   ): Promise<void> {
     if (!enrolmentsOnly) {
       if (this.submitVia === "change-request") {
-        await this.pushGroupViaCR(guid, data, externalId);
+        await this.pushGroupViaCR(guid, data, externalId, entityVersion);
       } else {
         await this.pushGroupDirect(guid, data, externalId);
       }
@@ -1025,6 +1054,7 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
     guid: string,
     data: Record<string, unknown>,
     externalId?: string,
+    entityVersion?: number,
   ): Promise<void> {
     const eventTypeKey: EventTypeKey = externalId ? "update-individual" : "create-individual";
     const detail = this.buildIndividualResource(guid, data) as unknown as Record<string, unknown>;
@@ -1035,7 +1065,7 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
         : typeof data.fullName === "string"
           ? data.fullName
           : undefined;
-    await this.pushViaChangeRequest(guid, "individual", eventTypeKey, detail, system, externalId, display);
+    await this.pushViaChangeRequest(guid, "individual", eventTypeKey, detail, system, externalId, display, undefined, entityVersion);
   }
 
   /**
@@ -1046,6 +1076,7 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
     guid: string,
     data: Record<string, unknown>,
     externalId?: string,
+    entityVersion?: number,
   ): Promise<void> {
     const eventTypeKey: EventTypeKey = externalId ? "update-group" : "create-group";
     const detail = this.buildGroupResource(guid, data) as unknown as Record<string, unknown>;
@@ -1058,7 +1089,7 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
           : typeof data.groupName === "string"
             ? data.groupName
             : undefined;
-    await this.pushViaChangeRequest(guid, "group", eventTypeKey, detail, system, externalId, display);
+    await this.pushViaChangeRequest(guid, "group", eventTypeKey, detail, system, externalId, display, undefined, entityVersion);
   }
 
   /**
@@ -1066,7 +1097,10 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
    *
    * - If a CR record already exists for the entity:
    *   - `draft`: $submit was never reached (or failed); re-attempt $submit only.
-   *   - `pending` / `approved` / `applied`: in flight or done; skip silently.
+   *   - `pending` / `approved`: in flight; skip silently.
+   *   - `applied`: if the entity payload (`detailHash`) or `entityVersion` is
+   *     unchanged, skip (no duplicate CR). If the entity has a newer edit,
+   *     create and submit a fresh CR and update the stored record.
    *   - `rejected` / `revision`: throw {@link ChangeRequestRevisionNeededError}
    *     so the push loop records the failure without retrying.
    * - Otherwise create + submit a fresh CR and persist its reference + status.
@@ -1084,7 +1118,9 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
     externalId: string | undefined,
     display: string | undefined,
     discriminator?: string | number,
+    entityVersion?: number,
   ): Promise<void> {
+    const currentDetailHash = computeDetailHash(detail);
     const existing = await getCR(this.eventStore, entityGuid, discriminator);
     if (existing) {
       if (existing.status === "draft") {
@@ -1094,22 +1130,38 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
           ...existing,
           status: submitted.status,
           submittedAt: submitted.submittedDate ?? new Date().toISOString(),
+          ...(entityVersion !== undefined ? { entityVersion } : {}),
+          detailHash: existing.detailHash ?? currentDetailHash,
         };
         await setCR(this.eventStore, entityGuid, next, discriminator);
         return;
       }
 
-      if (
-        existing.status === "pending" ||
-        existing.status === "approved" ||
-        existing.status === "applied"
-      ) {
-        // Already in flight or done. Pull projects status updates separately.
+      if (existing.status === "pending" || existing.status === "approved") {
+        // Already in flight. Pull projects status updates separately.
         log.debug(
           { entityGuid, reference: existing.reference, status: existing.status, discriminator },
-          "Skipping CR push: existing CR already in flight or applied",
+          "Skipping CR push: existing CR already in flight",
         );
         return;
+      }
+
+      if (existing.status === "applied") {
+        const isSameChange =
+          existing.detailHash !== undefined
+            ? existing.detailHash === currentDetailHash
+            : existing.entityVersion !== undefined && entityVersion !== undefined
+              ? entityVersion <= existing.entityVersion
+              : true;
+
+        if (isSameChange) {
+          log.debug(
+            { entityGuid, reference: existing.reference, status: existing.status, discriminator },
+            "Skipping CR push: existing CR already applied for this entity state",
+          );
+          return;
+        }
+        // Newer local edit after previous CR was applied — fall through to open a new CR.
       }
 
       if (existing.status === "rejected" || existing.status === "revision") {
@@ -1135,6 +1187,8 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
     const draftRecord: CRRecord = {
       reference: created.reference,
       status: created.status,
+      ...(entityVersion !== undefined ? { entityVersion } : {}),
+      detailHash: currentDetailHash,
     };
     await setCR(this.eventStore, entityGuid, draftRecord, discriminator);
 
@@ -1143,6 +1197,8 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
       reference: created.reference,
       status: submitted.status,
       submittedAt: submitted.submittedDate ?? new Date().toISOString(),
+      ...(entityVersion !== undefined ? { entityVersion } : {}),
+      detailHash: currentDetailHash,
     };
     await setCR(this.eventStore, entityGuid, submittedRecord, discriminator);
   }
@@ -1872,7 +1928,9 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
  * config retain the pre-change-request behaviour.
  */
 function readSubmitVia(config: ExternalSyncConfig): ChangeRequestSubmitMode {
-  const raw = getAdapterConfigValue<string>(config, "submitVia");
+  const fromAdapter = config.adapterConfig?.submitVia;
+  const fromTopLevel = (config as ExternalSyncConfig & { submitVia?: unknown }).submitVia;
+  const raw = fromAdapter ?? fromTopLevel ?? getAdapterConfigValue<string>(config, "submitVia");
   return raw === "change-request" ? "change-request" : "direct";
 }
 

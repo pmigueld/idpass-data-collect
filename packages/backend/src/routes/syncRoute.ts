@@ -28,6 +28,7 @@ import {
   type FormSubmission,
   type SubmitFormOptions,
 } from "@idpass/data-collect-core";
+import { summarizeCRs } from "@idpass/adapter-openspp";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 import { AuthenticatedRequest, authenticateJWT, createDynamicAuthMiddleware, validateTenantAccess } from "../middlewares/authentication";
@@ -712,7 +713,18 @@ export function createSyncRouter(
         isSyncing = false;
       }
 
-      res.json({ isSyncing, lastEvent, activeJob });
+      const crSummary = appInstance?.eventStore
+        ? await summarizeCRs(appInstance.eventStore)
+        : null;
+      const changeRequests = crSummary
+        ? {
+            pending: crSummary.pending,
+            inFlight: crSummary.inFlight,
+            revisionNeeded: crSummary.revisionNeeded,
+          }
+        : { pending: 0, inFlight: 0, revisionNeeded: 0 };
+
+      res.json({ isSyncing, lastEvent, activeJob, changeRequests });
     }),
   );
 
