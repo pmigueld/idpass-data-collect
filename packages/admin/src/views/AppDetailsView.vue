@@ -37,10 +37,11 @@ import SyncStatusPanel from '@/components/SyncStatusPanel.vue'
 import SyncScopeCard from '@/components/SyncScopeCard.vue'
 import ProgramsCard from '@/components/ProgramsCard.vue'
 import Claim169Card from '@/components/Claim169Card.vue'
+import InjiCard from '@/components/InjiCard.vue'
 import FormPreviewDialog from '@/components/FormPreviewDialog.vue'
 import { useFeatureFlag } from '@/composables/useFeatureFlag'
 import type { SyncScopePolicy } from '@idpass/data-collect-core'
-import type { AppProgram, Claim169Config } from '@/api'
+import type { AppProgram, Claim169Config, InjiConfig } from '@/api'
 
 interface EntityForm {
   name: string
@@ -97,6 +98,7 @@ interface AppConfig {
   syncScope?: SyncScopePolicy | null
   programs?: AppProgram[]
   claim169?: Claim169Config | null
+  inji?: InjiConfig | null
   createdAt?: string
   updatedAt?: string
 }
@@ -119,7 +121,7 @@ const router = useRouter()
 const app = ref<AppConfig | null>(null)
 const isLoading = ref(true)
 const error = ref<string | null>(null)
-const activeTab = ref<'entities' | 'forms' | 'integration' | 'mapping' | 'auth' | 'programs' | 'claim169'>('entities')
+const activeTab = ref<'entities' | 'forms' | 'integration' | 'mapping' | 'auth' | 'programs' | 'claim169' | 'inji'>('entities')
 const showQrDialog = ref(false)
 const showAuthDialog = ref(false)
 const isDeleting = ref(false)
@@ -143,6 +145,15 @@ const editableClaim169 = computed<Claim169Config>({
   set: (value) => {
     if (!app.value) return
     app.value = { ...app.value, claim169: value }
+  },
+})
+
+const editableInji = computed<InjiConfig>({
+  get: () =>
+    app.value?.inji ?? { enabled: false, trustedIssuers: [], credentialTemplates: [] },
+  set: (value) => {
+    if (!app.value) return
+    app.value = { ...app.value, inji: value }
   },
 })
 
@@ -645,6 +656,7 @@ watch(
               <v-tab value="integration">Integration</v-tab>
               <v-tab v-if="isOpenSppAdapter" value="programs">Programs</v-tab>
               <v-tab v-if="isOpenSppAdapter" value="claim169">Claim-169</v-tab>
+              <v-tab value="inji">Inji Verify</v-tab>
               <v-tab value="mapping">Field Mapping</v-tab>
               <v-tab value="auth">Authentication</v-tab>
             </v-tabs>
@@ -890,6 +902,21 @@ watch(
                     </div>
                   </div>
                   <Claim169Card :app-id="app.id" v-model="editableClaim169" />
+                </div>
+              </v-window-item>
+
+              <v-window-item value="inji">
+                <div class="section-panel">
+                  <div class="section-panel__header">
+                    <div>
+                      <h2 class="section-panel__title">Inji Verify</h2>
+                      <p class="section-panel__subtitle">
+                        Tenant-level trust anchors and credential templates for
+                        offline Inji Wallet verifiable credential checks.
+                      </p>
+                    </div>
+                  </div>
+                  <InjiCard :app-id="app.id" v-model="editableInji" />
                 </div>
               </v-window-item>
 

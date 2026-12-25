@@ -44,7 +44,10 @@ vi.mock('vue-router', () => ({
 vi.mock('@/components/FormioBuilder.vue', () => ({
   default: defineComponent({
     name: 'FormioBuilder',
-    props: { modelValue: { type: Object, required: true } },
+    props: {
+      modelValue: { type: Object, required: true },
+      credentialTemplates: { type: Array, default: () => [] },
+    },
     emits: ['update:modelValue'],
     template: '<div class="formio-builder-stub" />',
   }),
@@ -150,5 +153,18 @@ describe('FormEditView', () => {
     await wrapper.get('.form-edit-view__actions .v-btn:last-child').trigger('click')
     await flushPromises()
     expect(push).toHaveBeenCalledWith({ name: 'app-details', params: { id: 'demo-registry' } })
+  })
+
+  it('passes inji credentialTemplates to FormioBuilder', async () => {
+    const templates = [
+      { id: 'farmer-v1', matchTypes: ['FarmerCredential'], expectedFormat: 'ldp_vc' as const },
+    ]
+    vi.mocked(getApp).mockResolvedValue({
+      ...baseConfig(),
+      inji: { enabled: true, trustedIssuers: [], credentialTemplates: templates },
+    })
+    const wrapper = await mountView()
+    const builder = wrapper.findComponent({ name: 'FormioBuilder' })
+    expect(builder.props('credentialTemplates')).toEqual(templates)
   })
 })
