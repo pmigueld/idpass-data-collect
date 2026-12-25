@@ -32,6 +32,7 @@ export {
   OpenSppV2Client,
   PreconditionFailedError,
   ConflictError,
+  BadRequestError,
   ChangeRequestRevisionNeededError,
 } from "./v2/OpenSppV2Client";
 export { default as OpenSppV2SyncAdapter } from "./v2/OpenSppV2SyncAdapter";

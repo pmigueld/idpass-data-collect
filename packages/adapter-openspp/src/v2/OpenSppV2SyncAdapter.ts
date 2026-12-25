@@ -36,6 +36,7 @@ import {
   OpenSppV2Client,
   PreconditionFailedError,
   ConflictError,
+  BadRequestError,
   ChangeRequestRevisionNeededError,
 } from "./OpenSppV2Client";
 import type {
@@ -50,6 +51,7 @@ import type {
   HumanName,
   CodeableConcept,
   Extension,
+  SearchResult,
 } from "./types";
 import type {
   ChangeRequestCreate,
@@ -62,6 +64,15 @@ const log = createLogger("adapter-openspp:v2");
 
 /** User ID for sync-originated events */
 const SYNC_USER_ID = "openspp-v2-sync";
+
+/** Pattern matching unpatched OpenSPP HTTP 400 errors for records missing valid external identifiers */
+const NO_VALID_IDENTIFIERS_RE = /no valid external identifiers/i;
+
+/** Maximum number of bisection requests allowed per original search page */
+const MAX_BISECTION_REQUESTS_PER_PAGE = 64;
+
+/** Safety cap on total pages fetched in a single pull to prevent infinite loops */
+const MAX_PULL_PAGES = 10000;
 
 /**
  * A CR record persisted with a numeric program discriminator (see
@@ -1238,11 +1249,83 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
 
   // ==================== Pull Logic ====================
 
+  /**
+   * Fetch a search page, bisecting the offset range if an unpatched OpenSPP server
+   * rejects the page with HTTP 400 "no valid external identifiers".
+   *
+   * Bounded by `budget.remaining` to prevent runaway API calls on corrupt pages.
+   */
+  private async fetchPageWithBisection<T>(
+    fetchFn: (offset: number, count: number) => Promise<SearchResult<T>>,
+    offset: number,
+    count: number,
+    entityLabel: "individual" | "group",
+    budget: { remaining: number },
+  ): Promise<{
+    data: T[];
+    meta?: SearchResult<T>["meta"];
+    links?: SearchResult<T>["links"];
+    skipped: number;
+    budgetExceeded: boolean;
+  }> {
+    if (budget.remaining <= 0) {
+      return { data: [], skipped: 0, budgetExceeded: true };
+    }
+    budget.remaining--;
+
+    try {
+      const result = await fetchFn(offset, count);
+      if (Array.isArray(result.meta?.warnings) && result.meta.warnings.length > 0) {
+        log.warn(
+          { entityType: entityLabel, offset, count, warningCount: result.meta.warnings.length },
+          "OpenSPP search returned warnings",
+        );
+      }
+      const serverSkipped =
+        typeof result.meta?.skipped === "number" && result.meta.skipped > 0
+          ? result.meta.skipped
+          : 0;
+      return {
+        data: result.data || [],
+        meta: result.meta,
+        links: result.links,
+        skipped: serverSkipped,
+        budgetExceeded: false,
+      };
+    } catch (error) {
+      if (error instanceof BadRequestError && NO_VALID_IDENTIFIERS_RE.test(error.detail)) {
+        if (count <= 1) {
+          log.warn(
+            { entityType: entityLabel, offset },
+            "Skipping record without valid external identifiers during pull",
+          );
+          return { data: [], skipped: 1, budgetExceeded: false };
+        }
+
+        const mid = Math.floor(count / 2);
+        const left = await this.fetchPageWithBisection(fetchFn, offset, mid, entityLabel, budget);
+        const right = left.budgetExceeded
+          ? { data: [] as T[], skipped: 0, budgetExceeded: true }
+          : await this.fetchPageWithBisection(fetchFn, offset + mid, count - mid, entityLabel, budget);
+
+        return {
+          data: [...left.data, ...right.data],
+          meta: right.meta ?? left.meta,
+          links: right.links,
+          skipped: left.skipped + right.skipped,
+          budgetExceeded: left.budgetExceeded || right.budgetExceeded,
+        };
+      }
+      throw error;
+    }
+  }
+
   private async pullIndividuals(since?: string): Promise<{ pulled: number; failed: number; skipped: number; errors: SyncError[] }> {
     const entityStore = this.eventApplierService.getEntityStore();
     let offset = 0;
     const pageSize = 100;
     let hasMore = true;
+    let pagesFetched = 0;
     let pulled = 0;
     let failed = 0;
     let skipped = 0;
@@ -1250,20 +1333,28 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
     let consecutivePageFailures = 0;
     const maxConsecutivePageFailures = 3;
 
-    while (hasMore) {
-      const params: Record<string, string> = {
-        _count: String(pageSize),
-        _offset: String(offset),
+    while (hasMore && pagesFetched < MAX_PULL_PAGES) {
+      pagesFetched++;
+      const fetchPage = (pageOffset: number, pageCount: number) => {
+        const params: Record<string, string> = {
+          _count: String(pageCount),
+          _offset: String(pageOffset),
+        };
+        if (since) {
+          params._lastUpdated = `ge${since.split("T")[0]}`;
+        }
+        return this.getClient().searchIndividuals(params);
       };
-      if (since) {
-        params._lastUpdated = `ge${since.split("T")[0]}`;
-      }
 
-      let individuals: IndividualResource[];
+      let pageResult: Awaited<ReturnType<typeof this.fetchPageWithBisection<IndividualResource>>>;
       try {
-        const searchResult = await this.getClient().searchIndividuals(params);
-        individuals = searchResult.data || [];
-        consecutivePageFailures = 0;
+        pageResult = await this.fetchPageWithBisection(
+          fetchPage,
+          offset,
+          pageSize,
+          "individual",
+          { remaining: MAX_BISECTION_REQUESTS_PER_PAGE },
+        );
       } catch (error) {
         consecutivePageFailures++;
         log.error({ offset, consecutivePageFailures, maxConsecutivePageFailures, err: error }, "Failed to search individuals, skipping page");
@@ -1280,7 +1371,36 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
         continue;
       }
 
-      if (individuals.length === 0) {
+      skipped += pageResult.skipped;
+      if (pageResult.budgetExceeded) {
+        consecutivePageFailures++;
+        failed++;
+        log.error(
+          { offset, consecutivePageFailures, maxConsecutivePageFailures },
+          "Bisection request cap exceeded while searching individuals",
+        );
+        errors.push({
+          code: "SEARCH_FAILED",
+          message: `Failed to search individuals (offset=${offset}): bisection request cap exceeded`,
+          retryable: true,
+        });
+      } else {
+        consecutivePageFailures = 0;
+      }
+
+      const individuals = pageResult.data;
+      const hasNextLink = typeof pageResult.links?.next === "string" && pageResult.links.next.length > 0;
+      const hasMoreByTotal =
+        pageResult.links?.next !== null &&
+        typeof pageResult.meta?.total === "number" &&
+        offset + pageSize < pageResult.meta.total;
+      if (
+        individuals.length === 0 &&
+        pageResult.skipped === 0 &&
+        !pageResult.budgetExceeded &&
+        !hasNextLink &&
+        !hasMoreByTotal
+      ) {
         hasMore = false;
         break;
       }
@@ -1314,8 +1434,24 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
         }
       }
 
-      offset += individuals.length;
-      hasMore = individuals.length === pageSize;
+      if (pageResult.budgetExceeded && consecutivePageFailures >= maxConsecutivePageFailures) {
+        break;
+      }
+
+      offset += pageSize;
+      if (hasNextLink) {
+        hasMore = true;
+      } else if (typeof pageResult.meta?.total === "number") {
+        hasMore = offset < pageResult.meta.total;
+      } else if (pageResult.budgetExceeded) {
+        hasMore = true;
+      } else {
+        hasMore = individuals.length + pageResult.skipped === pageSize;
+      }
+    }
+
+    if (hasMore && pagesFetched >= MAX_PULL_PAGES) {
+      log.warn({ pagesFetched, offset }, "Reached maximum pull page cap for individuals");
     }
 
     return { pulled, failed, skipped, errors };
@@ -1326,6 +1462,7 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
     let offset = 0;
     const pageSize = 100;
     let hasMore = true;
+    let pagesFetched = 0;
     let pulled = 0;
     let failed = 0;
     let consecutivePageFailures = 0;
@@ -1333,19 +1470,28 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
     let skipped = 0;
     const errors: SyncError[] = [];
 
-    while (hasMore) {
-      const params: Record<string, string> = {
-        _count: String(pageSize),
-        _offset: String(offset),
+    while (hasMore && pagesFetched < MAX_PULL_PAGES) {
+      pagesFetched++;
+      const fetchPage = (pageOffset: number, pageCount: number) => {
+        const params: Record<string, string> = {
+          _count: String(pageCount),
+          _offset: String(pageOffset),
+        };
+        if (since) {
+          params._lastUpdated = `ge${since.split("T")[0]}`;
+        }
+        return this.getClient().searchGroups(params);
       };
-      if (since) {
-        params._lastUpdated = `ge${since.split("T")[0]}`;
-      }
-      let groups: GroupResource[];
+
+      let pageResult: Awaited<ReturnType<typeof this.fetchPageWithBisection<GroupResource>>>;
       try {
-        const searchResult = await this.getClient().searchGroups(params);
-        groups = searchResult.data || [];
-        consecutivePageFailures = 0;
+        pageResult = await this.fetchPageWithBisection(
+          fetchPage,
+          offset,
+          pageSize,
+          "group",
+          { remaining: MAX_BISECTION_REQUESTS_PER_PAGE },
+        );
       } catch (error) {
         consecutivePageFailures++;
         log.error({ offset, consecutivePageFailures, maxConsecutivePageFailures, err: error }, "Failed to search groups, skipping page");
@@ -1362,7 +1508,36 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
         continue;
       }
 
-      if (groups.length === 0) {
+      skipped += pageResult.skipped;
+      if (pageResult.budgetExceeded) {
+        consecutivePageFailures++;
+        failed++;
+        log.error(
+          { offset, consecutivePageFailures, maxConsecutivePageFailures },
+          "Bisection request cap exceeded while searching groups",
+        );
+        errors.push({
+          code: "SEARCH_FAILED",
+          message: `Failed to search groups (offset=${offset}): bisection request cap exceeded`,
+          retryable: true,
+        });
+      } else {
+        consecutivePageFailures = 0;
+      }
+
+      const groups = pageResult.data;
+      const hasNextLink = typeof pageResult.links?.next === "string" && pageResult.links.next.length > 0;
+      const hasMoreByTotal =
+        pageResult.links?.next !== null &&
+        typeof pageResult.meta?.total === "number" &&
+        offset + pageSize < pageResult.meta.total;
+      if (
+        groups.length === 0 &&
+        pageResult.skipped === 0 &&
+        !pageResult.budgetExceeded &&
+        !hasNextLink &&
+        !hasMoreByTotal
+      ) {
         hasMore = false;
         break;
       }
@@ -1396,8 +1571,24 @@ class OpenSppV2SyncAdapter implements ExternalSyncAdapter {
         }
       }
 
-      offset += groups.length;
-      hasMore = groups.length === pageSize;
+      if (pageResult.budgetExceeded && consecutivePageFailures >= maxConsecutivePageFailures) {
+        break;
+      }
+
+      offset += pageSize;
+      if (hasNextLink) {
+        hasMore = true;
+      } else if (typeof pageResult.meta?.total === "number") {
+        hasMore = offset < pageResult.meta.total;
+      } else if (pageResult.budgetExceeded) {
+        hasMore = true;
+      } else {
+        hasMore = groups.length + pageResult.skipped === pageSize;
+      }
+    }
+
+    if (hasMore && pagesFetched >= MAX_PULL_PAGES) {
+      log.warn({ pagesFetched, offset }, "Reached maximum pull page cap for groups");
     }
 
     return { pulled, failed, skipped, errors };
