@@ -69,6 +69,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/supertest": "^7.2.1",
     "@types/yamljs": "^0.2.34",
+    "@typescript/native": "catalog:",
     "axios": "1.18.1",
     "copyfiles": "^2.4.1",
     "drizzle-kit": "^0.31.10",
@@ -83,7 +84,7 @@
     "supertest": "^7.2.2",
     "ts-jest": "^29.4.12",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3",
+    "typescript": "catalog:",
     "typescript-eslint": "^8.67.0"
   },
   "repository": {

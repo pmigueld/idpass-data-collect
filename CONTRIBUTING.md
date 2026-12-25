@@ -80,6 +80,20 @@ pnpm --filter @idpass/data-collect-admin dev
 pnpm --filter @idpass/data-collect-mobile dev
 ```
 
+### TypeScript toolchain
+
+Every workspace package uses TypeScript 7 for `tsc`. The `@typescript/native` alias
+installs the native compiler. The `typescript` alias supplies Microsoft's
+`@typescript/typescript6` compatibility package for tools that still call the
+JavaScript compiler API, including vue-tsc, ts-jest, ts-node, TypeDoc and
+typescript-eslint. Dependabot skips `npm:` aliases by default, so update both
+catalog entries in `pnpm-workspace.yaml` manually until these tools support the
+TypeScript 7 API.
+
+Run `pnpm -r exec tsc --version` to check the native compiler in each package.
+`pnpm --dir packages/admin exec vue-tsc --version` reports the compatibility
+compiler used for Vue components.
+
 ## How to Contribute
 
 ### Reporting Bugs

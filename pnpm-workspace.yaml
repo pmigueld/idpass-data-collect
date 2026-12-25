@@ -2,6 +2,12 @@ packages:
   - website/
   - packages/*
 
+# TypeScript 7 provides tsc. Tools that import the JavaScript compiler API
+# still need TypeScript 6, whose compatibility package names its CLI tsc6.
+catalog:
+  '@typescript/native': 'npm:typescript@^7.1.2'
+  typescript: 'npm:@typescript/typescript6@6.0.2'
+
 onlyBuiltDependencies:
   - '@swc/core'
   - bcrypt
