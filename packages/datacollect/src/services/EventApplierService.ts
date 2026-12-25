@@ -17,7 +17,7 @@
  * under the License.
  */
 
-import { cloneDeep } from "lodash";
+import cloneDeep from "lodash/cloneDeep.js";
 import { v4 as uuidv4 } from "uuid";
 import {
   AuditLogEntry,

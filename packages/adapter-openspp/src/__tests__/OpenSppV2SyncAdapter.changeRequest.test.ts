@@ -130,7 +130,7 @@ function makeApplierService(
 }
 
 function configWithMode(mode: "direct" | "change-request" | undefined): ExternalSyncConfig {
-  const adapterConfig: Record<string, unknown> = {
+  const adapterConfig: ExternalSyncConfig["adapterConfig"] = {
     clientId: "client",
     clientSecret: "secret",
     batchSize: 50,

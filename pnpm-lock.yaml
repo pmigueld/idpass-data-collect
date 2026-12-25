@@ -85,7 +85,7 @@ importers:
         version: 30.4.2(@types/node@22.19.11)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3))
       ts-jest:
         specifier: ^29.4.12
-        version: 29.4.12(@babel/core@7.29.0)(@jest/transform@30.4.1)(@jest/types@30.4.1)(babel-jest@30.4.1(@babel/core@7.29.0))(jest-util@30.4.1)(jest@30.4.2(@types/node@22.19.11)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3)))(typescript@5.9.3)
+        version: 29.4.12(@babel/core@7.29.0)(@jest/transform@30.4.1)(@jest/types@30.4.1)(babel-jest@30.4.1(@babel/core@7.29.0))(esbuild@0.28.1)(jest-util@30.4.1)(jest@30.4.2(@types/node@22.19.11)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3)))(typescript@5.9.3)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -128,7 +128,7 @@ importers:
         version: 30.4.2(@types/node@22.19.11)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3))
       ts-jest:
         specifier: ^29.4.12
-        version: 29.4.12(@babel/core@7.29.0)(@jest/transform@30.4.1)(@jest/types@30.4.1)(babel-jest@30.4.1(@babel/core@7.29.0))(jest-util@30.4.1)(jest@30.4.2(@types/node@22.19.11)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3)))(typescript@5.9.3)
+        version: 29.4.12(@babel/core@7.29.0)(@jest/transform@30.4.1)(@jest/types@30.4.1)(babel-jest@30.4.1(@babel/core@7.29.0))(esbuild@0.28.1)(jest-util@30.4.1)(jest@30.4.2(@types/node@22.19.11)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3)))(typescript@5.9.3)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -174,7 +174,7 @@ importers:
         version: 30.4.2(@types/node@22.19.11)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3))
       ts-jest:
         specifier: ^29.4.12
-        version: 29.4.12(@babel/core@7.29.0)(@jest/transform@30.4.1)(@jest/types@30.4.1)(babel-jest@30.4.1(@babel/core@7.29.0))(jest-util@30.4.1)(jest@30.4.2(@types/node@22.19.11)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3)))(typescript@5.9.3)
+        version: 29.4.12(@babel/core@7.29.0)(@jest/transform@30.4.1)(@jest/types@30.4.1)(babel-jest@30.4.1(@babel/core@7.29.0))(esbuild@0.28.1)(jest-util@30.4.1)(jest@30.4.2(@types/node@22.19.11)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3)))(typescript@5.9.3)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -207,16 +207,16 @@ importers:
         version: 4.18.1
       pinia:
         specifier: ^3.0.4
-        version: 3.0.4(typescript@5.8.3)(vue@3.5.41(typescript@5.8.3))
+        version: 3.0.4(typescript@5.9.3)(vue@3.5.41(typescript@5.9.3))
       vue:
         specifier: ^3.5.41
-        version: 3.5.41(typescript@5.8.3)
+        version: 3.5.41(typescript@5.9.3)
       vue-router:
         specifier: ^5.2.0
-        version: 5.2.0(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@vue/compiler-sfc@3.5.41)(esbuild@0.28.1)(pinia@3.0.4(typescript@5.8.3)(vue@3.5.41(typescript@5.8.3)))(rollup@4.57.1)(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))(webpack@5.105.2(esbuild@0.28.1))
+        version: 5.2.0(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@vue/compiler-sfc@3.5.41)(esbuild@0.28.1)(pinia@3.0.4(typescript@5.9.3)(vue@3.5.41(typescript@5.9.3)))(rollup@4.57.1)(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))(webpack@5.105.2(esbuild@0.28.1))
       vuetify:
         specifier: ^4.1.11
-        version: 4.1.12(typescript@5.8.3)(vite-plugin-vuetify@2.1.3)(vue@3.5.41(typescript@5.8.3))
+        version: 4.1.12(typescript@5.9.3)(vite-plugin-vuetify@2.1.3)(vue@3.5.41(typescript@5.9.3))
     devDependencies:
       '@mdi/font':
         specifier: ^7.4.47
@@ -235,31 +235,31 @@ importers:
         version: 22.19.11
       '@vitejs/plugin-vue':
         specifier: ^6.0.8
-        version: 6.0.8(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
+        version: 6.0.8(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))
       '@vitest/coverage-v8':
         specifier: ^4.1.11
         version: 4.1.11(vitest@4.1.11)
       '@vitest/eslint-plugin':
         specifier: ^1.6.27
-        version: 1.6.27(@typescript-eslint/eslint-plugin@8.67.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)(vitest@4.1.11)
+        version: 1.6.27(@typescript-eslint/eslint-plugin@8.67.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)(vitest@4.1.11)
       '@vue/eslint-config-prettier':
         specifier: ^10.2.0
         version: 10.2.0(@types/eslint@9.6.1)(eslint@9.39.2(jiti@2.5.1))(prettier@3.9.6)
       '@vue/eslint-config-typescript':
         specifier: ^14.9.0
-        version: 14.9.0(eslint-plugin-vue@10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1))))(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
+        version: 14.9.0(eslint-plugin-vue@10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1))))(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)
       '@vue/test-utils':
         specifier: ^2.4.11
-        version: 2.4.11(@vue/compiler-dom@3.5.41)(@vue/server-renderer@3.5.41)(vue@3.5.41(typescript@5.8.3))
+        version: 2.4.11(@vue/compiler-dom@3.5.41)(@vue/server-renderer@3.5.41)(vue@3.5.41(typescript@5.9.3))
       '@vue/tsconfig':
         specifier: ^0.9.1
-        version: 0.9.1(typescript@5.8.3)(vue@3.5.41(typescript@5.8.3))
+        version: 0.9.1(typescript@5.9.3)(vue@3.5.41(typescript@5.9.3))
       eslint:
         specifier: ^9.39.2
         version: 9.39.2(jiti@2.5.1)
       eslint-plugin-vue:
         specifier: ~10.10.0
-        version: 10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1)))
+        version: 10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1)))
       jsdom:
         specifier: ^30.0.1
         version: 30.0.1(@noble/hashes@2.0.1)
@@ -273,23 +273,23 @@ importers:
         specifier: ^1.103.1
         version: 1.103.1
       typescript:
-        specifier: ~5.8.3
-        version: 5.8.3
+        specifier: ^5.9.3
+        version: 5.9.3
       vite:
         specifier: ^7.3.1
         version: 7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0)
       vite-plugin-vue-devtools:
         specifier: ^8.2.1
-        version: 8.2.1(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
+        version: 8.2.1(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))
       vite-plugin-vuetify:
         specifier: ^2.1.3
-        version: 2.1.3(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))(vuetify@4.1.12)
+        version: 2.1.3(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))(vuetify@4.1.12)
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.0)(@types/node@22.19.11)(@vitest/coverage-v8@4.1.11)(@vitest/ui@4.1.11)(jsdom@30.0.1(@noble/hashes@2.0.1))(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))
       vue-tsc:
         specifier: ^2.2.12
-        version: 2.2.12(typescript@5.8.3)
+        version: 2.2.12(typescript@5.9.3)
 
   packages/backend:
     dependencies:
@@ -529,6 +529,9 @@ importers:
       drizzle-kit:
         specifier: ^0.31.10
         version: 0.31.10
+      esbuild:
+        specifier: ^0.28.1
+        version: 0.28.1
       eslint:
         specifier: ^9.39.2
         version: 9.39.2(jiti@2.5.1)
@@ -558,7 +561,7 @@ importers:
         version: 6.1.3
       ts-jest:
         specifier: ^29.4.12
-        version: 29.4.12(@babel/core@7.29.0)(@jest/transform@30.4.1)(@jest/types@30.4.1)(babel-jest@30.4.1(@babel/core@7.29.0))(jest-util@30.4.1)(jest@30.4.2(@types/node@22.19.11)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3)))(typescript@5.9.3)
+        version: 29.4.12(@babel/core@7.29.0)(@jest/transform@30.4.1)(@jest/types@30.4.1)(babel-jest@30.4.1(@babel/core@7.29.0))(esbuild@0.28.1)(jest-util@30.4.1)(jest@30.4.2(@types/node@22.19.11)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3)))(typescript@5.9.3)
       ts-node:
         specifier: ^10.9.2
         version: 10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3)
@@ -781,22 +784,22 @@ importers:
         version: 3.5.0
       pinia:
         specifier: ^3.0.4
-        version: 3.0.4(typescript@5.8.3)(vue@3.5.41(typescript@5.8.3))
+        version: 3.0.4(typescript@5.9.3)(vue@3.5.41(typescript@5.9.3))
       uuid:
         specifier: ^14.0.2
         version: 14.0.2
       vue:
         specifier: ^3.5.41
-        version: 3.5.41(typescript@5.8.3)
+        version: 3.5.41(typescript@5.9.3)
       vue-i18n:
         specifier: ^11.4.9
-        version: 11.4.10(vue@3.5.41(typescript@5.8.3))
+        version: 11.4.10(vue@3.5.41(typescript@5.9.3))
       vue-router:
         specifier: ^5.2.0
-        version: 5.2.0(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@vue/compiler-sfc@3.5.41)(esbuild@0.28.1)(pinia@3.0.4(typescript@5.8.3)(vue@3.5.41(typescript@5.8.3)))(rollup@4.57.1)(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))(webpack@5.105.2(esbuild@0.28.1))
+        version: 5.2.0(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@vue/compiler-sfc@3.5.41)(esbuild@0.28.1)(pinia@3.0.4(typescript@5.9.3)(vue@3.5.41(typescript@5.9.3)))(rollup@4.57.1)(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))(webpack@5.105.2(esbuild@0.28.1))
       vuetify:
         specifier: ^4.1.11
-        version: 4.1.12(typescript@5.8.3)(vite-plugin-vuetify@2.1.3)(vue@3.5.41(typescript@5.8.3))
+        version: 4.1.12(typescript@5.9.3)(vite-plugin-vuetify@2.1.3)(vue@3.5.41(typescript@5.9.3))
     devDependencies:
       '@mdi/font':
         specifier: ^7.4.47
@@ -812,28 +815,28 @@ importers:
         version: 22.19.11
       '@vitejs/plugin-vue':
         specifier: ^6.0.8
-        version: 6.0.8(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
+        version: 6.0.8(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))
       '@vitest/eslint-plugin':
         specifier: ^1.6.27
-        version: 1.6.27(@typescript-eslint/eslint-plugin@8.67.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)(vitest@4.1.11)
+        version: 1.6.27(@typescript-eslint/eslint-plugin@8.67.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)(vitest@4.1.11)
       '@vue/eslint-config-prettier':
         specifier: ^10.2.0
         version: 10.2.0(@types/eslint@9.6.1)(eslint@9.39.2(jiti@2.5.1))(prettier@3.9.6)
       '@vue/eslint-config-typescript':
         specifier: ^14.9.0
-        version: 14.9.0(eslint-plugin-vue@10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1))))(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
+        version: 14.9.0(eslint-plugin-vue@10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1))))(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)
       '@vue/test-utils':
         specifier: ^2.4.11
-        version: 2.4.11(@vue/compiler-dom@3.5.41)(@vue/server-renderer@3.5.41)(vue@3.5.41(typescript@5.8.3))
+        version: 2.4.11(@vue/compiler-dom@3.5.41)(@vue/server-renderer@3.5.41)(vue@3.5.41(typescript@5.9.3))
       '@vue/tsconfig':
         specifier: ^0.9.1
-        version: 0.9.1(typescript@5.8.3)(vue@3.5.41(typescript@5.8.3))
+        version: 0.9.1(typescript@5.9.3)(vue@3.5.41(typescript@5.9.3))
       eslint:
         specifier: ^9.39.2
         version: 9.39.2(jiti@2.5.1)
       eslint-plugin-vue:
         specifier: ~10.10.0
-        version: 10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1)))
+        version: 10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1)))
       jsdom:
         specifier: ^30.0.1
         version: 30.0.1(@noble/hashes@2.0.1)
@@ -844,32 +847,32 @@ importers:
         specifier: 3.9.6
         version: 3.9.6
       typescript:
-        specifier: ~5.8.3
-        version: 5.8.3
+        specifier: ^5.9.3
+        version: 5.9.3
       vite:
         specifier: ^7.3.1
         version: 7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0)
       vite-plugin-vue-devtools:
         specifier: ^8.2.1
-        version: 8.2.1(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))
+        version: 8.2.1(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))
       vite-plugin-vuetify:
         specifier: ^2.1.3
-        version: 2.1.3(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))(vuetify@4.1.12)
+        version: 2.1.3(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))(vuetify@4.1.12)
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.0)(@types/node@22.19.11)(@vitest/coverage-v8@4.1.11)(@vitest/ui@4.1.11)(jsdom@30.0.1(@noble/hashes@2.0.1))(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))
       vue-tsc:
         specifier: ^2.2.12
-        version: 2.2.12(typescript@5.8.3)
+        version: 2.2.12(typescript@5.9.3)
 
   website:
     dependencies:
       '@docusaurus/core':
         specifier: 3.10.2
-        version: 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+        version: 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/preset-classic':
         specifier: 3.10.2
-        version: 3.10.2(@algolia/client-search@5.48.1)(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(search-insights@2.17.3)(typescript@5.6.3)
+        version: 3.10.2(@algolia/client-search@5.48.1)(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(search-insights@2.17.3)(typescript@5.9.3)
       '@mdx-js/react':
         specifier: 3.1.1
         version: 3.1.1(@types/react@19.2.14)(react@19.2.8)
@@ -878,7 +881,7 @@ importers:
         version: 2.1.1
       docusaurus-lunr-search:
         specifier: ^3.6.0
-        version: 3.6.0(@docusaurus/core@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 3.6.0(@docusaurus/core@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       lunr:
         specifier: ^2.3.9
         version: 2.3.9
@@ -910,9 +913,12 @@ importers:
       '@docusaurus/types':
         specifier: 3.10.2
         version: 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@types/react':
+        specifier: ^19.2.14
+        version: 19.2.14
       docusaurus-plugin-typedoc:
         specifier: ^1.4.2
-        version: 1.4.2(typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@5.6.3)))
+        version: 1.4.2(typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@5.9.3)))
       js-yaml:
         specifier: ^5.3.0
         version: 5.3.0
@@ -921,16 +927,16 @@ importers:
         version: 6.3.3
       typedoc:
         specifier: ^0.28.20
-        version: 0.28.20(typescript@5.6.3)
+        version: 0.28.20(typescript@5.9.3)
       typedoc-docusaurus-theme:
         specifier: ^1.4.2
-        version: 1.4.2(typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@5.6.3)))
+        version: 1.4.2(typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@5.9.3)))
       typedoc-plugin-markdown:
         specifier: ^4.12.0
-        version: 4.12.0(typedoc@0.28.20(typescript@5.6.3))
+        version: 4.12.0(typedoc@0.28.20(typescript@5.9.3))
       typescript:
-        specifier: ~5.6.3
-        version: 5.6.3
+        specifier: ^5.9.3
+        version: 5.9.3
       wrangler:
         specifier: ^4.125.0
         version: 4.125.0
@@ -11564,16 +11570,6 @@ packages:
       eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
       typescript: '>=4.8.4 <6.1.0'
 
-  typescript@5.6.3:
-    resolution: {integrity: sha512-hjcS1mhfuyi4WW8IWtjP7brDrG2cuDZukyrYrSauoXGNgx0S7zceP07adYkJycEr56BOUTNPzbInooiN3fn1qw==}
-    engines: {node: '>=14.17'}
-    hasBin: true
-
-  typescript@5.8.3:
-    resolution: {integrity: sha512-p1diW6TqL9L07nNxvRMM7hMMw4c5XOo/1ibL4aAIGmSAt9slTE1Xgw5KWuof2uTOvCg9BY7ZRi+GaF+7sfgPeQ==}
-    engines: {node: '>=14.17'}
-    hasBin: true
-
   typescript@5.9.3:
     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
     engines: {node: '>=14.17'}
@@ -13997,7 +13993,7 @@ snapshots:
       - uglify-js
       - webpack-cli
 
-  '@docusaurus/bundler@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)':
+  '@docusaurus/bundler@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)':
     dependencies:
       '@babel/core': 7.29.0
       '@docusaurus/babel': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -14016,7 +14012,7 @@ snapshots:
       mini-css-extract-plugin: 2.10.0(webpack@5.105.2(@swc/core@1.15.46(@swc/helpers@0.5.17)))
       null-loader: 4.0.1(webpack@5.105.2(@swc/core@1.15.46(@swc/helpers@0.5.17)))
       postcss: 8.5.22
-      postcss-loader: 7.3.4(postcss@8.5.22)(typescript@5.6.3)(webpack@5.105.2(@swc/core@1.15.46(@swc/helpers@0.5.17)))
+      postcss-loader: 7.3.4(postcss@8.5.22)(typescript@5.9.3)(webpack@5.105.2(@swc/core@1.15.46(@swc/helpers@0.5.17)))
       postcss-preset-env: 10.6.1(postcss@8.5.22)
       terser-webpack-plugin: 5.3.16(@swc/core@1.15.46(@swc/helpers@0.5.17))(webpack@5.105.2(@swc/core@1.15.46(@swc/helpers@0.5.17)))
       tslib: 2.8.1
@@ -14040,10 +14036,10 @@ snapshots:
       - uglify-js
       - webpack-cli
 
-  '@docusaurus/core@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)':
+  '@docusaurus/core@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)':
     dependencies:
       '@docusaurus/babel': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@docusaurus/bundler': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/bundler': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/logger': 3.10.2
       '@docusaurus/mdx-loader': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -14188,13 +14184,13 @@ snapshots:
       - uglify-js
       - webpack-cli
 
-  '@docusaurus/plugin-content-blog@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)':
+  '@docusaurus/plugin-content-blog@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)':
     dependencies:
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/logger': 3.10.2
       '@docusaurus/mdx-loader': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@docusaurus/plugin-content-docs': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/theme-common': 3.10.2(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@docusaurus/plugin-content-docs': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/theme-common': 3.10.2(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/types': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils-common': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -14230,13 +14226,13 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)':
+  '@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)':
     dependencies:
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/logger': 3.10.2
       '@docusaurus/mdx-loader': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/module-type-aliases': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@docusaurus/theme-common': 3.10.2(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@docusaurus/theme-common': 3.10.2(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/types': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils-common': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -14270,9 +14266,9 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@docusaurus/plugin-content-pages@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)':
+  '@docusaurus/plugin-content-pages@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)':
     dependencies:
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/mdx-loader': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/types': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -14300,9 +14296,9 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@docusaurus/plugin-css-cascade-layers@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)':
+  '@docusaurus/plugin-css-cascade-layers@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)':
     dependencies:
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/types': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils-validation': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -14327,9 +14323,9 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@docusaurus/plugin-debug@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)':
+  '@docusaurus/plugin-debug@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)':
     dependencies:
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/types': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       fs-extra: 11.4.0
@@ -14355,9 +14351,9 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@docusaurus/plugin-google-analytics@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)':
+  '@docusaurus/plugin-google-analytics@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)':
     dependencies:
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/types': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils-validation': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react: 19.2.8
@@ -14381,9 +14377,9 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@docusaurus/plugin-google-gtag@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)':
+  '@docusaurus/plugin-google-gtag@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)':
     dependencies:
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/types': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils-validation': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react: 19.2.8
@@ -14407,9 +14403,9 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@docusaurus/plugin-google-tag-manager@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)':
+  '@docusaurus/plugin-google-tag-manager@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)':
     dependencies:
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/types': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils-validation': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react: 19.2.8
@@ -14433,9 +14429,9 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@docusaurus/plugin-sitemap@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)':
+  '@docusaurus/plugin-sitemap@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)':
     dependencies:
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/logger': 3.10.2
       '@docusaurus/types': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -14464,14 +14460,14 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@docusaurus/plugin-svgr@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)':
+  '@docusaurus/plugin-svgr@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)':
     dependencies:
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/types': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils-validation': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@svgr/core': 8.1.0(typescript@5.6.3)
-      '@svgr/webpack': 8.1.0(typescript@5.6.3)
+      '@svgr/core': 8.1.0(typescript@5.9.3)
+      '@svgr/webpack': 8.1.0(typescript@5.9.3)
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
       tslib: 2.8.1
@@ -14494,22 +14490,22 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@docusaurus/preset-classic@3.10.2(@algolia/client-search@5.48.1)(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(search-insights@2.17.3)(typescript@5.6.3)':
+  '@docusaurus/preset-classic@3.10.2(@algolia/client-search@5.48.1)(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(search-insights@2.17.3)(typescript@5.9.3)':
     dependencies:
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/plugin-content-blog': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/plugin-content-docs': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/plugin-content-pages': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/plugin-css-cascade-layers': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/plugin-debug': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/plugin-google-analytics': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/plugin-google-gtag': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/plugin-google-tag-manager': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/plugin-sitemap': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/plugin-svgr': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/theme-classic': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/theme-common': 3.10.2(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@docusaurus/theme-search-algolia': 3.10.2(@algolia/client-search@5.48.1)(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(search-insights@2.17.3)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/plugin-content-blog': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/plugin-content-docs': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/plugin-content-pages': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/plugin-css-cascade-layers': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/plugin-debug': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/plugin-google-analytics': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/plugin-google-gtag': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/plugin-google-tag-manager': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/plugin-sitemap': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/plugin-svgr': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/theme-classic': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/theme-common': 3.10.2(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@docusaurus/theme-search-algolia': 3.10.2(@algolia/client-search@5.48.1)(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(search-insights@2.17.3)(typescript@5.9.3)
       '@docusaurus/types': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
@@ -14539,16 +14535,16 @@ snapshots:
       '@types/react': 19.2.14
       react: 19.2.8
 
-  '@docusaurus/theme-classic@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)':
+  '@docusaurus/theme-classic@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)':
     dependencies:
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/logger': 3.10.2
       '@docusaurus/mdx-loader': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/module-type-aliases': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@docusaurus/plugin-content-blog': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/plugin-content-docs': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/plugin-content-pages': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/theme-common': 3.10.2(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@docusaurus/plugin-content-blog': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/plugin-content-docs': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/plugin-content-pages': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/theme-common': 3.10.2(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/theme-translations': 3.10.2
       '@docusaurus/types': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -14587,11 +14583,11 @@ snapshots:
       - utf-8-validate
       - webpack-cli
 
-  '@docusaurus/theme-common@3.10.2(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+  '@docusaurus/theme-common@3.10.2(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
       '@docusaurus/mdx-loader': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/module-type-aliases': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@docusaurus/plugin-content-docs': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/plugin-content-docs': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/utils': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils-common': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@types/history': 4.7.11
@@ -14611,14 +14607,14 @@ snapshots:
       - uglify-js
       - webpack-cli
 
-  '@docusaurus/theme-search-algolia@3.10.2(@algolia/client-search@5.48.1)(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(search-insights@2.17.3)(typescript@5.6.3)':
+  '@docusaurus/theme-search-algolia@3.10.2(@algolia/client-search@5.48.1)(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(search-insights@2.17.3)(typescript@5.9.3)':
     dependencies:
       '@algolia/autocomplete-core': 1.19.9(@algolia/client-search@5.48.1)(algoliasearch@5.48.1)(search-insights@2.17.3)
       '@docsearch/react': 3.9.0(@algolia/client-search@5.48.1)(@types/react@19.2.14)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(search-insights@2.17.3)
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       '@docusaurus/logger': 3.10.2
-      '@docusaurus/plugin-content-docs': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
-      '@docusaurus/theme-common': 3.10.2(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@docusaurus/plugin-content-docs': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
+      '@docusaurus/theme-common': 3.10.2(@docusaurus/plugin-content-docs@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/theme-translations': 3.10.2
       '@docusaurus/utils': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@docusaurus/utils-validation': 3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -16460,12 +16456,12 @@ snapshots:
       '@svgr/babel-plugin-transform-react-native-svg': 8.1.0(@babel/core@7.29.0)
       '@svgr/babel-plugin-transform-svg-component': 8.0.0(@babel/core@7.29.0)
 
-  '@svgr/core@8.1.0(typescript@5.6.3)':
+  '@svgr/core@8.1.0(typescript@5.9.3)':
     dependencies:
       '@babel/core': 7.29.0
       '@svgr/babel-preset': 8.1.0(@babel/core@7.29.0)
       camelcase: 6.3.0
-      cosmiconfig: 8.3.6(typescript@5.6.3)
+      cosmiconfig: 8.3.6(typescript@5.9.3)
       snake-case: 3.0.4
     transitivePeerDependencies:
       - supports-color
@@ -16476,35 +16472,35 @@ snapshots:
       '@babel/types': 7.29.8
       entities: 4.5.0
 
-  '@svgr/plugin-jsx@8.1.0(@svgr/core@8.1.0(typescript@5.6.3))':
+  '@svgr/plugin-jsx@8.1.0(@svgr/core@8.1.0(typescript@5.9.3))':
     dependencies:
       '@babel/core': 7.29.0
       '@svgr/babel-preset': 8.1.0(@babel/core@7.29.0)
-      '@svgr/core': 8.1.0(typescript@5.6.3)
+      '@svgr/core': 8.1.0(typescript@5.9.3)
       '@svgr/hast-util-to-babel-ast': 8.0.0
       svg-parser: 2.0.4
     transitivePeerDependencies:
       - supports-color
 
-  '@svgr/plugin-svgo@8.1.0(@svgr/core@8.1.0(typescript@5.6.3))(typescript@5.6.3)':
+  '@svgr/plugin-svgo@8.1.0(@svgr/core@8.1.0(typescript@5.9.3))(typescript@5.9.3)':
     dependencies:
-      '@svgr/core': 8.1.0(typescript@5.6.3)
-      cosmiconfig: 8.3.6(typescript@5.6.3)
+      '@svgr/core': 8.1.0(typescript@5.9.3)
+      cosmiconfig: 8.3.6(typescript@5.9.3)
       deepmerge: 4.3.1
       svgo: 3.3.4
     transitivePeerDependencies:
       - typescript
 
-  '@svgr/webpack@8.1.0(typescript@5.6.3)':
+  '@svgr/webpack@8.1.0(typescript@5.9.3)':
     dependencies:
       '@babel/core': 7.29.0
       '@babel/plugin-transform-react-constant-elements': 7.27.1(@babel/core@7.29.0)
       '@babel/preset-env': 7.29.0(@babel/core@7.29.0)
       '@babel/preset-react': 7.28.5(@babel/core@7.29.0)
       '@babel/preset-typescript': 7.28.5(@babel/core@7.29.0)
-      '@svgr/core': 8.1.0(typescript@5.6.3)
-      '@svgr/plugin-jsx': 8.1.0(@svgr/core@8.1.0(typescript@5.6.3))
-      '@svgr/plugin-svgo': 8.1.0(@svgr/core@8.1.0(typescript@5.6.3))(typescript@5.6.3)
+      '@svgr/core': 8.1.0(typescript@5.9.3)
+      '@svgr/plugin-jsx': 8.1.0(@svgr/core@8.1.0(typescript@5.9.3))
+      '@svgr/plugin-svgo': 8.1.0(@svgr/core@8.1.0(typescript@5.9.3))(typescript@5.9.3)
     transitivePeerDependencies:
       - supports-color
       - typescript
@@ -17132,22 +17128,6 @@ snapshots:
     dependencies:
       '@types/yargs-parser': 21.0.3
 
-  '@typescript-eslint/eslint-plugin@8.67.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)':
-    dependencies:
-      '@eslint-community/regexpp': 4.12.2
-      '@typescript-eslint/parser': 8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
-      '@typescript-eslint/scope-manager': 8.67.0
-      '@typescript-eslint/type-utils': 8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
-      '@typescript-eslint/utils': 8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
-      '@typescript-eslint/visitor-keys': 8.67.0
-      eslint: 9.39.2(jiti@2.5.1)
-      ignore: 7.0.6
-      natural-compare: 1.4.0
-      ts-api-utils: 2.5.0(typescript@5.8.3)
-      typescript: 5.8.3
-    transitivePeerDependencies:
-      - supports-color
-
   '@typescript-eslint/eslint-plugin@8.67.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)':
     dependencies:
       '@eslint-community/regexpp': 4.12.2
@@ -17164,18 +17144,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)':
-    dependencies:
-      '@typescript-eslint/scope-manager': 8.67.0
-      '@typescript-eslint/types': 8.67.0
-      '@typescript-eslint/typescript-estree': 8.67.0(typescript@5.8.3)
-      '@typescript-eslint/visitor-keys': 8.67.0
-      debug: 4.4.3(supports-color@5.5.0)
-      eslint: 9.39.2(jiti@2.5.1)
-      typescript: 5.8.3
-    transitivePeerDependencies:
-      - supports-color
-
   '@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)':
     dependencies:
       '@typescript-eslint/scope-manager': 8.67.0
@@ -17188,21 +17156,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@typescript-eslint/project-service@8.63.0(typescript@5.8.3)':
+  '@typescript-eslint/project-service@8.63.0(typescript@5.9.3)':
     dependencies:
-      '@typescript-eslint/tsconfig-utils': 8.67.0(typescript@5.8.3)
+      '@typescript-eslint/tsconfig-utils': 8.67.0(typescript@5.9.3)
       '@typescript-eslint/types': 8.67.0
       debug: 4.4.3(supports-color@5.5.0)
-      typescript: 5.8.3
-    transitivePeerDependencies:
-      - supports-color
-
-  '@typescript-eslint/project-service@8.67.0(typescript@5.8.3)':
-    dependencies:
-      '@typescript-eslint/tsconfig-utils': 8.67.0(typescript@5.8.3)
-      '@typescript-eslint/types': 8.67.0
-      debug: 4.4.3(supports-color@5.5.0)
-      typescript: 5.8.3
+      typescript: 5.9.3
     transitivePeerDependencies:
       - supports-color
 
@@ -17225,29 +17184,13 @@ snapshots:
       '@typescript-eslint/types': 8.67.0
       '@typescript-eslint/visitor-keys': 8.67.0
 
-  '@typescript-eslint/tsconfig-utils@8.63.0(typescript@5.8.3)':
+  '@typescript-eslint/tsconfig-utils@8.63.0(typescript@5.9.3)':
     dependencies:
-      typescript: 5.8.3
-
-  '@typescript-eslint/tsconfig-utils@8.67.0(typescript@5.8.3)':
-    dependencies:
-      typescript: 5.8.3
+      typescript: 5.9.3
 
   '@typescript-eslint/tsconfig-utils@8.67.0(typescript@5.9.3)':
     dependencies:
       typescript: 5.9.3
-
-  '@typescript-eslint/type-utils@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)':
-    dependencies:
-      '@typescript-eslint/types': 8.67.0
-      '@typescript-eslint/typescript-estree': 8.67.0(typescript@5.8.3)
-      '@typescript-eslint/utils': 8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
-      debug: 4.4.3(supports-color@5.5.0)
-      eslint: 9.39.2(jiti@2.5.1)
-      ts-api-utils: 2.5.0(typescript@5.8.3)
-      typescript: 5.8.3
-    transitivePeerDependencies:
-      - supports-color
 
   '@typescript-eslint/type-utils@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)':
     dependencies:
@@ -17265,33 +17208,18 @@ snapshots:
 
   '@typescript-eslint/types@8.67.0': {}
 
-  '@typescript-eslint/typescript-estree@8.63.0(typescript@5.8.3)':
+  '@typescript-eslint/typescript-estree@8.63.0(typescript@5.9.3)':
     dependencies:
-      '@typescript-eslint/project-service': 8.63.0(typescript@5.8.3)
-      '@typescript-eslint/tsconfig-utils': 8.63.0(typescript@5.8.3)
+      '@typescript-eslint/project-service': 8.63.0(typescript@5.9.3)
+      '@typescript-eslint/tsconfig-utils': 8.63.0(typescript@5.9.3)
       '@typescript-eslint/types': 8.63.0
       '@typescript-eslint/visitor-keys': 8.63.0
       debug: 4.4.3(supports-color@5.5.0)
       minimatch: 10.2.6
       semver: 7.8.5
       tinyglobby: 0.2.17
-      ts-api-utils: 2.5.0(typescript@5.8.3)
-      typescript: 5.8.3
-    transitivePeerDependencies:
-      - supports-color
-
-  '@typescript-eslint/typescript-estree@8.67.0(typescript@5.8.3)':
-    dependencies:
-      '@typescript-eslint/project-service': 8.67.0(typescript@5.8.3)
-      '@typescript-eslint/tsconfig-utils': 8.67.0(typescript@5.8.3)
-      '@typescript-eslint/types': 8.67.0
-      '@typescript-eslint/visitor-keys': 8.67.0
-      debug: 4.4.3(supports-color@5.5.0)
-      minimatch: 10.2.6
-      semver: 7.8.5
-      tinyglobby: 0.2.17
-      ts-api-utils: 2.5.0(typescript@5.8.3)
-      typescript: 5.8.3
+      ts-api-utils: 2.5.0(typescript@5.9.3)
+      typescript: 5.9.3
     transitivePeerDependencies:
       - supports-color
 
@@ -17310,25 +17238,14 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@typescript-eslint/utils@8.63.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)':
+  '@typescript-eslint/utils@8.63.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)':
     dependencies:
       '@eslint-community/eslint-utils': 4.10.1(eslint@9.39.2(jiti@2.5.1))
       '@typescript-eslint/scope-manager': 8.63.0
       '@typescript-eslint/types': 8.63.0
-      '@typescript-eslint/typescript-estree': 8.63.0(typescript@5.8.3)
+      '@typescript-eslint/typescript-estree': 8.63.0(typescript@5.9.3)
       eslint: 9.39.2(jiti@2.5.1)
-      typescript: 5.8.3
-    transitivePeerDependencies:
-      - supports-color
-
-  '@typescript-eslint/utils@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)':
-    dependencies:
-      '@eslint-community/eslint-utils': 4.10.1(eslint@9.39.2(jiti@2.5.1))
-      '@typescript-eslint/scope-manager': 8.67.0
-      '@typescript-eslint/types': 8.67.0
-      '@typescript-eslint/typescript-estree': 8.67.0(typescript@5.8.3)
-      eslint: 9.39.2(jiti@2.5.1)
-      typescript: 5.8.3
+      typescript: 5.9.3
     transitivePeerDependencies:
       - supports-color
 
@@ -17430,11 +17347,11 @@ snapshots:
       d3-selection: 3.0.0
       d3-transition: 3.0.1(d3-selection@3.0.0)
 
-  '@vitejs/plugin-vue@6.0.8(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))':
+  '@vitejs/plugin-vue@6.0.8(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))':
     dependencies:
       '@rolldown/pluginutils': 1.0.1
       vite: 7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0)
-      vue: 3.5.41(typescript@5.8.3)
+      vue: 3.5.41(typescript@5.9.3)
 
   '@vitejs/plugin-vue@6.0.8(vite@7.3.1(@types/node@26.4.0)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))':
     dependencies:
@@ -17456,14 +17373,14 @@ snapshots:
       tinyrainbow: 3.1.1
       vitest: 4.1.11(@opentelemetry/api@1.9.0)(@types/node@22.19.11)(@vitest/coverage-v8@4.1.11)(@vitest/ui@4.1.11)(jsdom@30.0.1(@noble/hashes@2.0.1))(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))
 
-  '@vitest/eslint-plugin@1.6.27(@typescript-eslint/eslint-plugin@8.67.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)(vitest@4.1.11)':
+  '@vitest/eslint-plugin@1.6.27(@typescript-eslint/eslint-plugin@8.67.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)(vitest@4.1.11)':
     dependencies:
       '@typescript-eslint/scope-manager': 8.67.0
-      '@typescript-eslint/utils': 8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
+      '@typescript-eslint/utils': 8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)
       eslint: 9.39.2(jiti@2.5.1)
     optionalDependencies:
-      '@typescript-eslint/eslint-plugin': 8.67.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
-      typescript: 5.8.3
+      '@typescript-eslint/eslint-plugin': 8.67.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)
+      typescript: 5.9.3
       vitest: 4.1.11(@opentelemetry/api@1.9.0)(@types/node@22.19.11)(@vitest/coverage-v8@4.1.11)(@vitest/ui@4.1.11)(jsdom@30.0.1(@noble/hashes@2.0.1))(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))
     transitivePeerDependencies:
       - supports-color
@@ -17539,16 +17456,6 @@ snapshots:
       '@volar/language-core': 2.4.15
       path-browserify: 1.0.1
       vscode-uri: 3.1.0
-
-  '@vue-macros/common@3.1.4(vue@3.5.41(typescript@5.8.3))':
-    dependencies:
-      '@vue/compiler-sfc': 3.5.41
-      ast-kit: 2.2.0
-      local-pkg: 1.2.1
-      magic-string-ast: 1.0.3
-      unplugin-utils: 0.3.2
-    optionalDependencies:
-      vue: 3.5.41(typescript@5.8.3)
 
   '@vue-macros/common@3.1.4(vue@3.5.41(typescript@5.9.3))':
     dependencies:
@@ -17634,11 +17541,11 @@ snapshots:
     dependencies:
       '@vue/devtools-kit': 8.2.1
 
-  '@vue/devtools-core@8.2.1(vue@3.5.41(typescript@5.8.3))':
+  '@vue/devtools-core@8.2.1(vue@3.5.41(typescript@5.9.3))':
     dependencies:
       '@vue/devtools-kit': 8.2.1
       '@vue/devtools-shared': 8.2.1
-      vue: 3.5.41(typescript@5.8.3)
+      vue: 3.5.41(typescript@5.9.3)
 
   '@vue/devtools-kit@7.7.9':
     dependencies:
@@ -17672,31 +17579,18 @@ snapshots:
     transitivePeerDependencies:
       - '@types/eslint'
 
-  '@vue/eslint-config-typescript@14.9.0(eslint-plugin-vue@10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1))))(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)':
+  '@vue/eslint-config-typescript@14.9.0(eslint-plugin-vue@10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1))))(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)':
     dependencies:
-      '@typescript-eslint/utils': 8.63.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
+      '@typescript-eslint/utils': 8.63.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)
       eslint: 9.39.2(jiti@2.5.1)
-      eslint-plugin-vue: 10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1)))
+      eslint-plugin-vue: 10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1)))
       fast-glob: 3.3.3
-      typescript-eslint: 8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
+      typescript-eslint: 8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3)
       vue-eslint-parser: 10.4.0(eslint@9.39.2(jiti@2.5.1))
     optionalDependencies:
-      typescript: 5.8.3
+      typescript: 5.9.3
     transitivePeerDependencies:
       - supports-color
-
-  '@vue/language-core@2.2.12(typescript@5.8.3)':
-    dependencies:
-      '@volar/language-core': 2.4.15
-      '@vue/compiler-dom': 3.5.41
-      '@vue/compiler-vue2': 2.7.16
-      '@vue/shared': 3.5.41
-      alien-signals: 1.0.13
-      minimatch: 9.0.5
-      muggle-string: 0.4.1
-      path-browserify: 1.0.1
-    optionalDependencies:
-      typescript: 5.8.3
 
   '@vue/language-core@2.2.12(typescript@5.9.3)':
     dependencies:
@@ -17735,25 +17629,19 @@ snapshots:
 
   '@vue/shared@3.5.41': {}
 
-  '@vue/test-utils@2.4.11(@vue/compiler-dom@3.5.41)(@vue/server-renderer@3.5.41)(vue@3.5.41(typescript@5.8.3))':
+  '@vue/test-utils@2.4.11(@vue/compiler-dom@3.5.41)(@vue/server-renderer@3.5.41)(vue@3.5.41(typescript@5.9.3))':
     dependencies:
       '@vue/compiler-dom': 3.5.41
       js-beautify: 1.15.4
-      vue: 3.5.41(typescript@5.8.3)
+      vue: 3.5.41(typescript@5.9.3)
       vue-component-type-helpers: 3.3.7
     optionalDependencies:
       '@vue/server-renderer': 3.5.41
 
-  '@vue/tsconfig@0.9.1(typescript@5.8.3)(vue@3.5.41(typescript@5.8.3))':
+  '@vue/tsconfig@0.9.1(typescript@5.9.3)(vue@3.5.41(typescript@5.9.3))':
     optionalDependencies:
-      typescript: 5.8.3
-      vue: 3.5.41(typescript@5.8.3)
-
-  '@vuetify/loader-shared@2.1.2(vue@3.5.41(typescript@5.8.3))(vuetify@4.1.12)':
-    dependencies:
-      upath: 2.0.1
-      vue: 3.5.41(typescript@5.8.3)
-      vuetify: 4.1.12(typescript@5.8.3)(vite-plugin-vuetify@2.1.3)(vue@3.5.41(typescript@5.8.3))
+      typescript: 5.9.3
+      vue: 3.5.41(typescript@5.9.3)
 
   '@vuetify/loader-shared@2.1.2(vue@3.5.41(typescript@5.9.3))(vuetify@4.1.12)':
     dependencies:
@@ -18761,14 +18649,14 @@ snapshots:
     dependencies:
       layout-base: 2.0.1
 
-  cosmiconfig@8.3.6(typescript@5.6.3):
+  cosmiconfig@8.3.6(typescript@5.9.3):
     dependencies:
       import-fresh: 3.3.1
       js-yaml: 5.3.0
       parse-json: 5.2.0
       path-type: 4.0.0
     optionalDependencies:
-      typescript: 5.6.3
+      typescript: 5.9.3
 
   create-point-cb@1.2.0:
     dependencies:
@@ -19307,9 +19195,9 @@ snapshots:
     dependencies:
       '@leichtgewicht/ip-codec': 2.0.5
 
-  docusaurus-lunr-search@3.6.0(@docusaurus/core@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3))(react-dom@19.2.8(react@19.2.8))(react@19.2.8):
+  docusaurus-lunr-search@3.6.0(@docusaurus/core@3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3))(react-dom@19.2.8(react@19.2.8))(react@19.2.8):
     dependencies:
-      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.6.3)
+      '@docusaurus/core': 3.10.2(@docusaurus/faster@3.10.2(@docusaurus/types@3.10.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@swc/helpers@0.5.17))(@mdx-js/react@3.1.1(@types/react@19.2.14)(react@19.2.8))(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@swc/core@1.15.46(@swc/helpers@0.5.17))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@5.9.3)
       autocomplete.js: 0.37.1
       clsx: 2.1.1
       gauge: 3.0.2
@@ -19327,10 +19215,10 @@ snapshots:
       unified: 9.2.2
       unist-util-is: 4.1.0
 
-  docusaurus-plugin-typedoc@1.4.2(typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@5.6.3))):
+  docusaurus-plugin-typedoc@1.4.2(typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@5.9.3))):
     dependencies:
-      typedoc-docusaurus-theme: 1.4.2(typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@5.6.3)))
-      typedoc-plugin-markdown: 4.12.0(typedoc@0.28.20(typescript@5.6.3))
+      typedoc-docusaurus-theme: 1.4.2(typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@5.9.3)))
+      typedoc-plugin-markdown: 4.12.0(typedoc@0.28.20(typescript@5.9.3))
 
   dom-autoscroller@2.3.4:
     dependencies:
@@ -19671,19 +19559,6 @@ snapshots:
     optionalDependencies:
       '@types/eslint': 9.6.1
       eslint-config-prettier: 10.1.8(eslint@9.39.2(jiti@2.5.1))
-
-  eslint-plugin-vue@10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1))):
-    dependencies:
-      '@eslint-community/eslint-utils': 4.10.1(eslint@9.39.2(jiti@2.5.1))
-      eslint: 9.39.2(jiti@2.5.1)
-      natural-compare: 1.4.0
-      nth-check: 2.1.1
-      postcss-selector-parser: 7.1.5
-      semver: 7.8.5
-      vue-eslint-parser: 10.4.0(eslint@9.39.2(jiti@2.5.1))
-      xml-name-validator: 5.0.0
-    optionalDependencies:
-      '@typescript-eslint/parser': 8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
 
   eslint-plugin-vue@10.10.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3))(eslint@9.39.2(jiti@2.5.1))(vue-eslint-parser@10.4.0(eslint@9.39.2(jiti@2.5.1))):
     dependencies:
@@ -23045,13 +22920,6 @@ snapshots:
 
   pidtree@1.0.0: {}
 
-  pinia@3.0.4(typescript@5.8.3)(vue@3.5.41(typescript@5.8.3)):
-    dependencies:
-      '@vue/devtools-api': 7.7.9
-      vue: 3.5.41(typescript@5.8.3)
-    optionalDependencies:
-      typescript: 5.8.3
-
   pinia@3.0.4(typescript@5.9.3)(vue@3.5.41(typescript@5.9.3)):
     dependencies:
       '@vue/devtools-api': 7.7.9
@@ -23318,9 +23186,9 @@ snapshots:
       '@csstools/utilities': 2.0.0(postcss@8.5.22)
       postcss: 8.5.22
 
-  postcss-loader@7.3.4(postcss@8.5.22)(typescript@5.6.3)(webpack@5.105.2(@swc/core@1.15.46(@swc/helpers@0.5.17))):
+  postcss-loader@7.3.4(postcss@8.5.22)(typescript@5.9.3)(webpack@5.105.2(@swc/core@1.15.46(@swc/helpers@0.5.17))):
     dependencies:
-      cosmiconfig: 8.3.6(typescript@5.6.3)
+      cosmiconfig: 8.3.6(typescript@5.9.3)
       jiti: 1.21.7
       postcss: 8.5.22
       semver: 7.8.5
@@ -25167,10 +25035,6 @@ snapshots:
 
   trough@2.2.0: {}
 
-  ts-api-utils@2.5.0(typescript@5.8.3):
-    dependencies:
-      typescript: 5.8.3
-
   ts-api-utils@2.5.0(typescript@5.9.3):
     dependencies:
       typescript: 5.9.3
@@ -25179,7 +25043,7 @@ snapshots:
 
   ts-interface-checker@0.1.13: {}
 
-  ts-jest@29.4.12(@babel/core@7.29.0)(@jest/transform@30.4.1)(@jest/types@30.4.1)(babel-jest@30.4.1(@babel/core@7.29.0))(jest-util@30.4.1)(jest@30.4.2(@types/node@22.19.11)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3)))(typescript@5.9.3):
+  ts-jest@29.4.12(@babel/core@7.29.0)(@jest/transform@30.4.1)(@jest/types@30.4.1)(babel-jest@30.4.1(@babel/core@7.29.0))(esbuild@0.28.1)(jest-util@30.4.1)(jest@30.4.2(@types/node@22.19.11)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@22.19.11)(typescript@5.9.3)))(typescript@5.9.3):
     dependencies:
       bs-logger: 0.2.6
       fast-json-stable-stringify: 2.1.0
@@ -25197,6 +25061,7 @@ snapshots:
       '@jest/transform': 30.4.1
       '@jest/types': 30.4.1
       babel-jest: 30.4.1(@babel/core@7.29.0)
+      esbuild: 0.28.1
       jest-util: 30.4.1
 
   ts-jest@29.4.12(@babel/core@7.29.0)(@jest/transform@30.4.1)(@jest/types@30.4.1)(babel-jest@30.4.1(@babel/core@7.29.0))(jest-util@30.4.1)(jest@30.4.2(@types/node@24.10.13)(ts-node@10.9.2(@swc/core@1.15.46(@swc/helpers@0.5.17))(@swc/wasm@1.15.11)(@types/node@24.10.13)(typescript@5.9.3)))(typescript@5.9.3):
@@ -25308,26 +25173,13 @@ snapshots:
 
   typedarray@0.0.6: {}
 
-  typedoc-docusaurus-theme@1.4.2(typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@5.6.3))):
+  typedoc-docusaurus-theme@1.4.2(typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@5.9.3))):
     dependencies:
-      typedoc-plugin-markdown: 4.12.0(typedoc@0.28.20(typescript@5.6.3))
-
-  typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@5.6.3)):
-    dependencies:
-      typedoc: 0.28.20(typescript@5.6.3)
+      typedoc-plugin-markdown: 4.12.0(typedoc@0.28.20(typescript@5.9.3))
 
   typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@5.9.3)):
     dependencies:
       typedoc: 0.28.20(typescript@5.9.3)
-
-  typedoc@0.28.20(typescript@5.6.3):
-    dependencies:
-      '@gerrit0/mini-shiki': 3.23.0
-      lunr: 2.3.9
-      markdown-it: 14.3.0
-      minimatch: 10.2.5
-      typescript: 5.6.3
-      yaml: 2.9.0
 
   typedoc@0.28.20(typescript@5.9.3):
     dependencies:
@@ -25337,17 +25189,6 @@ snapshots:
       minimatch: 10.2.5
       typescript: 5.9.3
       yaml: 2.9.0
-
-  typescript-eslint@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3):
-    dependencies:
-      '@typescript-eslint/eslint-plugin': 8.67.0(@typescript-eslint/parser@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3))(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
-      '@typescript-eslint/parser': 8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
-      '@typescript-eslint/typescript-estree': 8.67.0(typescript@5.8.3)
-      '@typescript-eslint/utils': 8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.8.3)
-      eslint: 9.39.2(jiti@2.5.1)
-      typescript: 5.8.3
-    transitivePeerDependencies:
-      - supports-color
 
   typescript-eslint@8.67.0(eslint@9.39.2(jiti@2.5.1))(typescript@5.9.3):
     dependencies:
@@ -25359,10 +25200,6 @@ snapshots:
       typescript: 5.9.3
     transitivePeerDependencies:
       - supports-color
-
-  typescript@5.6.3: {}
-
-  typescript@5.8.3: {}
 
   typescript@5.9.3: {}
 
@@ -25695,9 +25532,9 @@ snapshots:
       - '@swc/helpers'
       - rollup
 
-  vite-plugin-vue-devtools@8.2.1(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3)):
+  vite-plugin-vue-devtools@8.2.1(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3)):
     dependencies:
-      '@vue/devtools-core': 8.2.1(vue@3.5.41(typescript@5.8.3))
+      '@vue/devtools-core': 8.2.1(vue@3.5.41(typescript@5.9.3))
       '@vue/devtools-kit': 8.2.1
       '@vue/devtools-shared': 8.2.1
       sirv: 3.0.2
@@ -25724,14 +25561,14 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  vite-plugin-vuetify@2.1.3(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))(vuetify@4.1.12):
+  vite-plugin-vuetify@2.1.3(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))(vuetify@4.1.12):
     dependencies:
-      '@vuetify/loader-shared': 2.1.2(vue@3.5.41(typescript@5.8.3))(vuetify@4.1.12)
+      '@vuetify/loader-shared': 2.1.2(vue@3.5.41(typescript@5.9.3))(vuetify@4.1.12)
       debug: 4.4.3(supports-color@5.5.0)
       upath: 2.0.1
       vite: 7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0)
-      vue: 3.5.41(typescript@5.8.3)
-      vuetify: 4.1.12(typescript@5.8.3)(vite-plugin-vuetify@2.1.3)(vue@3.5.41(typescript@5.8.3))
+      vue: 3.5.41(typescript@5.9.3)
+      vuetify: 4.1.12(typescript@5.9.3)(vite-plugin-vuetify@2.1.3)(vue@3.5.41(typescript@5.9.3))
     transitivePeerDependencies:
       - supports-color
 
@@ -25866,14 +25703,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  vue-i18n@11.4.10(vue@3.5.41(typescript@5.8.3)):
-    dependencies:
-      '@intlify/core-base': 11.4.10
-      '@intlify/devtools-types': 11.4.10
-      '@intlify/shared': 11.4.10
-      '@vue/devtools-api': 6.6.4
-      vue: 3.5.41(typescript@5.8.3)
-
   vue-i18n@11.4.10(vue@3.5.41(typescript@5.9.3)):
     dependencies:
       '@intlify/core-base': 11.4.10
@@ -25882,10 +25711,10 @@ snapshots:
       '@vue/devtools-api': 6.6.4
       vue: 3.5.41(typescript@5.9.3)
 
-  vue-router@5.2.0(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@vue/compiler-sfc@3.5.41)(esbuild@0.28.1)(pinia@3.0.4(typescript@5.8.3)(vue@3.5.41(typescript@5.8.3)))(rollup@4.57.1)(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))(webpack@5.105.2(esbuild@0.28.1)):
+  vue-router@5.2.0(@rspack/core@1.7.12(@swc/helpers@0.5.17))(@vue/compiler-sfc@3.5.41)(esbuild@0.28.1)(pinia@3.0.4(typescript@5.9.3)(vue@3.5.41(typescript@5.9.3)))(rollup@4.57.1)(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))(webpack@5.105.2(esbuild@0.28.1)):
     dependencies:
       '@babel/generator': 8.0.0
-      '@vue-macros/common': 3.1.4(vue@3.5.41(typescript@5.8.3))
+      '@vue-macros/common': 3.1.4(vue@3.5.41(typescript@5.9.3))
       '@vue/devtools-api': 8.2.1
       ast-walker-scope: 0.9.0
       chokidar: 5.0.0
@@ -25901,11 +25730,11 @@ snapshots:
       tinyglobby: 0.2.17
       unplugin: 3.3.0(@rspack/core@1.7.12(@swc/helpers@0.5.17))(esbuild@0.28.1)(rollup@4.57.1)(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(webpack@5.105.2(esbuild@0.28.1))
       unplugin-utils: 0.3.2
-      vue: 3.5.41(typescript@5.8.3)
+      vue: 3.5.41(typescript@5.9.3)
       yaml: 2.9.0
     optionalDependencies:
       '@vue/compiler-sfc': 3.5.41
-      pinia: 3.0.4(typescript@5.8.3)(vue@3.5.41(typescript@5.8.3))
+      pinia: 3.0.4(typescript@5.9.3)(vue@3.5.41(typescript@5.9.3))
       vite: 7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0)
     transitivePeerDependencies:
       - '@farmfe/core'
@@ -25952,27 +25781,11 @@ snapshots:
       - unloader
       - webpack
 
-  vue-tsc@2.2.12(typescript@5.8.3):
-    dependencies:
-      '@volar/typescript': 2.4.15
-      '@vue/language-core': 2.2.12(typescript@5.8.3)
-      typescript: 5.8.3
-
   vue-tsc@2.2.12(typescript@5.9.3):
     dependencies:
       '@volar/typescript': 2.4.15
       '@vue/language-core': 2.2.12(typescript@5.9.3)
       typescript: 5.9.3
-
-  vue@3.5.41(typescript@5.8.3):
-    dependencies:
-      '@vue/compiler-dom': 3.5.41
-      '@vue/compiler-sfc': 3.5.41
-      '@vue/runtime-dom': 3.5.41
-      '@vue/server-renderer': 3.5.41
-      '@vue/shared': 3.5.41
-    optionalDependencies:
-      typescript: 5.8.3
 
   vue@3.5.41(typescript@5.9.3):
     dependencies:
@@ -25984,19 +25797,12 @@ snapshots:
     optionalDependencies:
       typescript: 5.9.3
 
-  vuetify@4.1.12(typescript@5.8.3)(vite-plugin-vuetify@2.1.3)(vue@3.5.41(typescript@5.8.3)):
-    dependencies:
-      vue: 3.5.41(typescript@5.8.3)
-    optionalDependencies:
-      typescript: 5.8.3
-      vite-plugin-vuetify: 2.1.3(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.8.3))(vuetify@4.1.12)
-
   vuetify@4.1.12(typescript@5.9.3)(vite-plugin-vuetify@2.1.3)(vue@3.5.41(typescript@5.9.3)):
     dependencies:
       vue: 3.5.41(typescript@5.9.3)
     optionalDependencies:
       typescript: 5.9.3
-      vite-plugin-vuetify: 2.1.3(vite@7.3.1(@types/node@26.4.0)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))(vuetify@4.1.12)
+      vite-plugin-vuetify: 2.1.3(vite@7.3.1(@types/node@22.19.11)(jiti@2.5.1)(lightningcss@1.31.1)(sass-embedded@1.103.1)(sass@1.103.1)(terser@5.46.0)(tsx@4.23.0)(yaml@2.9.0))(vue@3.5.41(typescript@5.9.3))(vuetify@4.1.12)
 
   w3c-xmlserializer@5.0.0:
     dependencies:

@@ -254,20 +254,12 @@ function generateSidebar(spec, endpoints, tags) {
     });
   });
 
-  // Generate sidebar comment for updating main sidebars.ts
-  const sidebarComment = `
-// Copy this to sidebars.ts if the API structure changes:
-// const backendApiSidebar = ${JSON.stringify(sidebarItems, null, 2)};
-`;
-
   return `import type { SidebarsConfig } from "@docusaurus/plugin-content-docs";
 
-${sidebarComment}
-const sidebar: SidebarsConfig = {
-  apisidebar: ${JSON.stringify(sidebarItems, null, 2)},
-};
+// Copy this declaration to sidebars.ts if the API structure changes.
+const backendApiSidebar = ${JSON.stringify(sidebarItems, null, 2)} satisfies SidebarsConfig[string];
 
-export default sidebar.apisidebar;
+export default backendApiSidebar;
 `;
 }
 

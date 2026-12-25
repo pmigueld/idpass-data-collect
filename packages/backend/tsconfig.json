@@ -14,14 +14,7 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "sourceMap": true,
-    "rootDir": "src",
-    "baseUrl": "./",
-    "paths": {
-      "@idpass/data-collect-core": ["../datacollect/dist/types/index.d.ts"],
-      "@idpass/data-collect-core/*": ["../datacollect/dist/types/*"],
-      "@idpass/adapter-openspp": ["../adapter-openspp/dist/adapter-openspp/src/index.d.ts"],
-      "@idpass/adapter-openfn": ["../adapter-openfn/dist/adapter-openfn/src/index.d.ts"]
-    }
+    "rootDir": "src"
   },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "**/*.spec.ts", "**/*.test.ts", "dist"],
