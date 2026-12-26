@@ -271,6 +271,16 @@ export const getEntitiesCountByForm = async (configId: string): Promise<Record<s
   return response.data
 }
 
+export interface ChangeRequestMetadata {
+  reference: string
+  status: 'draft' | 'pending' | 'approved' | 'rejected' | 'revision' | 'applied'
+  submittedAt?: string
+  lastPolledAt?: string
+  rejectionReason?: string
+  appliedDate?: string
+  approvedDate?: string
+}
+
 export interface EntityRecord {
   guid: string
   id: string
@@ -280,6 +290,7 @@ export interface EntityRecord {
   data: Record<string, unknown>
   memberIds?: string[]
   lastUpdated: string
+  changeRequest?: ChangeRequestMetadata | null
 }
 
 export const getEntities = async (configId: string, limit = 100): Promise<EntityRecord[]> => {
@@ -307,7 +318,20 @@ export const externalSync = async (configId: string, credentials?: unknown) => {
   return response.data as { jobId: string; status: string }
 }
 
-export const getSyncStatus = async (configId: string) => {
+export interface SyncStatusChangeRequests {
+  pending: number
+  inFlight: number
+  revisionNeeded: number
+}
+
+export const getSyncStatus = async (configId: string): Promise<{
+  isSyncing: boolean
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  lastEvent: any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  activeJob: any
+  changeRequests?: SyncStatusChangeRequests
+}> => {
   const response = await api().get(SYNC_STATUS_URL, { params: { configId } })
   return response.data
 }

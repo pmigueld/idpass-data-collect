@@ -27,6 +27,7 @@ import crypto from "crypto";
 import path from "path";
 import fs from "fs/promises";
 import YAML from "yamljs";
+import { z } from "zod";
 import { Pool } from "pg";
 import { errorHandler, notFoundHandler, setupUncaughtHandlers } from "./middlewares/errorHandlers";
 import { createIpRateLimiter, RATE_LIMITS } from "./middlewares/rateLimit";
@@ -83,22 +84,34 @@ adapterRegistry.register("openspp-v1-adapter", (deps) =>
   new OpenSppOdooSyncAdapter(deps!.eventStore, deps!.eventApplierService, deps!.syncConfig),
 );
 // openspp-v2-adapter: REST API with OAuth2 (clientId/clientSecret)
+const OpenSppV2ConfigValidationSchema = z
+  .object({
+    submitVia: z.enum(["direct", "change-request"]).optional(),
+  })
+  .passthrough();
+
 adapterRegistry.register("openspp-v2-adapter", (deps) => {
-  const adapter = new OpenSppV2SyncAdapter(deps!.eventStore, deps!.eventApplierService, deps!.syncConfig);
+  let adapter: OpenSppV2SyncAdapter | null = null;
+  const getAdapter = (): OpenSppV2SyncAdapter => {
+    if (!adapter) {
+      adapter = new OpenSppV2SyncAdapter(deps!.eventStore, deps!.eventApplierService, deps!.syncConfig);
+    }
+    return adapter;
+  };
   // Wrap the V1-interface adapter in the V2 adapter interface
   return {
     descriptor: () => ({
       type: "openspp-v2",
       version: "2.0.0",
       capabilities: ["push" as const, "pull" as const],
-      configSchema: {} as never,
+      configSchema: OpenSppV2ConfigValidationSchema,
     }),
-    initialize: async () => { await adapter.authenticate(); },
-    healthCheck: async (): Promise<HealthCheckResult> => ({ healthy: true, message: "OpenSPP V2 REST adapter" }),
+    initialize: async () => { await getAdapter().authenticate(); },
+    healthCheck: async (): Promise<HealthCheckResult> => getAdapter().healthCheck(),
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     push: async (_entities: EntityPushPayload[]): Promise<SyncResult> => {
       const start = Date.now();
-      const result = await adapter.pushData();
+      const result = await getAdapter().pushData();
       return {
         success: result ? result.failed === 0 : true,
         pushed: result?.pushed ?? 0,
@@ -111,7 +124,7 @@ adapterRegistry.register("openspp-v2-adapter", (deps) => {
     },
     pull: async (since?: string): Promise<SyncResult> => {
       const start = Date.now();
-      const result = await adapter.pullData(undefined, since);
+      const result = await getAdapter().pullData(undefined, since);
       return {
         success: result ? result.failed === 0 : true,
         pushed: 0,

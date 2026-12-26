@@ -30,7 +30,12 @@ import { FormSubmission } from "@idpass/data-collect-core";
  * Security findings: H11 (externalId retarget), H30 (V1 update externalId),
  * H10/H22 (externalId/identifierType half).
  */
-const CLIENT_FORBIDDEN_EVENT_DATA_FIELDS: readonly string[] = ["externalId", "identifierType"];
+const CLIENT_FORBIDDEN_EVENT_DATA_FIELDS: readonly string[] = [
+  "externalId",
+  "identifierType",
+  "changeRequest",
+  "_changeRequest",
+];
 
 /**
  * Read-only recursive scan: is any forbidden key present anywhere within the

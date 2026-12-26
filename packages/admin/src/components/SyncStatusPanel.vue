@@ -21,6 +21,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { AxiosError } from 'axios'
 import { getSyncStatus, getSyncEvents, externalSync as externalSyncApi, getSyncJobStatus, cancelSyncJob } from '@/api'
+import type { SyncStatusChangeRequests } from '@/api'
 
 interface SyncEvent {
   id: number
@@ -64,6 +65,7 @@ const currentPhase = ref<string | null>(null)
 const livePushed = ref(0)
 const livePulled = ref(0)
 const liveFailed = ref(0)
+const changeRequests = ref<SyncStatusChangeRequests>({ pending: 0, inFlight: 0, revisionNeeded: 0 })
 let pollingTimer: ReturnType<typeof setInterval> | null = null
 
 let elapsedTimer: ReturnType<typeof setInterval> | null = null
@@ -211,6 +213,7 @@ async function fetchStatus() {
   try {
     const data = await getSyncStatus(props.configId)
     lastEvent.value = data.lastEvent
+    changeRequests.value = data.changeRequests ?? { pending: 0, inFlight: 0, revisionNeeded: 0 }
 
     // Resume polling if there's an active job
     if (data.activeJob && data.activeJob.phase && !['completed', 'failed', 'cancelled'].includes(data.activeJob.phase)) {
@@ -309,6 +312,7 @@ watch(() => props.configId, () => {
   historyLoaded.value = false
   history.value = []
   isExpanded.value = false
+  changeRequests.value = { pending: 0, inFlight: 0, revisionNeeded: 0 }
   fetchStatus()
 })
 </script>
@@ -340,6 +344,28 @@ watch(() => props.configId, () => {
         <span v-else class="sync-panel__summary">
           {{ lastSyncSummary }}
         </span>
+
+        <v-chip
+          v-if="changeRequests.inFlight > 0"
+          data-testid="pending-cr-count"
+          size="x-small"
+          color="info"
+          variant="tonal"
+          class="ml-2"
+        >
+          {{ changeRequests.inFlight }} pending CR{{ changeRequests.inFlight === 1 ? '' : 's' }}
+        </v-chip>
+
+        <v-chip
+          v-if="changeRequests.revisionNeeded > 0"
+          data-testid="revision-needed-cr-count"
+          size="x-small"
+          color="warning"
+          variant="tonal"
+          class="ml-1"
+        >
+          {{ changeRequests.revisionNeeded }} need{{ changeRequests.revisionNeeded === 1 ? 's' : '' }} revision
+        </v-chip>
 
         <button
           v-if="hasHistory"

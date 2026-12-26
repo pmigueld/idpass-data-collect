@@ -539,6 +539,27 @@ describe("OpenSppV2SyncAdapter — submitVia: 'change-request' group create", ()
     expect(stored?.status).toBe("pending");
     expect(stored?.reference).toBe("CR/2026/00300");
   });
+
+  it("defers a follow-up group edit when the applied create CR registrant is unbound", async () => {
+    const pair = groupPair({ guid: "grp-unbound-followup", name: "New Household" });
+    pair.modified.version = 2;
+    const { store } = makeEventStore({
+      "cr:grp-unbound-followup": JSON.stringify({
+        reference: "CR/2026/00310",
+        status: "applied",
+        submittedAt: "2026-05-04T13:00:00Z",
+        entityVersion: 1,
+      } as CRRecord),
+    });
+    const applier = makeApplierService([pair]);
+    const adapter = new OpenSppV2SyncAdapter(store, applier, configWithMode("change-request"));
+
+    const result = await adapter.pushData();
+
+    expect(result.failed).toBe(1);
+    expect(result.errors[0].code).toBe("CR_REGISTRANT_UNBOUND");
+    expect(mockV2ClientImplementation.createChangeRequest).not.toHaveBeenCalled();
+  });
 });
 
 describe("OpenSppV2SyncAdapter — submitVia: 'change-request' watermark advance", () => {
@@ -648,7 +669,7 @@ describe("OpenSppV2SyncAdapter — submitVia: 'change-request' submit failure", 
     expect(result.failed).toBe(1);
 
     const stored = readStoredCR(metadata, "ind-submit-fail-1");
-    expect(stored).toEqual({
+    expect(stored).toMatchObject({
       reference: "CR/2026/00400",
       status: "draft",
     });
@@ -756,5 +777,310 @@ describe("OpenSppV2SyncAdapter — enrol-in-program CR push", () => {
     expect(mockV2ClientImplementation.createChangeRequest).toHaveBeenCalledTimes(1);
     const call = mockV2ClientImplementation.createChangeRequest.mock.calls[0][0] as ChangeRequestCreate;
     expect(call.detail).toEqual({ program_id: 11 });
+  });
+
+  it("2nd-cycle applied CR: re-pushing unchanged v1 creates no second CR, editing to v2 creates CR #2", async () => {
+    const guid = "ind-2nd-cycle";
+    const v1 = individualPair({ guid, firstName: "Amina", lastName: "One" });
+    v1.modified.version = 1;
+    const { store, metadata } = makeEventStore();
+    const applier = makeApplierService([v1]);
+
+    // Cycle 1: push v1 -> CR #1 pending
+    mockV2ClientImplementation.createChangeRequest.mockResolvedValueOnce(
+      crResponse({ reference: "CR/2026/00101", status: "draft" }),
+    );
+    mockV2ClientImplementation.submitChangeRequest.mockResolvedValueOnce(
+      crResponse({ reference: "CR/2026/00101", status: "pending", submittedDate: "2026-05-15T00:00:00.000Z" }),
+    );
+
+    const cfg: ExternalSyncConfig = {
+      type: "openspp-v2-adapter",
+      url: "https://openspp.example.org",
+      adapterConfig: {
+        clientId: "cid",
+        clientSecret: "csec",
+        submitVia: "change-request",
+        maxRetries: 0,
+      },
+    };
+    const adapter = new OpenSppV2SyncAdapter(store, applier, cfg);
+    const push1 = await adapter.pushData();
+    expect(push1.pushed).toBe(1);
+    expect(mockV2ClientImplementation.createChangeRequest).toHaveBeenCalledTimes(1);
+
+    // Pull marks CR #1 as applied
+    mockV2ClientImplementation.searchIndividuals.mockResolvedValue({ data: [], total: 0 });
+    mockV2ClientImplementation.searchGroups.mockResolvedValue({ data: [], total: 0 });
+    mockV2ClientImplementation.getChangeRequest.mockResolvedValueOnce(
+      crResponse({ reference: "CR/2026/00101", status: "applied", appliedDate: "2026-05-15T01:00:00.000Z" }),
+    );
+    await adapter.pullData();
+    const afterPull = readStoredCR(metadata, guid);
+    expect(afterPull?.status).toBe("applied");
+
+    // Re-push same v1 -> NO second CR created
+    const push1Repeat = await adapter.pushData();
+    expect(push1Repeat.failed).toBe(0);
+    expect(mockV2ClientImplementation.createChangeRequest).toHaveBeenCalledTimes(1);
+
+    // Edit entity to v2 after pull ingested the created registrant -> Push
+    // v2 creates an UPDATE CR (edit_individual) pointed at the bound id.
+    const v2 = individualPair({
+      guid,
+      externalId: "openspp-ind-2nd-cycle",
+      firstName: "Amina",
+      lastName: "Two",
+    });
+    v2.modified.version = 2;
+    const mockEntityStore = applier.getEntityStore() as unknown as {
+      getModifiedEntitiesSince: jest.Mock;
+    };
+    mockEntityStore.getModifiedEntitiesSince.mockResolvedValue([v2]);
+    mockV2ClientImplementation.createChangeRequest.mockResolvedValueOnce(
+      crResponse({
+        reference: "CR/2026/00102",
+        status: "draft",
+        requestType: { code: "edit_individual" },
+      }),
+    );
+    mockV2ClientImplementation.submitChangeRequest.mockResolvedValueOnce(
+      crResponse({
+        reference: "CR/2026/00102",
+        status: "pending",
+        submittedDate: "2026-05-15T02:00:00.000Z",
+        requestType: { code: "edit_individual" },
+      }),
+    );
+
+    const push2 = await adapter.pushData();
+    expect(push2.pushed).toBe(1);
+    expect(mockV2ClientImplementation.createChangeRequest).toHaveBeenCalledTimes(2);
+    const secondCR = mockV2ClientImplementation.createChangeRequest.mock.calls[1][0] as ChangeRequestCreate;
+    expect(secondCR.requestType.code).toBe("edit_individual");
+    expect(secondCR.registrant).toMatchObject({ value: "openspp-ind-2nd-cycle" });
+    expect(secondCR.registrant.system).not.toBe("datacollect:guid");
+    const storedV2 = readStoredCR(metadata, guid);
+    expect(storedV2?.reference).toBe("CR/2026/00102");
+    expect(storedV2?.status).toBe("pending");
+    expect(storedV2?.entityVersion).toBe(2);
+  });
+
+  it("applied create CR before entity ingestion: defers follow-up CR until registrant is bound", async () => {
+    const guid = "ind-unbound-followup";
+    const v1 = individualPair({ guid, firstName: "Amina", lastName: "One" });
+    v1.modified.version = 1;
+    const { store, metadata } = makeEventStore();
+    const applier = makeApplierService([v1]);
+    const cfg: ExternalSyncConfig = {
+      type: "openspp-v2-adapter",
+      url: "https://openspp.example.org",
+      adapterConfig: {
+        clientId: "cid",
+        clientSecret: "csec",
+        submitVia: "change-request",
+        maxRetries: 0,
+      },
+    };
+    const adapter = new OpenSppV2SyncAdapter(store, applier, cfg);
+
+    mockV2ClientImplementation.createChangeRequest.mockResolvedValueOnce(
+      crResponse({
+        reference: "CR/2026/00210",
+        status: "draft",
+        requestType: { code: "add_individual" },
+        registrant: { system: "datacollect:guid", value: guid },
+      }),
+    );
+    mockV2ClientImplementation.submitChangeRequest.mockResolvedValueOnce(
+      crResponse({
+        reference: "CR/2026/00210",
+        status: "pending",
+        submittedDate: "2026-05-15T00:00:00.000Z",
+        requestType: { code: "add_individual" },
+        registrant: { system: "datacollect:guid", value: guid },
+      }),
+    );
+    await adapter.pushData();
+    expect(mockV2ClientImplementation.createChangeRequest).toHaveBeenCalledTimes(1);
+
+    // Operator applies between entity search and status polling: the pull
+    // sees the CR applied while the local entity is still unbound.
+    mockV2ClientImplementation.searchIndividuals.mockResolvedValue({ data: [], total: 0 });
+    mockV2ClientImplementation.getChangeRequest.mockResolvedValueOnce(
+      crResponse({
+        reference: "CR/2026/00210",
+        status: "applied",
+        appliedDate: "2026-05-15T01:00:00.000Z",
+        requestType: { code: "add_individual" },
+        registrant: { system: "datacollect:guid", value: guid },
+      }),
+    );
+    await adapter.pullData();
+    expect(readStoredCR(metadata, guid)?.status).toBe("applied");
+
+    const mockEntityStore = applier.getEntityStore() as unknown as {
+      getModifiedEntitiesSince: jest.Mock;
+      getEntity: jest.Mock;
+    };
+    const v2 = individualPair({ guid, firstName: "Amina", lastName: "Two" });
+    v2.modified.version = 2;
+    mockEntityStore.getModifiedEntitiesSince.mockResolvedValue([v2]);
+    mockEntityStore.getEntity.mockResolvedValue(v2);
+
+    // Local edit while unbound must NOT emit a second add_individual CR and
+    // must NOT advance the push watermark past the edit.
+    mockV2ClientImplementation.createChangeRequest.mockClear();
+    mockV2ClientImplementation.submitChangeRequest.mockClear();
+    store.setLastPushExternalSyncTimestamp.mockClear();
+    const deferred = await adapter.pushData();
+    expect(deferred.failed).toBe(1);
+    expect(deferred.errors[0].code).toBe("CR_REGISTRANT_UNBOUND");
+    expect(mockV2ClientImplementation.createChangeRequest).not.toHaveBeenCalled();
+    expect(store.setLastPushExternalSyncTimestamp).not.toHaveBeenCalled();
+
+    // Pull ingestion binds the created registrant; the deferred edit now
+    // pushes as an update CR against the bound identifier.
+    const boundV2 = individualPair({
+      guid,
+      externalId: "openspp-ind-unbound-followup",
+      firstName: "Amina",
+      lastName: "Two",
+    });
+    boundV2.modified.version = 2;
+    mockEntityStore.getModifiedEntitiesSince.mockResolvedValue([boundV2]);
+    mockEntityStore.getEntity.mockResolvedValue(boundV2);
+    mockV2ClientImplementation.createChangeRequest.mockResolvedValueOnce(
+      crResponse({
+        reference: "CR/2026/00211",
+        status: "draft",
+        requestType: { code: "edit_individual" },
+      }),
+    );
+    mockV2ClientImplementation.submitChangeRequest.mockResolvedValueOnce(
+      crResponse({
+        reference: "CR/2026/00211",
+        status: "pending",
+        submittedDate: "2026-05-15T02:00:00.000Z",
+        requestType: { code: "edit_individual" },
+      }),
+    );
+
+    const pushed = await adapter.pushData();
+    expect(pushed.failed).toBe(0);
+    expect(mockV2ClientImplementation.createChangeRequest).toHaveBeenCalledTimes(1);
+    const followUp = mockV2ClientImplementation.createChangeRequest.mock.calls[0][0] as ChangeRequestCreate;
+    expect(followUp.requestType.code).toBe("edit_individual");
+    expect(followUp.registrant).toMatchObject({ value: "openspp-ind-unbound-followup" });
+    expect(followUp.registrant.system).not.toBe("datacollect:guid");
+  });
+
+  it("applied create CR poll resolves and persists created registrant identifier from remote resource", async () => {
+    const guid = "ind-resolve-applied";
+    const v1 = individualPair({ guid, firstName: "Amina", lastName: "One" });
+    const { store, metadata } = makeEventStore({
+      [`cr:${guid}`]: JSON.stringify({
+        reference: "CR/2026/00220",
+        status: "pending",
+        submittedAt: "2026-05-15T00:00:00.000Z",
+        entityVersion: 1,
+      } as CRRecord),
+    });
+    const applier = makeApplierService([v1]);
+    const cfg: ExternalSyncConfig = {
+      type: "openspp-v2-adapter",
+      url: "https://openspp.example.org",
+      adapterConfig: {
+        clientId: "cid",
+        clientSecret: "csec",
+        submitVia: "change-request",
+        maxRetries: 0,
+      },
+    };
+    const adapter = new OpenSppV2SyncAdapter(store, applier, cfg);
+
+    mockV2ClientImplementation.getChangeRequest.mockResolvedValueOnce(
+      crResponse({
+        reference: "CR/2026/00220",
+        status: "applied",
+        appliedDate: "2026-05-15T01:00:00.000Z",
+        requestType: { code: "add_individual" },
+        registrant: { system: "datacollect:guid", value: guid },
+      }),
+    );
+    mockV2ClientImplementation.getIndividual.mockResolvedValueOnce({
+      type: "Individual",
+      identifier: [
+        { system: "urn:openspp:vocab:id-type#system_id", value: "openspp-issued-id" },
+      ],
+    } as never);
+
+    await adapter.pullData();
+
+    expect(readStoredCR(metadata, guid)?.status).toBe("applied");
+    const mockEntityStore = applier.getEntityStore() as unknown as {
+      saveEntity: jest.Mock;
+    };
+    expect(mockEntityStore.saveEntity).toHaveBeenCalled();
+    const saved = mockEntityStore.saveEntity.mock.calls[0][1] as {
+      externalId?: string;
+      data: Record<string, unknown>;
+    };
+    expect(saved.externalId).toBe("openspp-issued-id");
+    expect(saved.data.externalId).toBe("openspp-issued-id");
+  });
+
+  it("healthCheck probes remote OpenSPP V2 endpoint and reports healthy/unhealthy accurately", async () => {
+    const { store } = makeEventStore();
+    const applier = makeApplierService([]);
+    const cfg: ExternalSyncConfig = {
+      type: "openspp-v2-adapter",
+      url: "https://openspp.example.org",
+      adapterConfig: {
+        clientId: "cid",
+        clientSecret: "csec",
+        submitVia: "change-request",
+        maxRetries: 0,
+      },
+    };
+    const adapter = new OpenSppV2SyncAdapter(store, applier, cfg);
+
+    mockV2ClientImplementation.searchIndividuals.mockResolvedValueOnce({ data: [], total: 0 });
+    const ok = await adapter.healthCheck();
+    expect(ok.healthy).toBe(true);
+    expect(typeof ok.latency).toBe("number");
+    expect(mockV2ClientImplementation.searchIndividuals).toHaveBeenCalledWith({ _count: "1" });
+
+    mockV2ClientImplementation.searchIndividuals.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    const fail = await adapter.healthCheck();
+    expect(fail.healthy).toBe(false);
+    expect(fail.message).toContain("ECONNREFUSED");
+  });
+
+  it("supports top-level externalSync.submitVia fallback", async () => {
+    const guid = "ind-top-level-submitvia";
+    const { store } = makeEventStore();
+    const applier = makeApplierService([individualPair({ guid, firstName: "Top", lastName: "Level" })]);
+    mockV2ClientImplementation.createChangeRequest.mockResolvedValueOnce(
+      crResponse({ reference: "CR/2026/00201", status: "draft" }),
+    );
+    mockV2ClientImplementation.submitChangeRequest.mockResolvedValueOnce(
+      crResponse({ reference: "CR/2026/00201", status: "pending" }),
+    );
+
+    const topLevelConfig = {
+      type: "openspp-v2-adapter",
+      url: "https://openspp.example.org",
+      adapterConfig: {
+        clientId: "cid",
+        clientSecret: "csec",
+      },
+      submitVia: "change-request",
+    } as unknown as ExternalSyncConfig;
+
+    const adapter = new OpenSppV2SyncAdapter(store, applier, topLevelConfig);
+    const result = await adapter.pushData();
+    expect(result.pushed).toBe(1);
+    expect(mockV2ClientImplementation.createChangeRequest).toHaveBeenCalledTimes(1);
   });
 });

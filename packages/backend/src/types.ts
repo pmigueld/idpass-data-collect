@@ -18,7 +18,7 @@
  */
 
 import { EntityDataManager, ExternalSyncConfig } from "@idpass/data-collect-core";
-import type { ConflictStore, SyncScopeOverride, SyncScopePolicy } from "@idpass/data-collect-core";
+import type { ConflictStore, EventStore, SyncScopeOverride, SyncScopePolicy } from "@idpass/data-collect-core";
 import { Server } from "http";
 import type { SyncTelemetryStore } from "./stores/SyncTelemetryStore";
 export interface SyncServerConfig {
@@ -267,6 +267,11 @@ export interface AppInstance {
    * is an implementation detail of `AppInstanceStore`.
    */
   conflictStore: ConflictStore;
+  /**
+   * Per-tenant event store (read-only metadata access for Change Request
+   * status projection and sync status summaries).
+   */
+  eventStore?: EventStore;
 }
 
 export interface AppInstanceStore {
