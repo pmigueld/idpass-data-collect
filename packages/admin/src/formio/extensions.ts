@@ -64,14 +64,17 @@ const BUILTIN_FORMIO_VALIDATORS = new Set([
 ])
 
 const optionSourceRegistry = new Map<string, FormioOptionSource>()
+const scopedOptionSources = new Map<string, Map<string, FormioOptionSource>>()
+
 const customValidatorRegistry = new Map<string, FormioCustomValidator>()
+const scopedCustomValidators = new Map<string, Map<string, FormioCustomValidator>>()
 
 function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value))
 }
 
 /**
- * Register a dynamic option source by key (e.g. Inji credential templates,
+ * Register a global dynamic option source by key (e.g. Inji credential templates,
  * tenant fields, programs) so edit-form tabs can read fresh options at open time.
  */
 export function registerOptionSource(key: string, source: FormioOptionSource): void {
@@ -82,8 +85,35 @@ export function unregisterOptionSource(key: string): void {
   optionSourceRegistry.delete(key)
 }
 
+/**
+ * Register per-builder-instance option sources under a unique scope ID so
+ * concurrent builders do not clobber each other and unmount cleanup is exact.
+ */
+export function registerScopedOptionSources(
+  scopeId: string,
+  sources?: Record<string, FormioOptionSource>,
+): void {
+  if (!sources || Object.keys(sources).length === 0) {
+    scopedOptionSources.delete(scopeId)
+    return
+  }
+  scopedOptionSources.set(scopeId, new Map(Object.entries(sources)))
+}
+
+export function unregisterScopedOptionSources(scopeId: string): void {
+  scopedOptionSources.delete(scopeId)
+}
+
 export function getOptionSourceValues(key: string): FormioOptionItem[] {
-  const source = optionSourceRegistry.get(key)
+  let source: FormioOptionSource | undefined
+  for (const scopeMap of scopedOptionSources.values()) {
+    if (scopeMap.has(key)) {
+      source = scopeMap.get(key)
+    }
+  }
+  if (!source) {
+    source = optionSourceRegistry.get(key)
+  }
   if (!source) return []
   const items = source()
   return Array.isArray(items) ? items.map((item) => ({ ...item })) : []
@@ -91,6 +121,7 @@ export function getOptionSourceValues(key: string): FormioOptionItem[] {
 
 export function clearOptionSources(): void {
   optionSourceRegistry.clear()
+  scopedOptionSources.clear()
 }
 
 /**
@@ -173,9 +204,24 @@ export function buildFormioBuilderOptions(
   return Object.keys(builder).length > 0 ? { builder } : {}
 }
 
+function getActiveCustomValidators(): Map<string, FormioCustomValidator> {
+  const merged = new Map<string, FormioCustomValidator>(customValidatorRegistry)
+  for (const scopeMap of scopedCustomValidators.values()) {
+    for (const [name, spec] of scopeMap.entries()) {
+      merged.set(name, spec)
+    }
+  }
+  return merged
+}
+
 function evaluateCustomValidators(componentInstance: any, data?: any, row?: any): any[] {
   const validateConfig = componentInstance?.component?.validate
   if (!validateConfig || typeof validateConfig !== 'object') {
+    return []
+  }
+
+  const activeValidators = getActiveCustomValidators()
+  if (activeValidators.size === 0) {
     return []
   }
 
@@ -188,7 +234,7 @@ function evaluateCustomValidators(componentInstance: any, data?: any, row?: any)
         ? data[key]
         : componentInstance.validationValue
 
-  for (const [name, spec] of customValidatorRegistry.entries()) {
+  for (const [name, spec] of activeValidators.entries()) {
     const setting = validateConfig[name]
     if (setting === undefined || setting === false || setting === null) {
       continue
@@ -226,10 +272,20 @@ function ensureValidateComponentHook(formioTarget: any): void {
 
   const origValidateComponent = proto.validateComponent
   const wrapped = function (this: any, data: any = null, row: any = null, flags: any = {}) {
+    const resolvedData = data || this.rootValue
+    const resolvedRow = row || this.data
     const result = origValidateComponent.call(this, data, row, flags)
+
+    if (
+      typeof this.shouldSkipValidation === 'function' &&
+      this.shouldSkipValidation(resolvedData, resolvedRow, flags)
+    ) {
+      return result
+    }
+
     const appendCustomErrors = (existingErrors: any[]) => {
       const base = Array.isArray(existingErrors) ? existingErrors : []
-      const customErrors = evaluateCustomValidators(this, data, row)
+      const customErrors = evaluateCustomValidators(this, resolvedData, resolvedRow)
       if (customErrors.length === 0) {
         return base
       }
@@ -248,7 +304,7 @@ function ensureValidateComponentHook(formioTarget: any): void {
 }
 
 /**
- * Register custom Form.io validators idempotently against Form.io v5's
+ * Register global custom Form.io validators idempotently against Form.io v5's
  * `Component.prototype.validateComponent` pipeline without clobbering built-in
  * validation rules.
  */
@@ -273,6 +329,42 @@ export function registerCustomValidators(
   }
 }
 
+/**
+ * Register per-builder-instance custom validators under a unique scope ID so
+ * they can be updated or cleaned up on unmount without leaking globally.
+ */
+export function registerScopedCustomValidators(
+  scopeId: string,
+  validators?: Record<string, FormioCustomValidator>,
+  formioTarget: any = Formio,
+): void {
+  if (!validators) {
+    scopedCustomValidators.delete(scopeId)
+    return
+  }
+
+  const nextMap = new Map<string, FormioCustomValidator>()
+  for (const [name, spec] of Object.entries(validators)) {
+    if (BUILTIN_FORMIO_VALIDATORS.has(name)) {
+      continue
+    }
+    nextMap.set(name, spec)
+  }
+
+  if (nextMap.size === 0) {
+    scopedCustomValidators.delete(scopeId)
+    return
+  }
+
+  scopedCustomValidators.set(scopeId, nextMap)
+  ensureValidateComponentHook(formioTarget)
+}
+
+export function unregisterScopedCustomValidators(scopeId: string): void {
+  scopedCustomValidators.delete(scopeId)
+}
+
 export function resetRegisteredCustomValidators(): void {
   customValidatorRegistry.clear()
+  scopedCustomValidators.clear()
 }

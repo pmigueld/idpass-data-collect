@@ -125,9 +125,10 @@ import {
 } from '@/formio/editFormTabs'
 import {
   buildFormioBuilderOptions,
-  registerCustomValidators,
-  registerOptionSource,
-  unregisterOptionSource,
+  registerScopedCustomValidators,
+  registerScopedOptionSources,
+  unregisterScopedCustomValidators,
+  unregisterScopedOptionSources,
 } from '@/formio/extensions'
 import type { FormioBuilderExtensionConfig, FormioBuilderInstance } from '@/formio/types'
 import type { InjiCredentialTemplate } from '@/api'
@@ -150,8 +151,12 @@ const emit = defineEmits<{
 }>()
 
 const instanceScopeId = `formio-builder-${++builderInstanceSeq}`
-const registeredOptionKeys = new Set<string>()
-const savedPanelStates = new Map<HTMLElement, { expanded: boolean; hadShowClass: boolean }>()
+const savedPanelStates = new Map<
+  HTMLElement,
+  { expanded: string | null; hadShowClass: boolean; inlineDisplay: string }
+>()
+
+let jsonInputSeq = 0
 
 const mountEl = ref<HTMLDivElement | null>(null)
 const mode = ref<BuilderMode>('design')
@@ -185,20 +190,14 @@ function cloneSchema<T>(value: T): T {
   return JSON.parse(JSON.stringify(value))
 }
 
-function syncOptionSources(sources?: Record<string, () => Array<{ label: string; value: string }>>): void {
-  const nextKeys = new Set(Object.keys(sources ?? {}))
-  for (const oldKey of registeredOptionKeys) {
-    if (!nextKeys.has(oldKey)) {
-      unregisterOptionSource(oldKey)
-      registeredOptionKeys.delete(oldKey)
-    }
-  }
-  if (sources) {
-    for (const [key, source] of Object.entries(sources)) {
-      registerOptionSource(key, source)
-      registeredOptionKeys.add(key)
-    }
-  }
+function syncOptionSources(
+  sources?: FormioBuilderExtensionConfig['optionSources'],
+): void {
+  registerScopedOptionSources(instanceScopeId, sources)
+}
+
+function syncValidators(validators?: FormioBuilderExtensionConfig['validators']): void {
+  registerScopedCustomValidators(instanceScopeId, validators)
 }
 
 function syncEditFormTabs(tabs?: FormioBuilderExtensionConfig['editFormTabs']): void {
@@ -290,12 +289,16 @@ function applyPaletteFilter(query: string): void {
     if (term.length > 0) {
       if (!savedPanelStates.has(panel)) {
         savedPanelStates.set(panel, {
-          expanded: toggleBtn?.getAttribute('aria-expanded') === 'true',
+          expanded: toggleBtn?.getAttribute('aria-expanded') ?? null,
           hadShowClass: collapseEl?.classList.contains('show') ?? false,
+          inlineDisplay: collapseEl?.style.display ?? '',
         })
       }
       if (anyVisible) {
-        collapseEl?.classList.add('show')
+        if (collapseEl) {
+          collapseEl.classList.add('show')
+          collapseEl.style.display = 'inherit'
+        }
         toggleBtn?.setAttribute('aria-expanded', 'true')
       }
     } else {
@@ -303,9 +306,14 @@ function applyPaletteFilter(query: string): void {
       if (prior) {
         if (collapseEl) {
           collapseEl.classList.toggle('show', prior.hadShowClass)
+          collapseEl.style.display = prior.inlineDisplay
         }
         if (toggleBtn) {
-          toggleBtn.setAttribute('aria-expanded', prior.expanded ? 'true' : 'false')
+          if (prior.expanded === null) {
+            toggleBtn.removeAttribute('aria-expanded')
+          } else {
+            toggleBtn.setAttribute('aria-expanded', prior.expanded)
+          }
         }
       }
     }
@@ -317,6 +325,7 @@ function applyPaletteFilter(query: string): void {
 }
 
 async function onJsonInput(event: Event): Promise<void> {
+  const seq = ++jsonInputSeq
   const target = event.target as HTMLTextAreaElement
   const raw = target.value
   jsonText.value = raw
@@ -349,11 +358,13 @@ async function onJsonInput(event: Event): Promise<void> {
 
   try {
     await enqueueSetForm(next)
+    if (cancelled || seq !== jsonInputSeq) return
     jsonError.value = null
     currentSchema.value = next
     lastEmittedSchema = JSON.stringify(next)
     emit('update:modelValue', next)
   } catch (err) {
+    if (cancelled || seq !== jsonInputSeq) return
     jsonError.value = err instanceof Error ? err.message : 'Failed to apply schema.'
   }
 }
@@ -365,9 +376,7 @@ onMounted(async () => {
   // tab dropdown. Must run before the builder mounts; read live at editForm time.
   setCredentialTemplates(props.credentialTemplates ?? [])
   syncOptionSources(props.options?.optionSources)
-  if (props.options?.validators) {
-    registerCustomValidators(props.options.validators)
-  }
+  syncValidators(props.options?.validators)
 
   // Register ID PASS custom components (biometric, Claim-169) before building
   // so they appear in the palette. Idempotent.
@@ -376,6 +385,7 @@ onMounted(async () => {
 
   const builderOptions = buildFormioBuilderOptions(props.options)
   const initialSchema = pendingSchema ? cloneSchema(pendingSchema) : cloneSchema(props.modelValue)
+  pendingSchema = null
   const instance = (await Formio.builder(
     mountEl.value,
     initialSchema,
@@ -443,9 +453,7 @@ watch(
 watch(
   () => props.options?.validators,
   (validators) => {
-    if (validators) {
-      registerCustomValidators(validators)
-    }
+    syncValidators(validators)
   },
 )
 
@@ -466,10 +474,8 @@ watch(mode, (nextMode) => {
 
 onBeforeUnmount(() => {
   cancelled = true
-  for (const key of registeredOptionKeys) {
-    unregisterOptionSource(key)
-  }
-  registeredOptionKeys.clear()
+  unregisterScopedOptionSources(instanceScopeId)
+  unregisterScopedCustomValidators(instanceScopeId)
   unregisterScopedEditFormTabs(instanceScopeId)
   savedPanelStates.clear()
   // Vue does not await async unmount hooks; fire-and-forget.

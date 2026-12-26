@@ -64,11 +64,11 @@ describe('Inji Verification field tab', () => {
     registerBuilderComponents()
     const Button: any = (Formio as any).Components.components.button
     const form = Button.editForm?.()
-    const hasInjiTab = !!(
-      form &&
-      Array.isArray(form.components) &&
-      form.components.some((c: any) => c && c.key === 'inji')
-    )
+    const tabsContainer = Array.isArray(form?.components)
+      ? form.components.find((c: any) => c && c.type === 'tabs')
+      : undefined
+    const tabList: any[] = tabsContainer?.components ?? form?.components ?? []
+    const hasInjiTab = tabList.some((c: any) => c && c.key === 'inji')
     expect(hasInjiTab).toBe(false)
   })
 })

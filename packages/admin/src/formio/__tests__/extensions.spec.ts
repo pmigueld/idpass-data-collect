@@ -25,8 +25,12 @@ import {
   getOptionSourceValues,
   registerCustomValidators,
   registerOptionSource,
+  registerScopedCustomValidators,
+  registerScopedOptionSources,
   resetRegisteredCustomValidators,
   unregisterOptionSource,
+  unregisterScopedCustomValidators,
+  unregisterScopedOptionSources,
 } from '../extensions'
 
 describe('Form.io builder extensions', () => {
@@ -209,6 +213,82 @@ describe('Form.io builder extensions', () => {
         await form.destroy()
         host.remove()
       }
+    })
+
+    it('skips custom validators on conditionally hidden fields and readOnly forms', async () => {
+      registerCustomValidators({
+        nationalId: {
+          message: 'Must start with ID-',
+          check: (value) => typeof value === 'string' && value.startsWith('ID-'),
+        },
+      })
+
+      const hostHidden = document.createElement('div')
+      document.body.appendChild(hostHidden)
+      const hiddenForm = await Formio.createForm(hostHidden, {
+        components: [
+          {
+            type: 'textfield',
+            key: 'nid',
+            label: 'National ID',
+            input: true,
+            customConditional: 'show = false;',
+            validate: { nationalId: true },
+          },
+        ],
+      })
+
+      const hostReadOnly = document.createElement('div')
+      document.body.appendChild(hostReadOnly)
+      const readOnlyForm = await Formio.createForm(
+        hostReadOnly,
+        {
+          components: [
+            {
+              type: 'textfield',
+              key: 'nid',
+              label: 'National ID',
+              input: true,
+              validate: { nationalId: true },
+            },
+          ],
+        },
+        { readOnly: true },
+      )
+
+      try {
+        await hiddenForm.setSubmission({ data: { nid: 'BAD' } })
+        expect(hiddenForm.checkValidity(null, true)).toBe(true)
+
+        await readOnlyForm.setSubmission({ data: { nid: 'BAD' } })
+        expect(readOnlyForm.checkValidity(null, true)).toBe(true)
+      } finally {
+        await hiddenForm.destroy()
+        await readOnlyForm.destroy()
+        hostHidden.remove()
+        hostReadOnly.remove()
+      }
+    })
+
+    it('isolates scoped custom validators and option sources across concurrent scopes', () => {
+      registerScopedOptionSources('scope-1', {
+        programs: () => [{ label: 'One', value: '1' }],
+      })
+      registerScopedOptionSources('scope-2', {
+        programs: () => [{ label: 'Two', value: '2' }],
+      })
+      expect(getOptionSourceValues('programs')).toEqual([{ label: 'Two', value: '2' }])
+
+      unregisterScopedOptionSources('scope-2')
+      expect(getOptionSourceValues('programs')).toEqual([{ label: 'One', value: '1' }])
+
+      unregisterScopedOptionSources('scope-1')
+      expect(getOptionSourceValues('programs')).toEqual([])
+
+      registerScopedCustomValidators('scope-1', {
+        onlyScopeOne: { message: 'bad', check: () => false },
+      })
+      unregisterScopedCustomValidators('scope-1')
     })
   })
 

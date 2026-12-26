@@ -21,6 +21,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createVuetify } from 'vuetify'
 import FormioBuilder from '../FormioBuilder.vue'
+import { getOptionSourceValues } from '@/formio/extensions'
+import { getRegisteredEditFormTabs } from '@/formio/editFormTabs'
 
 const vuetify = createVuetify()
 
@@ -286,7 +288,7 @@ describe('FormioBuilder', () => {
     host.innerHTML = `
       <div class="form-builder-panel">
         <button class="builder-group-button" aria-expanded="false">Basic</button>
-        <div class="collapse">
+        <div class="collapse" style="display: none">
           <span class="formcomponent">Text Field</span>
           <span class="formcomponent">Date / Time</span>
         </div>
@@ -302,17 +304,83 @@ describe('FormioBuilder', () => {
     const toggleBtn = host.querySelector<HTMLElement>('.builder-group-button')!
     expect(buttons[0].hidden).toBe(true)
     expect(buttons[1].hidden).toBe(false)
-    // Collapsed group expands while searching so matching components are visible.
+    // Collapsed group expands (including inline display) while searching.
     expect(collapse.classList.contains('show')).toBe(true)
+    expect(collapse.style.display).toBe('inherit')
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('true')
 
     await search.setValue('')
     await flushPromises()
     expect(buttons[0].hidden).toBe(false)
     expect(buttons[1].hidden).toBe(false)
-    // Prior collapsed state is restored when search is cleared.
+    // Prior collapsed state and inline display are restored when search is cleared.
     expect(collapse.classList.contains('show')).toBe(false)
+    expect(collapse.style.display).toBe('none')
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('ignores stale valid JSON setForm resolution after subsequent invalid JSON input', async () => {
+    const wrapper = mount(FormioBuilder, {
+      props: { modelValue: { components: [] } },
+      global: { plugins: [vuetify] },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="builder-mode-json"]').trigger('click')
+    await flushPromises()
+    const editor = wrapper.get('[data-testid="builder-json-editor"]')
+
+    let resolveSetForm!: () => void
+    builderInstance.setForm.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSetForm = resolve
+        }),
+    )
+
+    // 1. Enter valid JSON while setForm stays pending.
+    await editor.setValue(JSON.stringify({ components: [{ type: 'textfield', key: 'a' }] }))
+    // 2. Immediately enter invalid JSON before the first setForm resolves.
+    await editor.setValue('{ broken')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="builder-json-error"]').exists()).toBe(true)
+
+    // 3. Resolve the stale setForm — must NOT clear jsonError or emit stale schema.
+    resolveSetForm()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="builder-json-error"]').exists()).toBe(true)
+    expect(wrapper.emitted('update:modelValue')).toBeFalsy()
+  })
+
+  it('cleans up scoped optionSources and editFormTabs on unmount', async () => {
+    const wrapper = mount(FormioBuilder, {
+      props: {
+        modelValue: { components: [] },
+        options: {
+          optionSources: {
+            scopedList: () => [{ label: 'A', value: 'a' }],
+          },
+          editFormTabs: [
+            {
+              key: 'scopedBuilderTab',
+              label: 'Scoped Tab',
+              build: () => ({ key: 'scopedBuilderTab', label: 'Scoped Tab', components: [] }),
+            },
+          ],
+        },
+      },
+      global: { plugins: [vuetify] },
+    })
+    await flushPromises()
+
+    expect(getOptionSourceValues('scopedList')).toEqual([{ label: 'A', value: 'a' }])
+    expect(getRegisteredEditFormTabs().some((t) => t.key === 'scopedBuilderTab')).toBe(true)
+
+    wrapper.unmount()
+    await flushPromises()
+
+    expect(getOptionSourceValues('scopedList')).toEqual([])
+    expect(getRegisteredEditFormTabs().some((t) => t.key === 'scopedBuilderTab')).toBe(false)
   })
 
   it('rejects JSON without a components array and surfaces setForm errors without corrupting schema', async () => {

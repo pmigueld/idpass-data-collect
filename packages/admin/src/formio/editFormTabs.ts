@@ -106,11 +106,15 @@ export function applyEditFormTabs(Components: any, extraTabs?: EditFormTabSpec[]
   const comps = Components?.components || {}
   for (const name of Object.keys(comps)) {
     const Comp = comps[name]
-    if (!Comp || typeof Comp.editForm !== 'function' || (Comp.editForm as any).__idpassTabsWrapped) {
+    if (!Comp || typeof Comp.editForm !== 'function') {
+      continue
+    }
+    const hasOwnEditForm = Object.prototype.hasOwnProperty.call(Comp, 'editForm')
+    if (hasOwnEditForm && (Comp.editForm as any).__idpassTabsWrapped) {
       continue
     }
 
-    const orig = Comp.editForm
+    const orig = (Comp.editForm as any).__idpassOrigEditForm ?? Comp.editForm
     const wrapped = function (this: unknown, ...args: any[]) {
       const form = orig.apply(this, args)
       if (!form || !Array.isArray(form.components)) {
@@ -170,6 +174,7 @@ export function applyEditFormTabs(Components: any, extraTabs?: EditFormTabSpec[]
       }
     }
     ;(wrapped as any).__idpassTabsWrapped = true
+    ;(wrapped as any).__idpassOrigEditForm = orig
     Comp.editForm = wrapped
   }
 }
