@@ -20,6 +20,7 @@
 import { useRouter } from 'vue-router'
 import { useAuthManagerStore } from '@/store/authManager'
 import { is401Error, is403Error, is429Error, isNetworkError } from '@/utils/networkUtils'
+import { buildLoginNetworkErrorMessage } from '@/utils/syncUrlDiagnostics'
 
 export function useErrorHandler(appId?: string) {
   const router = useRouter()
@@ -158,7 +159,7 @@ export function useErrorHandler(appId?: string) {
     return 'Authentication failed. Please try again or contact support.'
   }
 
-  const getErrorMessage = (error: unknown): string => {
+  const getErrorMessage = (error: unknown, options?: { syncServerUrl?: string }): string => {
     // Extract error message from different error formats first
     let backendMessage = ''
     if (error && typeof error === 'object') {
@@ -205,6 +206,9 @@ export function useErrorHandler(appId?: string) {
     }
 
     if (isNetworkError(error)) {
+      if (options?.syncServerUrl) {
+        return buildLoginNetworkErrorMessage(options.syncServerUrl)
+      }
       // Only show generic network message if no specific backend message
       return backendMessage || 'Network connection failed. Please check your internet connection.'
     }

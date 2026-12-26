@@ -255,6 +255,37 @@ describe("AuthManager", () => {
       });
     });
 
+    it("should strip trailing slashes from sync server URL before /api/users/login", async () => {
+      const authManagerWithTrailingSlashes = new AuthManager(
+        mockAuthConfigs,
+        "https://sync.example.org///",
+        mockAuthStorage,
+      );
+      await authManagerWithTrailingSlashes.initialize();
+
+      const credentials: PasswordCredentials = { username: "test@example.com", password: "password" };
+      mockedAxios.post.mockResolvedValue({ data: { token: "server-token" } });
+
+      await authManagerWithTrailingSlashes.login(credentials);
+
+      expect(mockedAxios.post).toHaveBeenCalledWith("https://sync.example.org/api/users/login", {
+        email: "test@example.com",
+        password: "password",
+      });
+    });
+
+    it("should reject whitespace-only and slash-only sync server URLs", async () => {
+      const credentials: PasswordCredentials = { username: "test@example.com", password: "password" };
+
+      for (const invalidUrl of ["   ", "///"]) {
+        const manager = new AuthManager(mockAuthConfigs, invalidUrl, mockAuthStorage);
+        await manager.initialize();
+        await expect(manager.login(credentials)).rejects.toThrow("syncServerUrl is not configured");
+      }
+
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
     it("should handle default login failure", async () => {
       const credentials: PasswordCredentials = { username: "test@example.com", password: "wrong-password" };
       mockedAxios.post.mockRejectedValue(new Error("Unauthorized"));

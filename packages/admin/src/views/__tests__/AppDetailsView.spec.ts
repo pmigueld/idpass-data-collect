@@ -258,4 +258,53 @@ describe('AppDetailsView', () => {
       expect(chipTexts.some((t) => t.includes('training'))).toBe(true)
     })
   })
+
+  describe('deploy URL warning', () => {
+    it('warns when deployment URL uses localhost', async () => {
+      const { getApp, getAppConfigJsonUrl } = await import('@/api')
+      vi.mocked(getApp).mockResolvedValueOnce({
+        id: 'test-id',
+        artifactId: 'artifact-1',
+        name: 'Test Program',
+        entityForms: [],
+        entityData: [],
+      })
+      vi.mocked(getAppConfigJsonUrl).mockReturnValueOnce('http://localhost:3000/config.json')
+      const wrapper = await mountAndWait()
+      const vm = wrapper.vm as unknown as { deployUrlWarning: string }
+      expect(vm.deployUrlWarning).toContain('PUBLIC_BASE_URL')
+      expect(vm.deployUrlWarning).toContain('http://localhost:3000')
+    })
+
+    it('warns when deployment URL uses plain http://', async () => {
+      const { getApp, getAppConfigJsonUrl } = await import('@/api')
+      vi.mocked(getApp).mockResolvedValueOnce({
+        id: 'test-id',
+        artifactId: 'artifact-1',
+        name: 'Test Program',
+        entityForms: [],
+        entityData: [],
+      })
+      vi.mocked(getAppConfigJsonUrl).mockReturnValueOnce('http://192.168.1.50:3000/config.json')
+      const wrapper = await mountAndWait()
+      const vm = wrapper.vm as unknown as { deployUrlWarning: string }
+      expect(vm.deployUrlWarning).toContain('plain HTTP')
+      expect(vm.deployUrlWarning).toContain('PUBLIC_BASE_URL')
+    })
+
+    it('does not warn when deployment URL uses public https://', async () => {
+      const { getApp, getAppConfigJsonUrl } = await import('@/api')
+      vi.mocked(getApp).mockResolvedValueOnce({
+        id: 'test-id',
+        artifactId: 'artifact-1',
+        name: 'Test Program',
+        entityForms: [],
+        entityData: [],
+      })
+      vi.mocked(getAppConfigJsonUrl).mockReturnValueOnce('https://sync.example.org/config.json')
+      const wrapper = await mountAndWait()
+      const vm = wrapper.vm as unknown as { deployUrlWarning: string }
+      expect(vm.deployUrlWarning).toBe('')
+    })
+  })
 })
