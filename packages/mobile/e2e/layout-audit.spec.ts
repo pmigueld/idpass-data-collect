@@ -37,9 +37,43 @@ const LONG_NAME_TENANT_CONFIG = {
   ...TEST_TENANT_CONFIG,
   name: 'Emergency Cash Transfer & Livelihood Support Program 2026',
   description: 'Regional household registration and vulnerability assessment survey',
+  entityForms: [
+    {
+      id: 'person',
+      name: 'person',
+      title: 'Household Head & Primary Beneficiary Registration',
+      displayTemplate: 'Individual Beneficiary',
+      formio: {
+        display: 'form',
+        components: [
+          {
+            key: 'name',
+            type: 'textfield',
+            input: true,
+            label: 'Name',
+            validate: { required: true },
+          },
+          {
+            key: 'submit',
+            type: 'button',
+            action: 'submit',
+            label: 'Submit',
+            input: true,
+          },
+        ],
+      },
+    },
+  ],
+}
+
+async function waitForRouteTransition(page: Page) {
+  await expect(
+    page.locator('.slide-x-reverse-enter-active, .slide-x-reverse-leave-active'),
+  ).toHaveCount(0, { timeout: 5000 })
 }
 
 async function assertNoHorizontalOverflow(page: Page) {
+  await waitForRouteTransition(page)
   const { scrollWidth, clientWidth } = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,

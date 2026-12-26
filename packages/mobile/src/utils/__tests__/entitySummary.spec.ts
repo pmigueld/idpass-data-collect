@@ -44,6 +44,13 @@ describe('entitySummary', () => {
       authToken: 'tok-123',
       biometricData: { template: 'abc' },
       pin: '1234',
+      userPin: '5678',
+      user_pin: '9012',
+      pinCode: '3456',
+      pin_code: '7890',
+      card_pin: '1111',
+      shipping: 'Express',
+      opinion: 'Positive',
       submit: true,
       fullName: 'Jane Doe',
       age: 34,
@@ -59,6 +66,8 @@ describe('entitySummary', () => {
     })
 
     expect(fields).toEqual([
+      { key: 'shipping', label: 'Shipping', value: 'Express' },
+      { key: 'opinion', label: 'Opinion', value: 'Positive' },
       { key: 'fullName', label: 'Full Name', value: 'Jane Doe' },
       { key: 'age', label: 'Age', value: '34' },
       { key: 'isHead', label: 'Is Head', value: 'Yes' },
@@ -67,10 +76,14 @@ describe('entitySummary', () => {
     ])
   })
 
-  it('skips base64 data URIs, caps long strings, formats Dates, and summarizes nested structures', () => {
+  it('skips base64 data URIs (including parameterized) and raw base64 blobs, caps long strings, formats Dates, and summarizes nested structures', () => {
     const longNotes = 'A'.repeat(150)
+    const rawBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
     const fields = extractEntitySummaryFields({
       photo: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUA',
+      signature: 'data:image/png;charset=utf-8;base64,iVBORw0KGgoAAAANSUhEUgAAAAUA',
+      rawBlob: rawBase64,
       notes: longNotes,
       birthDate: new Date('1995-04-12T00:00:00.000Z'),
       invalidDate: new Date('not-a-date'),

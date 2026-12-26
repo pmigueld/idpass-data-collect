@@ -38,14 +38,32 @@ const INTERNAL_KEYS = new Set([
 ])
 
 const SENSITIVE_KEY_PATTERN =
-  /password|passwd|secret|token|passcode|credential|biometric|fingerprint|iris|private_?key|api_?key|\bpin\b/i
+  /password|passwd|secret|token|passcode|credential|biometric|fingerprint|iris|private_?key|api_?key/i
 
-const DATA_URI_PATTERN = /^data:[^;]+;base64,/i
+const PIN_TOKEN_PATTERN = /\bpin\b/i
+
+const DATA_URI_PATTERN = /^data:[^,]*;base64,/i
+
+const RAW_BASE64_CHARSET = /^[A-Za-z0-9+/=_-]{64,}$/
+
+const isBase64Blob = (value: string): boolean => {
+  if (DATA_URI_PATTERN.test(value)) return true
+  if (!RAW_BASE64_CHARSET.test(value)) return false
+  // Require mixed character classes so plain repeated-letter strings are not misclassified
+  const hasUpper = /[A-Z]/.test(value)
+  const hasLower = /[a-z]/.test(value)
+  const hasDigitOrSymbol = /[0-9+/=]/.test(value)
+  return hasUpper && hasLower && hasDigitOrSymbol
+}
 
 const isExcludedKey = (key: string): boolean => {
   if (key.startsWith('_') || key.startsWith('claim169_')) return true
   if (INTERNAL_KEYS.has(key)) return true
   if (SENSITIVE_KEY_PATTERN.test(key)) return true
+  const normalized = key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+  if (PIN_TOKEN_PATTERN.test(normalized)) return true
   return false
 }
 
@@ -66,7 +84,7 @@ const hasNonEmptyContent = (raw: unknown): boolean => {
   if (raw === null || raw === undefined) return false
   if (typeof raw === 'string') {
     const trimmed = raw.trim()
-    return trimmed.length > 0 && !DATA_URI_PATTERN.test(trimmed)
+    return trimmed.length > 0 && !isBase64Blob(trimmed)
   }
   if (typeof raw === 'number') return Number.isFinite(raw)
   if (typeof raw === 'boolean') return true
@@ -87,7 +105,7 @@ const formatFieldValue = (raw: unknown): string | null => {
   }
   if (typeof raw === 'string') {
     const trimmed = raw.trim()
-    if (trimmed.length === 0 || DATA_URI_PATTERN.test(trimmed)) return null
+    if (trimmed.length === 0 || isBase64Blob(trimmed)) return null
     return truncateString(trimmed)
   }
   if (typeof raw === 'number') {

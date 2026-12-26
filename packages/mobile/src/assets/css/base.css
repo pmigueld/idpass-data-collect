@@ -78,6 +78,7 @@ a:hover {
 #dy-app .v-main {
   padding-top: calc(var(--v-layout-top) + env(safe-area-inset-top));
   padding-bottom: calc(var(--v-layout-bottom) + env(safe-area-inset-bottom));
+  overflow-x: clip;
 }
 
 /* Card styles - Updated for Humanitarian Tech theme */
