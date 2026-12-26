@@ -54,6 +54,8 @@ Here's a complete example of an external sync configuration with detailed field 
 - **Values**: 
   - `"mock"` - For testing and development
   - `"openfn-adapter"` - For OpenFn workflow integration
+  - `"openspp-v1-adapter"` - For OpenSPP V1 (Odoo JSON-RPC; required for backend sync — deprecated `"openspp-adapter"` is a config-schema-only legacy alias and must be migrated to `"openspp-v1-adapter"`)
+  - `"openspp-v2-adapter"` - For OpenSPP V2 (`spp_api_v2` REST + OAuth2)
   - Custom adapter types as defined in your system
 - **Example**: `"openfn-adapter"`
 
@@ -65,9 +67,14 @@ Here's a complete example of an external sync configuration with detailed field 
   - `"http://localhost:3000/mock-sync"`
   - `"https://your-external-system.com/api/sync"`
 
-#### `extraFields` (Required Array)
-- **Purpose**: Additional configuration parameters specific to the adapter type
-- **Structure**: Array of objects with `name` and `value` properties
+#### `adapterConfig` (Recommended Object)
+- **Purpose**: Structured, adapter-specific configuration parameters (preferred over legacy `extraFields`)
+
+#### `fieldMappings` (Optional Array)
+- **Purpose**: Top-level array of `FieldMapping` objects mapping form fields to external system fields with optional transformers (required for OpenSPP V2 field mapping and preferred for OpenSPP V1)
+
+#### `extraFields` (Optional Array — Deprecated)
+- **Purpose**: Legacy key/value array of additional configuration parameters retained for backwards compatibility. Prefer `adapterConfig` and top-level `fieldMappings` for new configurations.
 - **Common Fields**:
 
   **For OpenFn Adapter:**
@@ -83,7 +90,7 @@ Here's a complete example of an external sync configuration with detailed field 
   - `batchSize`: Number of entities per batch (default: 50)
   - `batchDelayMs`: Delay between batches in milliseconds (default: 1000)
   - `maxRetries`: Maximum retry attempts for failed entities (default: 2)
-  - `fieldMappings`: JSON array of field mappings with transformers (see Field Mapping section)
+  - `fieldMappings`: JSON array of field mappings with transformers (legacy V1 configs only; ignored by OpenSPP V2 — use top-level `externalSync.fieldMappings` instead)
 
   **For Mock Registry Server:**
   - `clientId`: OAuth2 client ID registered on the mock registry (required)
@@ -179,10 +186,13 @@ The configuration is defined by the `ExternalSyncConfig` type:
 
 ```typescript
 type ExternalSyncConfig = {
-  type: string;           // Adapter type identifier
-  auth?: string;          // Authentication method
-  url: string;           // External system URL
-  extraFields: { name: string; value: string }[]; // Additional configuration
+  type: string;                             // Adapter type identifier
+  auth?: string;                            // Authentication method
+  url: string;                              // External system URL
+  adapterConfig?: Record<string, string | number | boolean>; // Preferred adapter-specific settings
+  fieldMappings?: FieldMapping[];           // Top-level field mappings
+  /** @deprecated Use adapterConfig and fieldMappings instead */
+  extraFields?: { name: string; value: string }[];
 };
 ```
 
@@ -240,37 +250,67 @@ Integration with OpenFn workflow automation platform:
 }
 ```
 
-### 3. OpenSPP Adapter
+### 3. OpenSPP V1 Adapter
 
-**Type**: `openspp-adapter`
+**Type**: `openspp-v1-adapter` (required for backend sync; deprecated `openspp-adapter` is a config-schema-only legacy alias and must be migrated to `openspp-v1-adapter`)
 
-Integration with OpenSPP social protection platform:
+Integration with OpenSPP social protection platform via Odoo JSON-RPC:
 
 - **Push**: Sends entities to OpenSPP with field mapping and transformation
 - **Pull**: Retrieves updates from OpenSPP and applies them locally
 - **Authentication**: Uses basic authentication (username/password)
-- **Field Mapping**: Visual interface for mapping form fields to OpenSPP fields
+- **Field Mapping**: Visual interface in the wizard's Field Mapping step (`MappingStep.vue`)
 - **Data Transformers**: Automatic format conversion (dates, IDs, multi-select, boolean)
 - **Batch Processing**: Configurable batch sizes and delays
 
 **Configuration**:
 ```json
 {
-  "type": "openspp-adapter",
+  "type": "openspp-v1-adapter",
   "url": "https://openspp.example.com",
   "auth": "basic",
-  "extraFields": [
-    { "name": "database", "value": "openspp" },
-    { "name": "username", "value": "admin" },
-    { "name": "password", "value": "password" },
-    { "name": "batchSize", "value": "50" },
-    { "name": "batchDelayMs", "value": "1000" },
-    { "name": "maxRetries", "value": "2" }
-  ]
+  "adapterConfig": {
+    "database": "openspp",
+    "username": "admin",
+    "password": "password",
+    "batchSize": 50,
+    "batchDelayMs": 1000,
+    "maxRetries": 2
+  },
+  "fieldMappings": []
 }
 ```
 
-For detailed OpenSPP adapter documentation, see the [OpenSPP Adapter Guide](../adapters/openspp-adapter.md).
+For detailed OpenSPP V1 adapter documentation, see the [OpenSPP Adapter Guide](../adapters/openspp-adapter.md).
+
+### 4. OpenSPP V2 Adapter
+
+**Type**: `openspp-v2-adapter`
+
+Integration with OpenSPP via the `spp_api_v2` REST API and OAuth2 client credentials:
+
+- **Push**: Direct write or Change Request workflow (`adapterConfig.submitVia: "change-request"`)
+- **Pull**: Incremental pull of Individual and Group resources with Studio extension fields
+- **Authentication**: OAuth2 client credentials with automatic token refresh
+
+**Configuration**:
+```json
+{
+  "type": "openspp-v2-adapter",
+  "url": "https://openspp.example.com",
+  "auth": "oauth2",
+  "adapterConfig": {
+    "clientId": "your-client-id",
+    "clientSecret": "your-client-secret",
+    "identifierNamespace": "urn:openspp:vocab:id-type#",
+    "identifierType": "system_id",
+    "groupIdentifierType": "system_id"
+  },
+  "fieldMappings": []
+}
+```
+
+For detailed OpenSPP V2 adapter documentation, see the [OpenSPP V2 Adapter Guide](../adapters/openspp-v2-adapter.md).
 
 ## Usage Examples
 
@@ -452,15 +492,28 @@ For detailed transformer documentation, see the [OpenSPP Adapter Guide](../adapt
 
 Field mappings can be configured:
 
-1. **Via Admin UI**: Use the visual field mapping dialog in the configuration editor
-2. **Via JSON Config**: Include mappings in the `fieldMappings` extraField as a JSON string
+1. **Via Admin UI**: Use the **Field Mapping** step (`MappingStep.vue`) in the program wizard
+2. **Via JSON Config**: Include mappings in the top-level `externalSync.fieldMappings` array
 
 Example field mappings configuration:
 
 ```json
 {
-  "name": "fieldMappings",
-  "value": "[{\"formField\":\"birth_date\",\"opensppField\":\"birthdate\",\"transformer\":{\"type\":\"date\",\"options\":{\"inputFormat\":\"auto\",\"outputFormat\":\"YYYY-MM-DD\"}}},{\"formField\":\"gender\",\"opensppField\":\"gender_id\",\"transformer\":{\"type\":\"id\"}}]"
+  "fieldMappings": [
+    {
+      "formField": "birth_date",
+      "opensppField": "birthdate",
+      "transformer": {
+        "type": "date",
+        "options": { "inputFormat": "auto", "outputFormat": "YYYY-MM-DD" }
+      }
+    },
+    {
+      "formField": "gender",
+      "opensppField": "gender_id",
+      "transformer": { "type": "id" }
+    }
+  ]
 }
 ```
 
@@ -545,8 +598,7 @@ interface CustomSyncConfig extends ExternalSyncConfig {
 
 ## Related Components
 
-- **Wizard** (`packages/admin/src/views/wizard/`): Admin UI for configuring external sync
-- **FieldMappingDialog.vue**: Visual interface for field mapping configuration
+- **Wizard** (`packages/admin/src/views/wizard/`): Admin UI for configuring external sync, including `MappingStep.vue` for field mappings
 - **MockRegistrySyncAdapter**: V2 OAuth2 HTTP client for the reference mock registry (examples/mock-server)
 - **OpenFnSyncAdapter**: OpenFn platform integration
 - **OpenSppOdooSyncAdapter**: OpenSPP platform integration with field mapping

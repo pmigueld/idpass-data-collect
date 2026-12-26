@@ -19,12 +19,16 @@
 
 ## 📦 Project Structure
 
-This monorepo contains four main packages:
+This monorepo contains the following workspace packages:
 
-- **`packages/datacollect`** - Core library for offline data management
+- **`packages/datacollect`** - Core library (`@idpass/data-collect-core`) for offline data management
 - **`packages/backend`** - Central sync server with PostgreSQL
 - **`packages/admin`** - Vue.js admin interface for server management
-- **`packages/mobile`** - Mobile application built with Vue.js and Capacitor
+- **`packages/mobile`** - Mobile application built with Vue.js, Vuetify 4, and Capacitor 8
+- **`packages/web`** - Online web application for field agents and citizen self-service
+- **`packages/adapter-openspp`** - OpenSPP V1 & V2 external sync adapter
+- **`packages/adapter-openfn`** - OpenFn external sync adapter
+- **`packages/adapter-mock`** - Reference mock registry external sync adapter
 
 ## 🚀 Quick Start
 
@@ -61,8 +65,9 @@ pnpm build:datacollect
 4. Set up environment variables:
 
 ```bash
-cp .env.example .env
-# Edit .env with your configuration
+cp packages/backend/.env.example packages/backend/.env
+cp packages/admin/.env.example packages/admin/.env
+# For Docker deployments, see docker/.env.example
 ```
 
 5. Start the development servers:
@@ -79,7 +84,7 @@ pnpm dev:admin
 
 - [Getting Started Guide](./website/docs/index.md)
 - [Architecture Overview](./website/docs/architecture/index.md)
-- [API Reference](./website/docs/api/datacollect/README.md)
+- [API Reference](./website/docs/packages/datacollect/index.md)
 - [Deployment Guide](./website/docs/deployment/docker-deployment.md)
 - [Examples](examples/)
 - [Glossary](./website/docs/glossary.md)

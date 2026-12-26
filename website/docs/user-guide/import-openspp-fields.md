@@ -26,17 +26,23 @@ It needs all four of these from the Integration step: **API URL**, **Database Na
 
 Click **Fetch Fields** and the loaded field count is reported back to you.
 
+:::note
+The fetched V1 field list is kept in local session state rather than persisted in the program draft. When you reopen an existing V1 program to edit mappings, **Add Mapping** stays disabled until you click **Fetch Fields** again in the current session.
+:::
+
 ## OpenSPP v2
 
 For V2 the section is **OpenSPP V2 Fields**, with **Fetch Fields** — which becomes **Refresh Fields** once a list is loaded, alongside **Clear** to discard it.
 
 It needs the **API URL** plus the **OAuth Client ID** and **OAuth Client Secret** from the Integration step. Those same credentials power the Integration step's **Test Connection** button, which is worth using first: it confirms the credentials independently of field fetching.
 
+The Admin UI loads **27 static core fields** (17 Individual + 10 Group) directly in the browser and fetches only `api_exposed_only=true` Studio custom fields (`extension.{technicalName}`) from `/api/v2/spp/Studio/fields` via `POST /api/openspp-fields/v2/fields`.
+
 Once fetched, the fields are summarised as counts — total, core, Studio, individual, and group — with the time of the last refresh, and listed in two expandable tables, **Individual Fields** and **Group Fields**, showing each field's name, label, type, and source.
 
 ## Mapping fields
 
-With the field list loaded, build the mapping table with **Add Mapping**. Each row pairs one form field with one OpenSPP field and applies a transformer:
+With the field list loaded, build the mapping table with **Add Mapping**. Each row pairs one form field with one OpenSPP field and applies a transformer. When you pick an OpenSPP field, the wizard automatically infers a default transformer (`id` for relation or integer fields, `date` for date fields, and `text` otherwise):
 
 | Transformer | What it does | Options |
 |-------------|--------------|---------|
@@ -52,6 +58,8 @@ Counters above the table show how many form fields, OpenSPP fields, and mappings
 
 **The Fetch Fields button is disabled.** A required connection setting is missing. Go back to the **Integration** step and complete it — URL, database, username, and password for V1; URL, client ID, and client secret for V2.
 
+**Fetching fails with HTTP 400 ("URLs targeting private or internal networks are not allowed").** The backend enforces SSRF protection (`isBlockedExternalUrl`) on `/api/openspp-fields/fetch`, `/api/openspp-fields/v2/test-connection`, and `/api/openspp-fields/v2/fields`, blocking `localhost`, `*.localhost`, loopback, RFC1918 private IPs (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), and link-local hosts. Point the Integration URL to a publicly routable HTTPS hostname rather than a local or private-network address.
+
 **Fetching fails.** Confirm the server can reach the OpenSPP URL, and that the credentials are valid. For V2, use **Test Connection** on the Integration step to separate an authentication problem from a field-fetching one. For V1, check that the account may call Odoo's field-introspection API.
 
 **The Field Mapping step isn't in the wizard.** It only appears for OpenSPP adapters. Other adapters do not use field mappings, and the step is skipped entirely.
@@ -61,5 +69,7 @@ Counters above the table show how many form fields, OpenSPP fields, and mappings
 ## Related Documentation
 
 - [Admin UI Dashboard](./admin-ui-dashboard.md)
-- [OpenSPP Adapter](/adapters/openspp-adapter)
+- [OpenSPP Adapter (V1)](/adapters/openspp-adapter)
+- [OpenSPP V2 Adapter](/adapters/openspp-v2-adapter)
+- [OpenSPP Fields API](/packages/backend/openspp-fields-api)
 - [External Sync Configuration](/configuration/external-sync)

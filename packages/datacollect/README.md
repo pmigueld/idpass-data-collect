@@ -4,7 +4,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6+-blue.svg)](https://www.typescriptlang.org/)
-[![Node.js](https://img.shields.io/badge/Node.js-20.x-green.svg)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-22.x-green.svg)](https://nodejs.org/)
 
 ## Overview
 
@@ -40,7 +40,7 @@ The OpenSPP sync adapter now accepts a configurable field mapping so deployments
 }
 ```
 
-If `opensppAdapterOptions` is omitted, the adapter falls back to defaults aligned with the APG data model while remaining extensible for other OpenSPP projects. Refer to `packages/datacollect/src/components/openspp/OpenSppAdapterOptions.ts` for the available mapping keys.
+If `opensppAdapterOptions` is omitted, the adapter falls back to defaults aligned with the APG data model while remaining extensible for other OpenSPP projects. Refer to `packages/adapter-openspp/src/OpenSppAdapterOptions.ts` for the available mapping keys.
 
 ## Installation
 
