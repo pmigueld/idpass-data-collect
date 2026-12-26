@@ -23,13 +23,13 @@ import { Router } from "express";
 import { z } from "zod";
 import { AuthenticatedRequest, authenticateJWT, createAuthAdminMiddleware } from "../middlewares/authentication";
 import { AppError, asyncHandler } from "../middlewares/errorHandlers";
-import { AppConfig, AppConfigStore, AppInstanceStore, Role, UserStore } from "../types";
+import { AppConfig, AppConfigStore, AppInstanceStore, EntityForm, EntityFormHistoryEntry, Role, UserStore } from "../types";
 import multer from "multer";
 import fs from "fs/promises";
 import { generatePublicArtifacts, getPublicArtifactPaths, resolvePublicBaseUrl } from "../utils/publicArtifacts";
 import rateLimit from "express-rate-limit";
 import { SYNC_SCOPE_SCHEMA } from "../middlewares/syncScopeSchema";
-import { validateExternalSyncConfig } from "@idpass/data-collect-core";
+import { bumpFormVersion, computeFormHash, validateExternalSyncConfig } from "@idpass/data-collect-core";
 import { createLogger } from "../utils/logger";
 import { createIpRateLimiter, RATE_LIMITS } from "../middlewares/rateLimit";
 
@@ -81,6 +81,20 @@ const AppConfigSchema = z.object({
     id: z.string(),
     name: z.string(),
     title: z.string(),
+    version: z.string().nullish(),
+    formHash: z.string().nullish(),
+    dependsOn: z.string().nullish(),
+    entityType: z.enum(["group", "individual", "record"]).optional(),
+    nameField: z.string().nullish(),
+    formio: z.record(z.string(), z.unknown()),
+  })).nullish(),
+  entityFormHistory: z.array(z.object({
+    id: z.string(),
+    name: z.string(),
+    title: z.string(),
+    version: z.string(),
+    formHash: z.string(),
+    archivedAt: z.string().nullish(),
     dependsOn: z.string().nullish(),
     entityType: z.enum(["group", "individual", "record"]).optional(),
     nameField: z.string().nullish(),
@@ -423,8 +437,18 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
           }
         }
 
+        const normalizedForms: EntityForm[] | undefined = appConfig.entityForms?.map((form) => {
+          const formHash = computeFormHash(form);
+          return {
+            ...form,
+            formHash,
+            version: form.version?.trim() ? form.version.trim() : bumpFormVersion(undefined, formHash),
+          };
+        });
+
         const configToPersist: AppConfig = {
           ...appConfig,
+          ...(normalizedForms ? { entityForms: normalizedForms } : {}),
           artifactId: generateArtifactId(),
         };
 
@@ -498,8 +522,73 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
         }
 
         const existingConfig = await appConfigStore.getConfig(id);
+        const existingFormsByName = new Map<string, EntityForm>(
+          (existingConfig.entityForms ?? []).map((f) => [f.name, f]),
+        );
+
+        const newlyArchived: EntityFormHistoryEntry[] = [];
+        const normalizedForms: EntityForm[] = [];
+
+        for (const incomingForm of updatedAppConfig.entityForms ?? []) {
+          const incomingHash = computeFormHash(incomingForm);
+          const existingForm = existingFormsByName.get(incomingForm.name);
+
+          if (existingForm) {
+            const existingHash = existingForm.formHash || computeFormHash(existingForm);
+            const existingVersion = existingForm.version?.trim() || undefined;
+            const incomingVersion = incomingForm.version?.trim() || undefined;
+
+            if (incomingHash !== existingHash) {
+              if (!incomingVersion || incomingVersion === existingVersion) {
+                await fs.unlink(req.file.path).catch(() => {});
+                return res.status(400).json({
+                  error: `Form '${incomingForm.name}' changed without bumping version`,
+                });
+              }
+              newlyArchived.push({
+                ...existingForm,
+                version: existingVersion ?? bumpFormVersion(undefined, existingHash),
+                formHash: existingHash,
+                archivedAt: new Date().toISOString(),
+              });
+              normalizedForms.push({
+                ...incomingForm,
+                formHash: incomingHash,
+                version: incomingVersion,
+              });
+            } else {
+              normalizedForms.push({
+                ...incomingForm,
+                formHash: incomingHash,
+                version: incomingVersion ?? existingVersion ?? bumpFormVersion(undefined, incomingHash),
+              });
+            }
+          } else {
+            normalizedForms.push({
+              ...incomingForm,
+              formHash: incomingHash,
+              version: incomingForm.version?.trim() || bumpFormVersion(undefined, incomingHash),
+            });
+          }
+        }
+
+        const historyMap = new Map<string, EntityFormHistoryEntry>();
+        for (const entry of [
+          ...(existingConfig.entityFormHistory ?? []),
+          ...(updatedAppConfig.entityFormHistory ?? []),
+          ...newlyArchived,
+        ]) {
+          const key = `${entry.name}::${entry.version}`;
+          if (!historyMap.has(key)) {
+            historyMap.set(key, entry);
+          }
+        }
+        const mergedHistory = Array.from(historyMap.values());
+
         const configToPersist: AppConfig = {
           ...updatedAppConfig,
+          entityForms: normalizedForms,
+          ...(mergedHistory.length > 0 ? { entityFormHistory: mergedHistory } : {}),
           artifactId: existingConfig.artifactId ?? generateArtifactId(),
         };
         await appConfigStore.saveConfig(configToPersist);

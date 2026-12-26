@@ -167,4 +167,54 @@ describe('FormEditView', () => {
     const builder = wrapper.findComponent({ name: 'FormioBuilder' })
     expect(builder.props('credentialTemplates')).toEqual(templates)
   })
+
+  it('auto-bumps form version and config version when schema changes', async () => {
+    const config = baseConfig()
+    config.entityForms[1] = {
+      ...config.entityForms[1],
+      version: '1.0.0+aaaa1111',
+    } as typeof config.entityForms[1] & { version: string }
+    vi.mocked(getApp).mockResolvedValue(config)
+
+    const wrapper = await mountView()
+    const editedSchema = {
+      components: [
+        { key: 'age', type: 'number', input: true },
+        { key: 'gender', type: 'select', input: true },
+      ],
+    }
+    wrapper.findComponent({ name: 'FormioBuilder' }).vm.$emit('update:modelValue', editedSchema)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="version-bump-preview"]').exists()).toBe(true)
+
+    await wrapper.get('.form-edit-view__actions .v-btn:last-child').trigger('click')
+    await flushPromises()
+
+    const [, formData] = vi.mocked(updateApp).mock.calls[0]
+    const sent = await readConfigFromFormData(formData as FormData)
+    expect(sent.entityForms[1].version).toMatch(/^1\.0\.1\+[0-9a-f]{8}$/)
+    expect(sent.entityForms[1].formHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(sent.version).toBe('2.0.1')
+  })
+
+  it('does not bump version when form schema is unchanged', async () => {
+    const config = baseConfig()
+    config.entityForms[1] = {
+      ...config.entityForms[1],
+      version: '1.0.0+aaaa1111',
+    } as typeof config.entityForms[1] & { version: string }
+    vi.mocked(getApp).mockResolvedValue(config)
+
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-testid="version-bump-preview"]').exists()).toBe(false)
+
+    await wrapper.get('.form-edit-view__actions .v-btn:last-child').trigger('click')
+    await flushPromises()
+
+    const [, formData] = vi.mocked(updateApp).mock.calls[0]
+    const sent = await readConfigFromFormData(formData as FormData)
+    expect(sent.entityForms[1].version).toBe('1.0.0+aaaa1111')
+    expect(sent.version).toBe('2')
+  })
 })

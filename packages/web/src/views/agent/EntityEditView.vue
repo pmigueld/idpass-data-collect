@@ -24,7 +24,7 @@ import { useI18n } from "vue-i18n";
 import { useTenantStore } from "@/stores/tenant";
 import { useFormRenderer } from "@/composables/useFormRenderer";
 import { getEntity, type EntityRecord } from "@/api/entities";
-import { FormClassifier, type FormDefinition } from "@idpass/data-collect-core";
+import { FormClassifier, resolveEntityForm, type FormDefinition } from "@idpass/data-collect-core";
 import FormRenderer from "@/components/FormRenderer.vue";
 import LoadingState from "@/components/LoadingState.vue";
 
@@ -61,10 +61,36 @@ async function loadData() {
 
 onMounted(loadData);
 
-// Derive form from entity's entityName
-const entityForm = computed(() => {
+const useLatestForm = ref(false);
+
+const latestEntityForm = computed(() => {
   if (!entity.value?.entityName || !tenantStore.currentConfig?.entityForms) return null;
   return tenantStore.currentConfig.entityForms.find((f) => f.name === entity.value!.entityName) ?? null;
+});
+
+// Derive form from entity's entityName + formVersion (unless upgraded to latest)
+const entityForm = computed(() => {
+  if (!entity.value?.entityName || !tenantStore.currentConfig?.entityForms) return null;
+  if (useLatestForm.value) {
+    return latestEntityForm.value;
+  }
+  return (
+    resolveEntityForm(
+      tenantStore.currentConfig.entityForms,
+      tenantStore.currentConfig.entityFormHistory,
+      entity.value.entityName,
+      entity.value.formVersion,
+    ) ?? null
+  );
+});
+
+const hasNewerFormVersion = computed(() => {
+  return Boolean(
+    !useLatestForm.value &&
+      latestEntityForm.value?.version &&
+      entityForm.value?.version &&
+      latestEntityForm.value.version !== entityForm.value.version,
+  );
 });
 
 // Use FormClassifier to derive the correct update event type
@@ -89,6 +115,7 @@ async function handleFormSubmit(data: Record<string, unknown>) {
     formType: updateFormType.value,
     formData: data,
     entityName: entity.value.entityName,
+    formVersion: entityForm.value?.version,
   });
 
   if (result.success) {
@@ -118,6 +145,17 @@ function handleCancel() {
 
       <v-alert v-if="submitError" type="error" class="mb-4">
         {{ submitError }}
+      </v-alert>
+
+      <v-alert v-if="hasNewerFormVersion" type="info" variant="tonal" class="mb-4">
+        <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+          <span>
+            Editing with form v{{ entityForm?.version }}. A newer version (v{{ latestEntityForm?.version }}) is available.
+          </span>
+          <v-btn size="small" color="primary" variant="tonal" @click="useLatestForm = true">
+            Upgrade to latest form
+          </v-btn>
+        </div>
       </v-alert>
 
       <v-card v-if="entityForm?.formio && entity" class="pa-4">

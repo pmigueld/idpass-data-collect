@@ -73,6 +73,8 @@ export interface EntityDoc {
   data: Record<string, any>;
   /** ISO timestamp of last modification */
   lastUpdated: string;
+  /** Form configuration version used to create or last edit this entity */
+  formVersion?: string;
   /** Multiple typed identifiers per entity (national ID, UNHCR ID, etc.) */
   identifiers?: IdentifierRecord[];
 }
@@ -239,6 +241,8 @@ export interface FormSubmission {
   syncLevel: SyncLevel;
   /** Schema version of the event data for upcasting support. Undefined treated as version 1. */
   schemaVersion?: number;
+  /** Form configuration version used when this form was submitted */
+  formVersion?: string;
 }
 
 /**

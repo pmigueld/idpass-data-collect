@@ -30,6 +30,7 @@ import { useRouter } from 'vue-router'
 import { registerIssuerKey } from '@/services/claim169Service'
 import { invalidateSyncServerUrlCache } from '@/utils/getSyncServerByAppId'
 import { diagnoseSyncServerUrl, isHttpAllowed } from '@/utils/syncUrlDiagnostics'
+import { mergeEntityFormHistory } from '@/utils/formIoUtils'
 
 interface AppStats {
   totalRecords: number
@@ -216,6 +217,11 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
     }
 
     const previousId = existing.id
+    const mergedHistory = mergeEntityFormHistory(
+      existing.entityForms,
+      existing.entityFormHistory,
+      config.entityFormHistory
+    )
 
     await existing.patch({
       id: config.id,
@@ -224,6 +230,7 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
       version: config.version,
       url: config.url || sourceUrl || existing.url,
       entityForms: config.entityForms,
+      entityFormHistory: mergedHistory,
       entityData: config.entityData,
       syncServerUrl: config.syncServerUrl,
       externalSync: config.externalSync,
@@ -246,6 +253,7 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
 
   await database.tenantapps.upsert({
     ...config,
+    entityFormHistory: config.entityFormHistory ?? [],
     url: config.url || sourceUrl
   })
   await resetProgramRuntime(config.id)

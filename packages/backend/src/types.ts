@@ -80,10 +80,18 @@ export interface EntityForm {
   id: string;
   name: string;
   title: string;
+  version?: string;
+  formHash?: string;
   dependsOn?: string;
   entityType?: "group" | "individual" | "record";
   nameField?: string;
   formio: object;
+}
+
+export interface EntityFormHistoryEntry extends EntityForm {
+  version: string;
+  formHash: string;
+  archivedAt?: string;
 }
 
 export interface EntityDataItem {
@@ -209,6 +217,7 @@ export interface AppConfig {
   version?: string;
   url?: string;
   entityForms?: EntityForm[];
+  entityFormHistory?: EntityFormHistoryEntry[];
   entityData?: EntityData[];
   externalSync?: ExternalSyncConfig;
   authConfigs?: AuthConfig[];

@@ -43,6 +43,7 @@ function mapRowToAppConfig(row: AppConfigRow, artifactId: string): AppConfig {
     version: row.version,
     url: row.url,
     entityForms: row.entityForms,
+    entityFormHistory: row.entityFormHistory ?? undefined,
     entityData: row.entityData,
     externalSync: row.externalSync,
     authConfigs: row.authConfigs,
@@ -93,6 +94,7 @@ export class AppConfigStoreImpl implements AppConfigStore {
       await this.pool.query(`ALTER TABLE app_configs ADD COLUMN IF NOT EXISTS sync_server_url TEXT`);
       await this.pool.query(`ALTER TABLE app_configs ADD COLUMN IF NOT EXISTS claim169 JSONB`);
       await this.pool.query(`ALTER TABLE app_configs ADD COLUMN IF NOT EXISTS inji JSONB`);
+      await this.pool.query(`ALTER TABLE app_configs ADD COLUMN IF NOT EXISTS entity_form_history JSONB`);
     } catch (error) {
       throw new Error(`Failed to initialize database: ${error}`);
     }
@@ -164,6 +166,7 @@ export class AppConfigStoreImpl implements AppConfigStore {
         version: config.version ?? null,
         url: config.url ?? null,
         entityForms: JSON.stringify(config.entityForms ?? []),
+        entityFormHistory: config.entityFormHistory ? JSON.stringify(config.entityFormHistory) : null,
         entityData: JSON.stringify(config.entityData ?? []),
         externalSync: config.externalSync ?? null,
         authConfigs: JSON.stringify(config.authConfigs ?? []),
@@ -186,6 +189,7 @@ export class AppConfigStoreImpl implements AppConfigStore {
             version: config.version ?? null,
             url: config.url ?? null,
             entityForms: JSON.stringify(config.entityForms),
+            entityFormHistory: config.entityFormHistory ? JSON.stringify(config.entityFormHistory) : null,
             entityData: JSON.stringify(config.entityData),
             externalSync: config.externalSync ?? null,
             authConfigs: JSON.stringify(config.authConfigs ?? []),

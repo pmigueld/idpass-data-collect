@@ -21,7 +21,13 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { getApp, getApps as getAppsApi, createApp as createAppApi, updateApp as updateAppApi, type FieldMapping, type AppProgram, type Claim169Config, type InjiConfig } from '@/api'
 import type { OpenSppV2Field } from '@/api/opensppV2'
-import type { ExternalSyncField } from '@idpass/data-collect-core'
+import {
+  bumpFormVersion,
+  bumpSemver,
+  computeFormHash,
+  type ExternalSyncField,
+  type VersionBumpLevel,
+} from '@idpass/data-collect-core'
 
 // Types
 export interface EntityForm {
@@ -31,6 +37,8 @@ export interface EntityForm {
   entityType: '' | 'group' | 'individual' | 'record'
   nameField: string
   formio: unknown
+  version?: string
+  formHash?: string
 }
 
 export interface ExternalSync {
@@ -158,6 +166,32 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
   const mode = ref<'create' | 'edit' | 'copy'>('create')
   const editingId = ref<string | null>(null)
   const pendingRecovery = ref(false)
+  const baselineFormHashes = ref<Record<string, string>>({})
+  const versionBumpLevel = ref<VersionBumpLevel>('patch')
+
+  const changedFormVersions = computed(() => {
+    if (mode.value !== 'edit') return []
+    const changes: Array<{ name: string; title: string; oldVersion: string; newVersion: string }> = []
+    for (const form of draft.value.entityForms) {
+      const baseline = baselineFormHashes.value[form.name]
+      if (!baseline || !form.formio || typeof form.formio !== 'object') continue
+      const currentHash = computeFormHash({
+        formio: form.formio as object,
+        entityType: form.entityType || undefined,
+        dependsOn: form.dependsOn || undefined,
+        nameField: form.nameField || undefined,
+      })
+      if (currentHash !== baseline) {
+        changes.push({
+          name: form.name,
+          title: form.title || form.name,
+          oldVersion: form.version || 'initial',
+          newVersion: bumpFormVersion(form.version, currentHash, versionBumpLevel.value),
+        })
+      }
+    }
+    return changes
+  })
 
   // Computed
   const stepValidation = computed<StepValidation>(() => ({
@@ -253,6 +287,8 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
     errors.value = getEmptyErrors()
     mode.value = 'create'
     editingId.value = null
+    baselineFormHashes.value = {}
+    versionBumpLevel.value = 'patch'
     isDirty.value = false
     if (clearStorage) {
       lastSavedAt.value = null
@@ -311,6 +347,21 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
       errors.value = getEmptyErrors()
       mode.value = 'edit'
       editingId.value = id
+      const hashes: Record<string, string> = {}
+      for (const f of draft.value.entityForms) {
+        if (f.name && f.formio && typeof f.formio === 'object') {
+          hashes[f.name] =
+            f.formHash ||
+            computeFormHash({
+              formio: f.formio as object,
+              entityType: f.entityType || undefined,
+              dependsOn: f.dependsOn || undefined,
+              nameField: f.nameField || undefined,
+            })
+        }
+      }
+      baselineFormHashes.value = hashes
+      versionBumpLevel.value = 'patch'
       isDirty.value = false
       saveDraftToStorage()
     } finally {
@@ -357,6 +408,8 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
       errors.value = getEmptyErrors()
       mode.value = 'copy'
       editingId.value = null
+      baselineFormHashes.value = {}
+      versionBumpLevel.value = 'patch'
       isDirty.value = false
       saveDraftToStorage()
     } finally {
@@ -626,17 +679,39 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
 
     isSaving.value = true
     try {
+      let anyFormChanged = false
+      const serializedForms = draft.value.entityForms.map((form) => {
+        const { nameField, ...rest } = form
+        const withId: Record<string, unknown> = { id: form.name, ...rest }
+        if (mode.value === 'edit' && form.formio && typeof form.formio === 'object') {
+          const baseline = baselineFormHashes.value[form.name]
+          const currentHash = computeFormHash({
+            formio: form.formio as object,
+            entityType: form.entityType || undefined,
+            dependsOn: form.dependsOn || undefined,
+            nameField: form.nameField || undefined,
+          })
+          if (baseline && currentHash !== baseline) {
+            anyFormChanged = true
+            withId.version = bumpFormVersion(form.version, currentHash, versionBumpLevel.value)
+            withId.formHash = currentHash
+          }
+        }
+        return nameField ? { ...withId, nameField } : withId
+      })
+
+      const nextVersion =
+        mode.value === 'edit' && anyFormChanged
+          ? bumpSemver(draft.value.version, versionBumpLevel.value)
+          : draft.value.version
+
       const config = {
         artifactId: draft.value.artifactId || undefined,
         id: getGeneratedId(),
         name: draft.value.name,
         description: draft.value.description,
-        version: draft.value.version,
-        entityForms: draft.value.entityForms.map((form) => {
-          const { nameField, ...rest } = form
-          const withId = { id: form.name, ...rest }
-          return nameField ? { ...withId, nameField } : withId
-        }),
+        version: nextVersion,
+        entityForms: serializedForms,
         externalSync: draft.value.externalSync,
         authConfigs: draft.value.authConfigs,
         selfService: { ...draft.value.selfService },
@@ -716,11 +791,13 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
     mode,
     editingId,
     pendingRecovery,
+    versionBumpLevel,
 
     // Computed
     stepValidation,
     isValid,
     hasRecoverableDraft,
+    changedFormVersions,
 
     // Actions
     initNewDraft,

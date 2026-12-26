@@ -23,6 +23,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { getApp, updateApp, type InjiConfig } from '@/api'
 import { useSnackBarStore } from '@/stores/snackBar'
 import FormioBuilder from '@/components/FormioBuilder.vue'
+import {
+  bumpFormVersion,
+  bumpSemver,
+  computeFormHash,
+  type VersionBumpLevel,
+} from '@idpass/data-collect-core'
 
 // Standalone single-form editor (#17). Opens the Form.io designer for ONE
 // form reached directly from the program detail page — no wizard, no draft
@@ -45,6 +51,7 @@ interface EntityForm {
 interface AppConfig {
   id: string
   name: string
+  version?: string
   entityForms?: EntityForm[]
   inji?: InjiConfig | null
   [key: string]: unknown
@@ -59,6 +66,8 @@ const formIndex = computed(() => Number.parseInt(route.params.formIndex as strin
 
 const config = ref<AppConfig | null>(null)
 const schema = ref<object>({})
+const baselineHash = ref<string>('')
+const bumpLevel = ref<VersionBumpLevel>('patch')
 const isLoading = ref(true)
 const isSaving = ref(false)
 const error = ref<string | null>(null)
@@ -66,6 +75,28 @@ const error = ref<string | null>(null)
 const currentForm = computed<EntityForm | null>(() => {
   if (!config.value?.entityForms) return null
   return config.value.entityForms[formIndex.value] ?? null
+})
+
+const currentHash = computed(() => {
+  if (!currentForm.value) return ''
+  return computeFormHash({
+    formio: schema.value,
+    entityType: currentForm.value.entityType,
+    dependsOn: currentForm.value.dependsOn,
+    nameField: currentForm.value.nameField,
+  })
+})
+
+const hasSchemaChanged = computed(() => {
+  return Boolean(baselineHash.value && currentHash.value && currentHash.value !== baselineHash.value)
+})
+
+const nextFormVersion = computed(() => {
+  if (!currentForm.value) return ''
+  if (!hasSchemaChanged.value) {
+    return currentForm.value.version || ''
+  }
+  return bumpFormVersion(currentForm.value.version, currentHash.value, bumpLevel.value)
 })
 
 const formTitle = computed(() => currentForm.value?.title || currentForm.value?.name || 'Form')
@@ -85,8 +116,17 @@ onMounted(async () => {
       error.value = 'The requested form could not be found.'
       return
     }
-    const formio = forms[formIndex.value]?.formio
+    const loadedForm = forms[formIndex.value]
+    const formio = loadedForm?.formio
     schema.value = formio ? JSON.parse(JSON.stringify(formio)) : {}
+    baselineHash.value =
+      (loadedForm?.formHash as string | undefined) ||
+      computeFormHash({
+        formio: schema.value,
+        entityType: loadedForm?.entityType,
+        dependsOn: loadedForm?.dependsOn,
+        nameField: loadedForm?.nameField,
+      })
   } catch {
     error.value = 'Failed to load the collection program configuration.'
   } finally {
@@ -101,15 +141,22 @@ const save = async () => {
     // Splice the edited schema into just this form, mirroring the wizard's
     // serialization: re-add `id: form.name` and strip the store-only
     // `nameField` when empty so the payload matches AppConfigSchema.
+    const schemaChanged = hasSchemaChanged.value
     const entityForms = config.value.entityForms.map((form, index) => {
       const { nameField, ...rest } = form
-      const formio = index === formIndex.value ? schema.value : form.formio
-      const withId = { ...rest, id: form.name, formio }
+      const isEdited = index === formIndex.value
+      const formio = isEdited ? schema.value : form.formio
+      const withId: Record<string, unknown> = { ...rest, id: form.name, formio }
+      if (isEdited && schemaChanged) {
+        withId.version = nextFormVersion.value
+        withId.formHash = currentHash.value
+      }
       return nameField ? { ...withId, nameField } : withId
     })
 
     const nextConfig = {
       ...config.value,
+      ...(schemaChanged ? { version: bumpSemver(config.value.version, bumpLevel.value) } : {}),
       entityForms,
     }
 
@@ -139,6 +186,20 @@ const save = async () => {
         <h2 class="text-h6">Edit form: {{ formTitle }}</h2>
       </div>
       <div class="form-edit-view__actions">
+        <template v-if="hasSchemaChanged">
+          <v-chip color="info" size="small" variant="tonal" data-testid="version-bump-preview">
+            {{ currentForm?.version || 'initial' }} &rarr; {{ nextFormVersion }}
+          </v-chip>
+          <v-select
+            v-model="bumpLevel"
+            :items="['patch', 'minor', 'major']"
+            density="compact"
+            variant="outlined"
+            hide-details
+            style="max-width: 110px"
+            aria-label="Version bump level"
+          />
+        </template>
         <v-btn variant="text" :disabled="isSaving" @click="goBack">Cancel</v-btn>
         <v-btn
           color="primary"

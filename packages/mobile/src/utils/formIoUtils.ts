@@ -87,6 +87,7 @@ export interface Config {
   version: string
   url: string
   entityForms: EntityForm[]
+  entityFormHistory?: EntityForm[]
   entityData: EntityData[]
   syncServerUrl: string
   externalSync?: ExternalSync
@@ -122,10 +123,32 @@ export interface EntityForm {
   title: string
   displayTemplate: string
   description?: string
+  version?: string
+  formHash?: string
+  archivedAt?: string
   dependsOn?: string
   entityType?: 'group' | 'individual' | 'record'
   nameField?: string
   formio?: unknown
+}
+
+export function mergeEntityFormHistory(
+  existingForms: EntityForm[] | undefined,
+  existingHistory: EntityForm[] | undefined,
+  incomingHistory: EntityForm[] | undefined,
+): EntityForm[] {
+  const seen = new Map<string, EntityForm>()
+  const add = (form: EntityForm) => {
+    if (!form?.name || !form?.version) return
+    const key = `${form.name}::${form.version}`
+    if (!seen.has(key)) {
+      seen.set(key, form)
+    }
+  }
+  for (const f of existingHistory ?? []) add(f)
+  for (const f of existingForms ?? []) add(f)
+  for (const f of incomingHistory ?? []) add(f)
+  return Array.from(seen.values())
 }
 
 export interface EntityData {

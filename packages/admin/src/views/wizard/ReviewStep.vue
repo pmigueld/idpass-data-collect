@@ -204,6 +204,35 @@ const doSubmit = async () => {
             No entity forms configured
           </div>
           <div v-else class="entity-forms-summary">
+            <v-alert
+              v-if="draftStore.changedFormVersions.length > 0"
+              type="info"
+              variant="tonal"
+              density="compact"
+              class="mb-3"
+            >
+              <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                <div>
+                  <strong>Form version bump:</strong>
+                  <span
+                    v-for="change in draftStore.changedFormVersions"
+                    :key="change.name"
+                    class="ml-2"
+                  >
+                    {{ change.title }}: {{ change.oldVersion }} &rarr; {{ change.newVersion }}
+                  </span>
+                </div>
+                <v-select
+                  v-model="draftStore.versionBumpLevel"
+                  :items="['patch', 'minor', 'major']"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                  style="max-width: 110px"
+                  aria-label="Version bump level"
+                />
+              </div>
+            </v-alert>
             <div
               v-for="(form, index) in draftStore.draft.entityForms"
               :key="index"
@@ -215,13 +244,18 @@ const doSubmit = async () => {
                   depends on {{ form.dependsOn }}
                 </span>
               </div>
-              <v-chip
-                :color="form.formio ? 'success' : 'warning'"
-                size="x-small"
-                variant="flat"
-              >
-                {{ form.formio ? 'Configured' : 'No form' }}
-              </v-chip>
+              <div class="d-flex align-center gap-2">
+                <v-chip v-if="form.version" size="x-small" variant="tonal" color="primary">
+                  v{{ form.version }}
+                </v-chip>
+                <v-chip
+                  :color="form.formio ? 'success' : 'warning'"
+                  size="x-small"
+                  variant="flat"
+                >
+                  {{ form.formio ? 'Configured' : 'No form' }}
+                </v-chip>
+              </div>
             </div>
           </div>
         </div>

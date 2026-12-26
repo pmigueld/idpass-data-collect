@@ -50,6 +50,13 @@ interface EntityForm {
   entityType?: 'group' | 'individual' | 'record'
   formio?: Record<string, unknown>
   version?: string
+  formHash?: string
+}
+
+interface EntityFormHistoryEntry extends EntityForm {
+  version: string
+  formHash: string
+  archivedAt?: string
 }
 
 interface EntityData {
@@ -91,6 +98,7 @@ interface AppConfig {
   description?: string
   version?: string
   entityForms?: EntityForm[]
+  entityFormHistory?: EntityFormHistoryEntry[]
   entityData?: EntityData[]
   externalSync?: ExternalSyncConfig
   authConfigs?: AuthConfig[]
@@ -110,6 +118,8 @@ interface FormOverviewItem {
   records: number
   dependsOn?: string
   fields: number
+  version?: string
+  history: EntityFormHistoryEntry[]
   formio?: Record<string, unknown>
 }
 
@@ -281,6 +291,7 @@ const countFormFields = (formio?: Record<string, unknown>): number => {
 }
 
 const formOverview = computed<FormOverviewItem[]>(() => {
+  const historyAll = app.value?.entityFormHistory ?? []
   return forms.value.map((form, index) => {
     const formId = form.name || `entity-${index}`
     return {
@@ -290,10 +301,26 @@ const formOverview = computed<FormOverviewItem[]>(() => {
       dependsOn: form.dependsOn,
       fields: countFormFields(form.formio),
       records: entityDataMap.value.get(form.name) ?? 0,
+      version: form.version,
+      history: historyAll.filter((h) => h.name === form.name),
       formio: form.formio,
     }
   })
 })
+
+const showHistoryDialog = ref(false)
+const selectedFormHistory = ref<{ title: string; entries: EntityFormHistoryEntry[] }>({
+  title: '',
+  entries: [],
+})
+
+const openFormHistory = (item: FormOverviewItem) => {
+  selectedFormHistory.value = {
+    title: item.title,
+    entries: item.history,
+  }
+  showHistoryDialog.value = true
+}
 
 const showPreviewDialog = ref(false)
 const previewForm = ref<{ title: string; formio: Record<string, unknown> }>({
@@ -796,6 +823,19 @@ watch(
                               <p class="form-card__id">Entity ID • {{ item.id }}</p>
                             </div>
                             <div class="form-card__header-actions">
+                              <v-chip v-if="item.version" color="secondary" size="small" variant="tonal" data-testid="form-version-chip">
+                                v{{ item.version }}
+                              </v-chip>
+                              <v-chip
+                                v-if="item.history.length > 0"
+                                color="info"
+                                size="small"
+                                variant="outlined"
+                                data-testid="form-history-chip"
+                                @click.stop="openFormHistory(item)"
+                              >
+                                {{ item.history.length }} archived
+                              </v-chip>
                               <v-chip color="primary" size="small" variant="tonal">
                                 {{ item.records }} records
                               </v-chip>
@@ -836,6 +876,31 @@ watch(
                     </v-col>
                   </v-row>
                 </div>
+
+                <v-dialog v-model="showHistoryDialog" max-width="560">
+                  <v-card>
+                    <v-card-title class="text-h6">
+                      Form Version History — {{ selectedFormHistory.title }}
+                    </v-card-title>
+                    <v-card-text>
+                      <v-list density="compact">
+                        <v-list-item
+                          v-for="entry in selectedFormHistory.entries"
+                          :key="entry.version"
+                        >
+                          <v-list-item-title>v{{ entry.version }}</v-list-item-title>
+                          <v-list-item-subtitle>
+                            Archived {{ entry.archivedAt ? new Date(entry.archivedAt).toLocaleString() : 'previously' }}
+                          </v-list-item-subtitle>
+                        </v-list-item>
+                      </v-list>
+                    </v-card-text>
+                    <v-card-actions>
+                      <v-spacer />
+                      <v-btn variant="text" @click="showHistoryDialog = false">Close</v-btn>
+                    </v-card-actions>
+                  </v-card>
+                </v-dialog>
               </v-window-item>
 
               <v-window-item value="integration">
