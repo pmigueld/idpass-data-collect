@@ -27,7 +27,7 @@ describe('entitySummary', () => {
     expect(formatFieldLabel('national-id')).toBe('National Id')
   })
 
-  it('skips internal keys and empty values while formatting user-facing fields', () => {
+  it('skips internal, sync/CR, and sensitive keys plus empty values', () => {
     const fields = extractEntitySummaryFields({
       _displayName: 'Jane Doe',
       _injiVerifications: { name: { vcDigest: 'abc' } },
@@ -37,6 +37,13 @@ describe('entitySummary', () => {
       pendingProgramEnrolments: [{ programId: 1 }],
       enrolledPrograms: [],
       rejectedPrograms: [],
+      sync_status: 'synced',
+      changeRequest: { id: 'cr-1' },
+      changeRequests: [{ id: 'cr-1' }],
+      userPassword: 'secret',
+      authToken: 'tok-123',
+      biometricData: { template: 'abc' },
+      pin: '1234',
       submit: true,
       fullName: 'Jane Doe',
       age: 34,
@@ -48,6 +55,7 @@ describe('entitySummary', () => {
       emptyArr: [],
       tags: ['priority', 'rural'],
       emptyObj: {},
+      emptyNestedObj: { inner: { blank: '' } },
     })
 
     expect(fields).toEqual([
@@ -56,6 +64,26 @@ describe('entitySummary', () => {
       { key: 'isHead', label: 'Is Head', value: 'Yes' },
       { key: 'hasDisability', label: 'Has Disability', value: 'No' },
       { key: 'tags', label: 'Tags', value: 'priority, rural' },
+    ])
+  })
+
+  it('skips base64 data URIs, caps long strings, formats Dates, and summarizes nested structures', () => {
+    const longNotes = 'A'.repeat(150)
+    const fields = extractEntitySummaryFields({
+      photo: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUA',
+      notes: longNotes,
+      birthDate: new Date('1995-04-12T00:00:00.000Z'),
+      invalidDate: new Date('not-a-date'),
+      dependents: [{ name: 'Child 1' }, { name: 'Child 2' }],
+      emptyDependents: [{ name: '' }, {}],
+      address: { city: 'Manila', postalCode: '1000' },
+    })
+
+    expect(fields).toEqual([
+      { key: 'notes', label: 'Notes', value: `${'A'.repeat(119)}…` },
+      { key: 'birthDate', label: 'Birth Date', value: '1995-04-12' },
+      { key: 'dependents', label: 'Dependents', value: '2 items' },
+      { key: 'address', label: 'Address', value: '2 fields' },
     ])
   })
 

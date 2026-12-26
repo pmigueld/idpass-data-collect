@@ -23,18 +23,30 @@ export interface EntitySummaryField {
   value: string
 }
 
+const MAX_VALUE_LENGTH = 120
+
 const INTERNAL_KEYS = new Set([
   'parentGuid',
   'entityName',
   'pendingProgramEnrolments',
   'enrolledPrograms',
   'rejectedPrograms',
+  'sync_status',
+  'changeRequest',
+  'changeRequests',
   'submit',
 ])
 
-const isInternalKey = (key: string): boolean => {
+const SENSITIVE_KEY_PATTERN =
+  /password|passwd|secret|token|passcode|credential|biometric|fingerprint|iris|private_?key|api_?key|\bpin\b/i
+
+const DATA_URI_PATTERN = /^data:[^;]+;base64,/i
+
+const isExcludedKey = (key: string): boolean => {
   if (key.startsWith('_') || key.startsWith('claim169_')) return true
-  return INTERNAL_KEYS.has(key)
+  if (INTERNAL_KEYS.has(key)) return true
+  if (SENSITIVE_KEY_PATTERN.test(key)) return true
+  return false
 }
 
 export const formatFieldLabel = (key: string): string => {
@@ -45,11 +57,38 @@ export const formatFieldLabel = (key: string): string => {
     .replace(/\b\w/g, (char) => char.toUpperCase())
 }
 
-const formatFieldValue = (raw: unknown): string | null => {
-  if (raw === null || raw === undefined) return null
+const truncateString = (value: string): string => {
+  if (value.length <= MAX_VALUE_LENGTH) return value
+  return `${value.slice(0, MAX_VALUE_LENGTH - 1)}…`
+}
+
+const hasNonEmptyContent = (raw: unknown): boolean => {
+  if (raw === null || raw === undefined) return false
   if (typeof raw === 'string') {
     const trimmed = raw.trim()
-    return trimmed.length > 0 ? trimmed : null
+    return trimmed.length > 0 && !DATA_URI_PATTERN.test(trimmed)
+  }
+  if (typeof raw === 'number') return Number.isFinite(raw)
+  if (typeof raw === 'boolean') return true
+  if (raw instanceof Date) return !Number.isNaN(raw.getTime())
+  if (Array.isArray(raw)) return raw.some((item) => hasNonEmptyContent(item))
+  if (typeof raw === 'object') {
+    return Object.entries(raw as Record<string, unknown>).some(
+      ([k, v]) => !isExcludedKey(k) && hasNonEmptyContent(v),
+    )
+  }
+  return false
+}
+
+const formatFieldValue = (raw: unknown): string | null => {
+  if (raw === null || raw === undefined) return null
+  if (raw instanceof Date) {
+    return Number.isNaN(raw.getTime()) ? null : raw.toISOString().slice(0, 10)
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (trimmed.length === 0 || DATA_URI_PATTERN.test(trimmed)) return null
+    return truncateString(trimmed)
   }
   if (typeof raw === 'number') {
     return Number.isFinite(raw) ? String(raw) : null
@@ -58,19 +97,26 @@ const formatFieldValue = (raw: unknown): string | null => {
     return raw ? 'Yes' : 'No'
   }
   if (Array.isArray(raw)) {
+    if (raw.length === 0) return null
+    const hasObjectItems = raw.some((item) => item !== null && typeof item === 'object' && !(item instanceof Date))
+    if (hasObjectItems) {
+      const nonEmptyCount = raw.filter((item) => hasNonEmptyContent(item)).length
+      if (nonEmptyCount === 0) return null
+      return `${nonEmptyCount} ${nonEmptyCount === 1 ? 'item' : 'items'}`
+    }
     const items = raw
       .map((item) => formatFieldValue(item))
       .filter((item): item is string => item !== null)
-    return items.length > 0 ? items.join(', ') : null
+    return items.length > 0 ? truncateString(items.join(', ')) : null
   }
   if (typeof raw === 'object') {
-    const entries = Object.entries(raw as Record<string, unknown>).filter(
-      ([, v]) => v !== null && v !== undefined && v !== '',
+    const nonEmptyEntries = Object.entries(raw as Record<string, unknown>).filter(
+      ([k, v]) => !isExcludedKey(k) && hasNonEmptyContent(v),
     )
-    if (entries.length === 0) return null
-    return JSON.stringify(raw)
+    if (nonEmptyEntries.length === 0) return null
+    return `${nonEmptyEntries.length} ${nonEmptyEntries.length === 1 ? 'field' : 'fields'}`
   }
-  return String(raw)
+  return truncateString(String(raw))
 }
 
 export const extractEntitySummaryFields = (
@@ -80,7 +126,7 @@ export const extractEntitySummaryFields = (
 
   const fields: EntitySummaryField[] = []
   for (const [key, raw] of Object.entries(data)) {
-    if (isInternalKey(key)) continue
+    if (isExcludedKey(key)) continue
     const value = formatFieldValue(raw)
     if (value === null) continue
     fields.push({

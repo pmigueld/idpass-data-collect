@@ -211,6 +211,11 @@ a:hover {
   outline-offset: var(--focus-outline-offset);
 }
 
+/* Flex truncation utility (not provided by Vuetify 4) */
+.min-width-0 {
+  min-width: 0;
+}
+
 /* Selection */
 ::selection {
   background-color: var(--brand-100);

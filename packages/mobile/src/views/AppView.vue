@@ -142,9 +142,9 @@ const statusColor = computed(() => {
 })
 
 const stats = computed(() => [
-  { label: 'Synced', value: statsSummary.value.synced, hint: 'records available', color: 'success' },
-  { label: 'Pending', value: statsSummary.value.pending, hint: 'waiting to sync', color: 'warning' },
-  { label: 'Records', value: allSubmissions.value.length, hint: 'collected so far', color: 'info' },
+  { label: 'Synced', value: statsSummary.value.synced },
+  { label: 'Pending', value: statsSummary.value.pending },
+  { label: 'Records', value: allSubmissions.value.length },
 ])
 
 const formByName = computed(
@@ -373,12 +373,9 @@ watch(filterChips, (chips) => {
   <v-container v-if="tenantapp" fluid class="pa-3 app-view">
     <v-card elevation="1" class="mb-3 app-header-card">
       <v-card-text class="pa-3">
-        <div class="d-flex justify-space-between align-center ga-2">
-          <div class="d-flex align-center ga-2 min-width-0 flex-grow-1">
+        <div class="d-flex flex-wrap justify-space-between align-center ga-2">
+          <div class="min-width-0 flex-grow-1">
             <div class="text-subtitle-1 font-weight-bold text-truncate">{{ tenantapp.name }}</div>
-            <v-chip size="x-small" color="primary" variant="tonal" class="flex-shrink-0">
-              {{ formattedVersion }}
-            </v-chip>
           </div>
           <div class="d-flex align-center ga-1 flex-shrink-0">
             <v-btn
@@ -412,7 +409,7 @@ watch(filterChips, (chips) => {
 
         <div class="mt-2 d-flex flex-wrap align-center ga-2">
           <v-chip
-            size="x-small"
+            size="small"
             :color="statusColor"
             variant="tonal"
             :prepend-icon="
@@ -424,6 +421,9 @@ watch(filterChips, (chips) => {
             "
           >
             {{ statusLabel }}
+          </v-chip>
+          <v-chip size="small" color="primary" variant="tonal">
+            {{ formattedVersion }}
           </v-chip>
           <SyncScopeBadge :app-id="appId" />
         </div>
