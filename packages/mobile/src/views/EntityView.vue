@@ -21,8 +21,9 @@
 import { useDatabase } from '@/database'
 import { TenantAppData } from '@/schemas/tenantApp.schema'
 import { EntityForm } from '@/utils/formIoUtils'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { usePageTitle } from '@/composables/usePageTitle'
 import {
   useEntitySubmissions,
   type SubmissionRecord,
@@ -31,6 +32,7 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const { setPageTitle, resetPageTitle } = usePageTitle()
 const database = useDatabase()
 const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
@@ -78,6 +80,7 @@ onMounted(async () => {
     entityForm.value = tenantapp.value.entityForms.find(
       (entity) => entity.name === route.params.entity
     )
+    setPageTitle(entityForm.value?.title ?? null)
 
     await loadAllSubmissions()
 
@@ -108,6 +111,10 @@ onMounted(async () => {
     console.error('Error loading entity list:', error)
     navigateToParent()
   }
+})
+
+onUnmounted(() => {
+  resetPageTitle()
 })
 
 const statusConfig = (status: SubmissionStatus) => {

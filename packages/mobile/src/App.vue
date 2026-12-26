@@ -21,24 +21,45 @@
 
 <script setup lang="ts">
 import { RouterView, useRoute, useRouter } from 'vue-router'
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import Claim169ScannerOverlay from '@/components/Claim169ScannerOverlay.vue'
 import InjiVerifyOverlay from '@/components/InjiVerifyOverlay.vue'
 import LockScreen from '@/components/LockScreen.vue'
 import AppSnackbar from '@/components/AppSnackbar.vue'
 import { AppLockService } from '@/services/AppLockService'
-import { useNetworkStatus } from '@/composables/useNetworkStatus'
+import { useSyncStatus } from '@/composables/useSyncStatus'
+import { DEFAULT_APP_TITLE, usePageTitle } from '@/composables/usePageTitle'
 
 const route = useRoute()
 const router = useRouter()
-const { isOffline } = useNetworkStatus()
+const {
+  label: syncStatusLabel,
+  color: syncStatusColor,
+  icon: syncStatusIcon,
+  ariaLabel: syncStatusAriaLabel,
+} = useSyncStatus()
+const { pageTitle, resetPageTitle } = usePageTitle()
 
 onMounted(async () => {
   await AppLockService.init()
 })
 
-const hiddenNavRoutes = ['login', 'app-login', 'oidc-login', 'callback']
+watch(
+  () => route.fullPath,
+  () => {
+    resetPageTitle()
+  }
+)
+
+const hiddenNavRoutes = ['login', 'app-login', 'oidc-login', 'callback', 'entity-new', 'entity-edit']
 const rootRoutes = ['home', 'tools', 'settings']
+
+const appBarTitle = computed(() => {
+  if (pageTitle.value) return pageTitle.value
+  const metaTitle = route.meta?.title
+  if (typeof metaTitle === 'string' && metaTitle.trim()) return metaTitle
+  return DEFAULT_APP_TITLE
+})
 
 const showBottomNav = computed(() => {
   return !hiddenNavRoutes.includes(route.name as string)
@@ -85,18 +106,20 @@ const activeTab = computed(() => {
         @click="onGlobalBack"
       />
       <v-app-bar-title class="text-subtitle-1 font-weight-bold">
-        ID PASS DataCollect
+        {{ appBarTitle }}
       </v-app-bar-title>
       <template #append>
-        <v-chip
-          v-if="isOffline"
-          color="warning"
-          size="small"
-          variant="tonal"
-          prepend-icon="mdi-wifi-off"
-        >
-          Offline
-        </v-chip>
+        <div aria-live="polite" class="mr-2">
+          <v-chip
+            :color="syncStatusColor"
+            size="small"
+            variant="tonal"
+            :prepend-icon="syncStatusIcon"
+            :aria-label="syncStatusAriaLabel"
+          >
+            {{ syncStatusLabel }}
+          </v-chip>
+        </div>
       </template>
     </v-app-bar>
 

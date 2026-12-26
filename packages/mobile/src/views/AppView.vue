@@ -23,10 +23,11 @@ import { EntityForm } from '@/utils/formIoUtils'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTenantStore } from '@/store/tenant'
-import { isOnline, onNetworkChange } from '@/utils/networkUtils'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useSyncService } from '@/store/syncService'
+import { useSyncStatus } from '@/composables/useSyncStatus'
+import { usePageTitle } from '@/composables/usePageTitle'
 import SyncScopeBadge from '@/components/SyncScopeBadge.vue'
 import EntityTypeFilter, { type EntityTypeChip } from '@/components/EntityTypeFilter.vue'
 import NewEntitySheet, { type NewEntityFormOption } from '@/components/NewEntitySheet.vue'
@@ -47,12 +48,12 @@ const router = useRouter()
 
 const tenantapp = ref<TenantAppData>()
 const topLevelForms = ref<EntityForm[]>([])
-const isOffline = ref(false)
 const tenantStore = useTenantStore()
 const claim169Config = useClaim169Config()
 const syncService = useSyncService()
+const { isOffline, updateNetworkStatus } = useSyncStatus()
+const { setPageTitle, resetPageTitle } = usePageTitle()
 const { submissions: allSubmissions, load: loadAllSubmissions } = useEntitySubmissions()
-let networkCleanup: (() => void) | null = null
 const { showError, showSuccess } = useSnackbar()
 const { handleError, handleAuthError } = useErrorHandler(route.params.id as string)
 
@@ -79,18 +80,18 @@ const syncWithErrorHandling = async (): Promise<boolean> => {
   return success
 }
 
-onMounted(async () => {
-  isOffline.value = !(await isOnline())
+watch(isOffline, (offline, wasOffline) => {
+  if (wasOffline && !offline && !syncService.isSynced) {
+    syncWithErrorHandling()
+  }
+})
 
-  networkCleanup = onNetworkChange((online) => {
-    isOffline.value = !online
-    if (online && !syncService.isSynced) {
-      syncWithErrorHandling()
-    }
-  })
+onMounted(async () => {
+  await updateNetworkStatus()
 
   const tenant = await tenantStore.getTenant(appId.value)
   tenantapp.value = tenant
+  setPageTitle(tenant.name)
   topLevelForms.value = tenantapp.value.entityForms.filter((entity) => !entity.dependsOn)
 
   await loadAllSubmissions()
@@ -105,9 +106,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  if (networkCleanup) {
-    networkCleanup()
-  }
+  resetPageTitle()
 })
 
 const onLogout = async () => {
@@ -127,19 +126,6 @@ const onSync = async () => {
 }
 
 const formattedVersion = computed(() => `v${tenantapp.value?.version ?? '—'}`)
-
-const statusLabel = computed(() => {
-  if (isOffline.value) return 'Offline mode'
-  if (syncService.isSyncing) return 'Syncing...'
-  if (syncService.isSynced) return 'Synced'
-  return 'Pending sync'
-})
-
-const statusColor = computed(() => {
-  if (isOffline.value) return 'warning'
-  if (syncService.isSynced) return 'success'
-  return 'info'
-})
 
 const stats = computed(() => [
   { label: 'Synced', value: statsSummary.value.synced, hint: 'records available', color: 'success' },
@@ -404,20 +390,6 @@ watch(filterChips, (chips) => {
           <v-chip size="small" color="primary" variant="tonal">{{ formattedVersion }}</v-chip>
         </div>
         <div class="mt-3 d-flex flex-wrap ga-2">
-          <v-chip
-            size="small"
-            :color="statusColor"
-            variant="tonal"
-            :prepend-icon="
-              isOffline
-                ? 'mdi-wifi-off'
-                : syncService.isSynced
-                ? 'mdi-check-circle'
-                : 'mdi-sync'
-            "
-          >
-            {{ statusLabel }}
-          </v-chip>
           <SyncScopeBadge :app-id="appId" />
         </div>
       </v-card-text>
@@ -453,6 +425,7 @@ watch(filterChips, (chips) => {
         color="secondary"
         variant="flat"
         size="default"
+        aria-label="Scan Claim-169 QR to find individual"
         :title="'Scan Claim-169 to verify identity and jump to the record'"
         @click="onQuickScan"
       />

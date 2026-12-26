@@ -27,19 +27,43 @@ import FormioWrapper from '@/components/FormioWrapper.vue'
 import { SyncLevel, FormClassifier } from '@idpass/data-collect-core'
 import { v4 as uuidv4 } from 'uuid'
 import { onMounted, onUnmounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useInjiVerification } from '@/composables/useInjiVerification'
+import { usePageTitle } from '@/composables/usePageTitle'
 
 const route = useRoute()
 const router = useRouter()
+const { setPageTitle, resetPageTitle } = usePageTitle()
 const database = useDatabase()
 const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
 const storedEntityData = ref<unknown>()
 const formio = ref<unknown>()
+const isDirty = ref(false)
+const isSubmitting = ref(false)
 const inji = useInjiVerification()
 
-onUnmounted(() => inji.reset())
+onUnmounted(() => {
+  inji.reset()
+  resetPageTitle()
+})
+
+onBeforeRouteLeave(() => {
+  if (isDirty.value && !isSubmitting.value) {
+    return window.confirm('You have unsaved changes. Leave without saving?')
+  }
+  return true
+})
+
+const onFormChange = (event?: { changed?: unknown }) => {
+  if (event?.changed) {
+    isDirty.value = true
+  }
+}
+
+const onCancel = () => {
+  router.back()
+}
 
 const navigateToDetail = () => {
   const appId = route.params.id as string
@@ -70,6 +94,7 @@ onMounted(async () => {
       return
     }
 
+    setPageTitle(entityForm.value.title ? `Edit ${entityForm.value.title}` : null)
     formio.value = entityForm.value.formio
 
     const entityData = await store.searchEntities([{ guid: route.params.guid }])
@@ -109,30 +134,37 @@ onMounted(async () => {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const onSubmit = async (submission: any) => {
-  const entityGuid = route.params.guid
-  const formDefs = tenantapp.value.entityForms.map((f: EntityForm) => ({
-    name: f.name,
-    dependsOn: f.dependsOn,
-  }))
-  const classification = FormClassifier.classifyForm(entityForm.value.name, formDefs)
+  isSubmitting.value = true
+  try {
+    const entityGuid = route.params.guid
+    const formDefs = tenantapp.value.entityForms.map((f: EntityForm) => ({
+      name: f.name,
+      dependsOn: f.dependsOn,
+    }))
+    const classification = FormClassifier.classifyForm(entityForm.value.name, formDefs)
 
-  await store.submitForm({
-    guid: uuidv4(),
-    entityGuid: entityGuid as string,
-    type: classification.updateEventType,
-    data: {
-      ...submission.data,
-      ...(inji.serializeForSave() ?? {}),
-      entityName: entityForm.value.name,
-      _displayName: entityForm.value.nameField
-        ? (submission.data[entityForm.value.nameField] as string | undefined) || entityGuid
-        : (submission.data.name as string | undefined) || entityGuid,
-    },
-    timestamp: new Date().toISOString(),
-    userId: 'admin',
-    syncLevel: SyncLevel.LOCAL
-  })
-  navigateToDetail()
+    await store.submitForm({
+      guid: uuidv4(),
+      entityGuid: entityGuid as string,
+      type: classification.updateEventType,
+      data: {
+        ...submission.data,
+        ...(inji.serializeForSave() ?? {}),
+        entityName: entityForm.value.name,
+        _displayName: entityForm.value.nameField
+          ? (submission.data[entityForm.value.nameField] as string | undefined) || entityGuid
+          : (submission.data.name as string | undefined) || entityGuid,
+      },
+      timestamp: new Date().toISOString(),
+      userId: 'admin',
+      syncLevel: SyncLevel.LOCAL
+    })
+    isDirty.value = false
+    navigateToDetail()
+  } catch (error) {
+    isSubmitting.value = false
+    throw error
+  }
 }
 
 const onFormError = (error: unknown) => {
@@ -141,9 +173,9 @@ const onFormError = (error: unknown) => {
 </script>
 
 <template>
-  <v-container v-if="storedEntityData" fluid class="pa-4">
+  <v-container v-if="storedEntityData" fluid class="pa-2 pa-sm-4">
     <v-card elevation="0" class="form-shell">
-      <v-card-text class="px-5 pt-5 pb-2">
+      <v-card-text class="px-3 px-sm-5 pt-4 pb-2">
         <div class="d-flex align-center justify-space-between ga-3">
           <div class="form-title-block">
             <h2 class="form-title">Edit: {{ entityForm?.title }}</h2>
@@ -159,15 +191,19 @@ const onFormError = (error: unknown) => {
           </v-chip>
         </div>
       </v-card-text>
-      <v-divider class="mx-5" />
-      <v-card-text class="px-5 pt-4 pb-5">
+      <v-divider class="mx-3 mx-sm-5" />
+      <v-card-text class="px-3 px-sm-5 pt-3 pb-4">
         <FormioWrapper
           :form="formio"
           :submission="{ data: storedEntityData }"
+          @change="onFormChange"
           @submit="onSubmit"
           @error="onFormError"
         />
       </v-card-text>
+      <v-card-actions class="px-3 px-sm-5 pb-4 pt-0">
+        <v-btn variant="text" @click="onCancel">Cancel</v-btn>
+      </v-card-actions>
     </v-card>
   </v-container>
 </template>

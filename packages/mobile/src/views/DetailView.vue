@@ -22,14 +22,16 @@ import { useDatabase } from '@/database'
 import { TenantAppData } from '@/schemas/tenantApp.schema'
 import { store } from '@/store'
 import { EntityForm, Program } from '@/utils/formIoUtils'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { usePageTitle } from '@/composables/usePageTitle'
 import { v4 as uuidv4 } from 'uuid'
 import type { FormSubmission, EntityDoc } from '@idpass/data-collect-core'
 import { SyncLevel } from '@idpass/data-collect-core'
 
 const route = useRoute()
 const router = useRouter()
+const { setPageTitle, resetPageTitle } = usePageTitle()
 const database = useDatabase()
 const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
@@ -232,10 +234,15 @@ onMounted(async () => {
     events.value = allEvents
       .filter((event) => event.entityGuid === route.params.guid)
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+    setPageTitle(String(getEntityName()))
   } catch (error) {
     console.error('Error loading entity detail:', error)
     navigateToEntityList()
   }
+})
+
+onUnmounted(() => {
+  resetPageTitle()
 })
 
 const formatEventType = (type: string) => {
@@ -294,7 +301,12 @@ const getEntityName = () => {
                 :color="claim169Provenance.expired ? 'warning' : 'success'"
                 variant="tonal"
                 prepend-icon="mdi-shield-check"
+                role="button"
+                tabindex="0"
+                :aria-label="`View Claim-169 verification details for ${issuerShort(claim169Provenance.verifiedBy)}`"
                 @click="showProvenanceDialog = true"
+                @keydown.enter="showProvenanceDialog = true"
+                @keydown.space.prevent="showProvenanceDialog = true"
                 style="cursor: pointer"
               >
                 Verified by {{ issuerShort(claim169Provenance.verifiedBy) }}
@@ -306,7 +318,12 @@ const getEntityName = () => {
                 :color="injiVerifications.some((v) => v.expired) ? 'warning' : 'success'"
                 variant="tonal"
                 prepend-icon="mdi-certificate-outline"
+                role="button"
+                tabindex="0"
+                :aria-label="`View ${injiVerifications.length} credential-verified field details`"
                 @click="showInjiDialog = true"
+                @keydown.enter="showInjiDialog = true"
+                @keydown.space.prevent="showInjiDialog = true"
                 style="cursor: pointer"
               >
                 {{ injiVerifications.length }} field{{ injiVerifications.length > 1 ? 's' : '' }} verified

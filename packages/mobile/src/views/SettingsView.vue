@@ -22,13 +22,13 @@ import { ref } from 'vue'
 import { Clipboard } from '@capacitor/clipboard'
 import { useDatabase } from '@/database'
 import { SecureStorageService } from '@/services/SecureStorageService'
-import { useNetworkStatus } from '@/composables/useNetworkStatus'
+import { useSyncStatus } from '@/composables/useSyncStatus'
 import { useSyncService } from '@/store/syncService'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 
 const isDevelop = import.meta.env.DEV && import.meta.env.VITE_DEVELOP === 'true'
 const database = useDatabase()
-const { isOffline } = useNetworkStatus()
+const { isOffline, state: syncState, label: syncStatusLabel } = useSyncStatus()
 const syncService = useSyncService()
 const { handleAuthError } = useErrorHandler()
 
@@ -101,12 +101,12 @@ const devHandleClickClearData = async () => {
           <span
             class="settings-row-value"
             :class="{
-              'settings-row-value--ok': syncService.isSynced && !syncService.isSyncing,
-              'settings-row-value--warn': syncService.isSyncing,
-              'settings-row-value--danger': !!syncService.lastSyncError
+              'settings-row-value--ok': syncState === 'synced',
+              'settings-row-value--warn': syncState === 'syncing' || syncState === 'offline' || syncState === 'pending',
+              'settings-row-value--danger': syncState === 'error'
             }"
           >
-            {{ syncService.isSyncing ? 'Syncing...' : syncService.lastSyncError ? 'Error' : syncService.isSynced ? 'Up to date' : 'Pending' }}
+            {{ syncStatusLabel }}
           </span>
         </div>
         <div class="settings-divider"></div>
