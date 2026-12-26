@@ -11,5 +11,5 @@ TODO
 ### basic-usage/
 A simple example showing how to integrate ID PASS DataCollect in a web application.
 
-### external-sync/ (Coming Soon)
-Examples of setting up external synchronization with different adapters.
+### [pull-sync/](./pull-sync/README.md)
+A 2-cycle external pull sync walkthrough and automated script using the built-in Mock Registry (`examples/mock-server`) and `@idpass/adapter-mock`.
