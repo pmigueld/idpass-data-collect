@@ -20,17 +20,23 @@
 import {
   createLogger,
   EntityType,
+  SyncLevel,
   type AdapterDescriptor,
   type EntityDoc,
   type EntityPair,
   type EntityPushPayload,
   type EventStore,
   type ExternalSyncAdapterV2,
+  type GroupDoc,
   type HealthCheckResult,
+  type IdentifierRecord,
+  type MembershipRecord,
+  type RecordDoc,
   type SyncError,
   type SyncResult,
 } from "@idpass/data-collect-core";
 import { EventApplierService } from "@idpass/data-collect-core";
+import { v4 as uuidv4 } from "uuid";
 import { mockConfigSchema, type MockConfig } from "./config";
 import {
   AuthError,
@@ -41,8 +47,12 @@ import {
   PreconditionFailedError,
   RetryableError,
 } from "./MockRegistryClient";
-import { personToFormSubmission } from "./pullTransformers/personToFormSubmission";
+import {
+  MOCK_SYNC_USER_ID,
+  personToFormSubmission,
+} from "./pullTransformers/personToFormSubmission";
 import { groupToFormSubmission } from "./pullTransformers/groupToFormSubmission";
+import { enrollmentToFormSubmission } from "./pullTransformers/enrollmentToFormSubmission";
 import {
   individualToPersonCreate,
   individualToPersonUpdate,
@@ -51,6 +61,11 @@ import {
   groupToGroupCreate,
   groupToGroupUpdate,
 } from "./pushTransformers/groupToGroup";
+import {
+  recordToEnrollmentCreate,
+  recordToEnrollmentUpdate,
+} from "./pushTransformers/recordToEnrollment";
+import type { Group, Identifier, Membership } from "./types";
 
 const log = createLogger("adapter-mock:v2");
 
@@ -60,6 +75,17 @@ const DEFAULT_PAGE_SIZE = 100;
 /** Safety cap on pagination loops to prevent infinite loops on misbehaving servers. */
 const MAX_PAGES = 10_000;
 
+function toIdentifierRecords(identifiers?: Identifier[]): IdentifierRecord[] {
+  if (!Array.isArray(identifiers)) return [];
+  return identifiers
+    .filter((id) => !!id && id.identifier_type !== "system_id" && !!id.identifier_value)
+    .map((id) => ({
+      type: id.identifier_type,
+      value: id.identifier_value,
+      expiryDate: null,
+    }));
+}
+
 /**
  * Mock Registry V2 sync adapter.
  *
@@ -67,16 +93,6 @@ const MAX_PAGES = 10_000;
  * (`examples/mock-server`). Uses the same protocol the production adapters
  * follow (OAuth2 + REST + optimistic concurrency) so it works as a reference
  * implementation for new adapters.
- *
- * Sync protocol:
- * - `pull(since?)` fetches persons + groups updated after `since`, paginates,
- *   transforms each record to a FormSubmission, and feeds them through
- *   `EventApplierService.submitForm`.
- * - `push([])` reads the push watermark from EventStore, fetches modified
- *   entities via `entityStore.getModifiedEntitiesSince`, filters out entities
- *   whose only recent change was an external pull (stale filter), and POSTs
- *   new records or PATCHes existing ones. On 412 conflicts, the entity is
- *   skipped (non-retryable, not failed).
  */
 export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
   private config: MockConfig | null = null;
@@ -92,7 +108,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
   descriptor(): AdapterDescriptor {
     return {
       type: "mock",
-      version: "2.0.0",
+      version: "2.1.0",
       capabilities: ["push", "pull"],
       configSchema: mockConfigSchema,
     };
@@ -112,6 +128,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       clientId: this.config.clientId,
       clientSecret: this.config.clientSecret,
       timeout: this.config.timeout,
+      useJsonLd: this.config.useJsonLd,
     });
 
     log.info({ baseUrl: this.config.url }, "Mock registry adapter initialized");
@@ -125,10 +142,15 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     const startTime = Date.now();
     try {
       const result = await this.client.health();
+      const healthy =
+        (result.status === "ok" || result.status === "healthy") &&
+        result.db !== "error";
       return {
-        healthy: result.status === "ok" || result.status === "healthy",
+        healthy,
         latency: Date.now() - startTime,
-        message: `Mock registry reports status=${result.status}`,
+        message: `Mock registry reports status=${result.status}${
+          result.db ? `, db=${result.db}` : ""
+        }`,
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -161,7 +183,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     let failed = 0;
     let skipped = 0;
 
-    // Persons
+    // 1. Persons first so group memberships & enrollments can resolve person GUIDs.
     try {
       const r = await this.pullPersons(effectiveSince);
       pulled += r.pulled;
@@ -173,7 +195,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       errors.push(this.toSyncError(error, "PULL_PERSONS_FAILED"));
     }
 
-    // Groups
+    // 2. Groups + GroupMembership reconciliation.
     try {
       const r = await this.pullGroups(effectiveSince);
       pulled += r.pulled;
@@ -183,6 +205,22 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     } catch (error) {
       failed++;
       errors.push(this.toSyncError(error, "PULL_GROUPS_FAILED"));
+    }
+
+    // 3. Enrollments (linked to resolved person/group beneficiary GUIDs).
+    try {
+      const r = await this.pullEnrollments(effectiveSince);
+      pulled += r.pulled;
+      failed += r.failed;
+      skipped += r.skipped;
+      errors.push(...r.errors);
+    } catch (error) {
+      failed++;
+      errors.push(this.toSyncError(error, "PULL_ENROLLMENTS_FAILED"));
+    }
+
+    if (failed === 0) {
+      await this.eventStore.setLastPullExternalSyncTimestamp(new Date().toISOString());
     }
 
     return {
@@ -235,16 +273,14 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         }
 
         try {
-          // The server-issued UUID is the stable external identifier used for
-          // round-trip reconciliation. See personToFormSubmission for why.
           const externalId = person.uuid;
-
           const existing = await entityStore.getEntityByExternalId(externalId);
           const formSubmission = personToFormSubmission(
             person,
             config.identifierScheme,
-            config.identifierType,
+            config.dcIdentifierType,
             existing?.guid,
+            config.fieldMappings,
           );
 
           if (!formSubmission) {
@@ -253,6 +289,15 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
           }
 
           await this.eventApplierService.submitForm(formSubmission);
+
+          // Persist structured EntityDoc.identifiers if present
+          const identifierRecords = toIdentifierRecords(person.identifiers);
+          if (identifierRecords.length > 0) {
+            await this.attachEntityMetadata(formSubmission.entityGuid, {
+              identifiers: identifierRecords,
+            });
+          }
+
           pulled++;
         } catch (error) {
           failed++;
@@ -311,16 +356,14 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         }
 
         try {
-          // The server-issued UUID is the stable external identifier used for
-          // round-trip reconciliation. See groupToFormSubmission for why.
           const externalId = group.uuid;
-
           const existing = await entityStore.getEntityByExternalId(externalId);
           const formSubmission = groupToFormSubmission(
             group,
             config.identifierScheme,
-            config.identifierType,
+            config.dcIdentifierType,
             existing?.guid,
+            config.fieldMappings,
           );
 
           if (!formSubmission) {
@@ -329,6 +372,15 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
           }
 
           await this.eventApplierService.submitForm(formSubmission);
+          await this.reconcilePulledGroupMemberships(formSubmission.entityGuid, group);
+
+          const identifierRecords = toIdentifierRecords(group.identifiers);
+          if (identifierRecords.length > 0) {
+            await this.attachEntityMetadata(formSubmission.entityGuid, {
+              identifiers: identifierRecords,
+            });
+          }
+
           pulled++;
         } catch (error) {
           failed++;
@@ -346,6 +398,190 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     }
 
     return { pulled, failed, skipped, errors };
+  }
+
+  private async reconcilePulledGroupMemberships(
+    groupGuid: string,
+    group: Group,
+  ): Promise<void> {
+    if (!Array.isArray(group.memberships) || group.memberships.length === 0) {
+      return;
+    }
+
+    const entityStore = this.eventApplierService.getEntityStore();
+    const pair = await entityStore.getEntity(groupGuid);
+    if (!pair || pair.modified.type !== EntityType.Group) {
+      return;
+    }
+
+    const currentGroup = pair.modified as GroupDoc;
+    const currentMemberIds = new Set(currentGroup.memberIds ?? []);
+    const membershipRecords: MembershipRecord[] = [];
+
+    for (const m of group.memberships) {
+      if (!m.person_uuid) continue;
+      const memberEntity = await entityStore.getEntityByExternalId(m.person_uuid);
+      if (!memberEntity) continue;
+
+      const endedAt = m.ended_at ?? m.end_date ?? null;
+      const startedAt = m.joined_at ?? m.start_date;
+
+      if (endedAt) {
+        if (currentMemberIds.has(memberEntity.guid)) {
+          await this.eventApplierService.submitForm({
+            guid: uuidv4(),
+            entityGuid: groupGuid,
+            type: "remove-member",
+            data: { memberId: memberEntity.guid },
+            timestamp: group.updated_at ?? new Date().toISOString(),
+            userId: MOCK_SYNC_USER_ID,
+            syncLevel: SyncLevel.EXTERNAL,
+          });
+          currentMemberIds.delete(memberEntity.guid);
+        }
+      } else {
+        if (!currentMemberIds.has(memberEntity.guid)) {
+          await this.eventApplierService.submitForm({
+            guid: uuidv4(),
+            entityGuid: groupGuid,
+            type: "add-member",
+            data: {
+              members: [
+                {
+                  guid: memberEntity.guid,
+                  type: EntityType.Individual,
+                },
+              ],
+            },
+            timestamp: group.updated_at ?? new Date().toISOString(),
+            userId: MOCK_SYNC_USER_ID,
+            syncLevel: SyncLevel.EXTERNAL,
+          });
+          currentMemberIds.add(memberEntity.guid);
+        }
+        membershipRecords.push({
+          individualGuid: memberEntity.guid,
+          membershipTypes: m.role ? [m.role] : [],
+          startDate: startedAt ?? group.created_at ?? new Date().toISOString(),
+          endDate: endedAt ?? null,
+        });
+      }
+    }
+
+    // Persist membershipRecords and align initial with modified so the pulled
+    // group is not immediately treated as locally modified on next push.
+    const refreshed = await entityStore.getEntity(groupGuid);
+    if (refreshed && refreshed.modified.type === EntityType.Group) {
+      const updatedGroup: GroupDoc = {
+        ...(refreshed.modified as GroupDoc),
+        membershipRecords,
+      };
+      await entityStore.saveEntity(updatedGroup, updatedGroup);
+    }
+  }
+
+  private async pullEnrollments(since?: string): Promise<{
+    pulled: number;
+    failed: number;
+    skipped: number;
+    errors: SyncError[];
+  }> {
+    const client = this.client!;
+    const entityStore = this.eventApplierService.getEntityStore();
+
+    let offset = 0;
+    let pulled = 0;
+    let failed = 0;
+    let skipped = 0;
+    const errors: SyncError[] = [];
+
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const response = await client.listEnrollments({
+        updatedSince: since,
+        limit: DEFAULT_PAGE_SIZE,
+        offset,
+      });
+
+      if (!response || !Array.isArray(response.items)) {
+        break;
+      }
+      if (response.items.length === 0) {
+        break;
+      }
+
+      for (const enrollment of response.items) {
+        if (!enrollment || !enrollment.uuid) {
+          skipped++;
+          continue;
+        }
+
+        try {
+          const existing = await entityStore.getEntityByExternalId(enrollment.uuid);
+          const beneficiary = await entityStore.getEntityByExternalId(
+            enrollment.beneficiary_uuid,
+          );
+          const formSubmission = enrollmentToFormSubmission(
+            enrollment,
+            beneficiary?.guid,
+            existing?.guid,
+          );
+
+          if (!formSubmission) {
+            skipped++;
+            continue;
+          }
+
+          await this.eventApplierService.submitForm(formSubmission);
+
+          // Ensure externalId and identifiers are stored on the RecordDoc
+          const identifierRecords = toIdentifierRecords(enrollment.identifiers);
+          await this.attachEntityMetadata(formSubmission.entityGuid, {
+            externalId: enrollment.uuid,
+            ...(identifierRecords.length > 0 ? { identifiers: identifierRecords } : {}),
+          });
+
+          pulled++;
+        } catch (error) {
+          failed++;
+          errors.push(this.toSyncError(error, "PULL_ENROLLMENT_FAILED"));
+        }
+      }
+
+      if (response.next_offset === null || response.next_offset === undefined) {
+        break;
+      }
+      if (response.items.length < DEFAULT_PAGE_SIZE) {
+        break;
+      }
+      offset = response.next_offset;
+    }
+
+    return { pulled, failed, skipped, errors };
+  }
+
+  /**
+   * Attach metadata (`externalId`, `identifiers`) onto a pulled entity while
+   * keeping `initial` aligned with `modified` when the entity has no local
+   * divergence, so the push stale-filter still recognizes it as already synced.
+   */
+  private async attachEntityMetadata(
+    entityGuid: string,
+    patch: { externalId?: string; identifiers?: IdentifierRecord[] },
+  ): Promise<void> {
+    const entityStore = this.eventApplierService.getEntityStore();
+    const pair = await entityStore.getEntity(entityGuid);
+    if (!pair) return;
+
+    const updatedModified: EntityDoc = {
+      ...pair.modified,
+      ...(patch.externalId ? { externalId: patch.externalId } : {}),
+      ...(patch.identifiers ? { identifiers: patch.identifiers } : {}),
+    };
+
+    const wasSynced =
+      pair.initial !== null && pair.initial.version === pair.modified.version;
+    const updatedInitial = wasSynced ? updatedModified : pair.initial;
+    await entityStore.saveEntity(updatedInitial, updatedModified);
   }
 
   // ==================== Push ====================
@@ -376,6 +612,15 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       return true;
     });
 
+    // Order: Individuals -> Groups -> Enrollment Records so externalIds exist
+    // for group memberships and enrollment beneficiaries.
+    const orderRank = (type: EntityType): number => {
+      if (type === EntityType.Individual) return 0;
+      if (type === EntityType.Group) return 1;
+      return 2;
+    };
+    toSync.sort((a, b) => orderRank(a.modified.type) - orderRank(b.modified.type));
+
     let pushed = 0;
     let failed = 0;
     let skipped = 0;
@@ -395,9 +640,6 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       }
     }
 
-    // Only advance the push watermark when every entity pushed cleanly.
-    // Failed entities have lastUpdated from before this cycle — advancing
-    // would permanently exclude them from future push attempts.
     if (failed === 0) {
       await this.eventStore.setLastPushExternalSyncTimestamp(new Date().toISOString());
     }
@@ -413,10 +655,6 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     };
   }
 
-  /**
-   * Push a single entity. Returns "pushed" on success, "skipped" when a 412
-   * conflict was encountered (non-retryable, not a failure).
-   */
   private async pushEntity(
     pair: EntityPair,
   ): Promise<"pushed" | "skipped"> {
@@ -428,7 +666,14 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     }
 
     if (entity.type === EntityType.Group) {
-      return this.pushGroup(entity, externalId);
+      return this.pushGroup(entity as GroupDoc, externalId);
+    }
+
+    if (
+      entity.type === EntityType.Record &&
+      entity.data?.entityName === "enrollment"
+    ) {
+      return this.pushEnrollment(entity as RecordDoc, externalId);
     }
 
     log.warn({ type: entity.type, guid: entity.guid }, "Unsupported entity type, skipping");
@@ -442,14 +687,12 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     const client = this.client!;
 
     if (externalId) {
-      // PATCH existing — need current updated_at for If-Match precondition
       let ifMatch: string | undefined;
       try {
         const current = await client.getPerson(externalId);
         ifMatch = current?.updated_at;
       } catch (error) {
         if (error instanceof NotFoundError) {
-          // External side dropped it — fall back to create
           log.warn({ externalId, guid: entity.guid }, "Person not found remotely, re-creating");
           return this.createIndividualAndSaveId(entity);
         }
@@ -471,8 +714,6 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
           return "skipped";
         }
         if (error instanceof ConflictError) {
-          // 409 on PATCH: some other immutable conflict (e.g., duplicate
-          // identifier constraint). Retrying won't fix it.
           log.warn(
             { guid: entity.guid },
             "Person push skipped: remote reported 409 Conflict on update",
@@ -495,16 +736,13 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     const payload = individualToPersonCreate(
       entity,
       config.identifierScheme,
-      config.identifierType,
+      config.dcIdentifierType,
     );
     let created;
     try {
       created = await client.createPerson(payload);
     } catch (error) {
       if (error instanceof ConflictError) {
-        // 409 on create: the identifier already exists remotely. Retrying
-        // won't fix it — log (no PII: guid only) and treat as skipped so the
-        // watermark can still advance past other cleanly-pushed entities.
         log.warn(
           { guid: entity.guid },
           "Person push skipped: remote reported 409 Conflict on create",
@@ -521,16 +759,15 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
   }
 
   private async pushGroup(
-    entity: EntityDoc,
+    entity: GroupDoc,
     externalId?: string,
   ): Promise<"pushed" | "skipped"> {
     const client = this.client!;
 
     if (externalId) {
-      let ifMatch: string | undefined;
+      let current: Group;
       try {
-        const current = await client.getGroup(externalId);
-        ifMatch = current?.updated_at;
+        current = await client.getGroup(externalId);
       } catch (error) {
         if (error instanceof NotFoundError) {
           log.warn({ externalId, guid: entity.guid }, "Group not found remotely, re-creating");
@@ -539,6 +776,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         throw error;
       }
 
+      const ifMatch = current?.updated_at;
       if (!ifMatch) {
         log.warn({ externalId }, "Missing updated_at on fetched group, skipping PATCH");
         return "skipped";
@@ -547,7 +785,6 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       const patch = groupToGroupUpdate(entity);
       try {
         await client.updateGroup(externalId, patch, ifMatch);
-        return "pushed";
       } catch (error) {
         if (error instanceof PreconditionFailedError) {
           log.warn({ externalId, guid: entity.guid }, "Group push skipped: If-Match precondition failed");
@@ -562,13 +799,16 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         }
         throw error;
       }
+
+      await this.reconcilePushedGroupMemberships(externalId, entity, current.memberships ?? []);
+      return "pushed";
     }
 
     return this.createGroupAndSaveId(entity);
   }
 
   private async createGroupAndSaveId(
-    entity: EntityDoc,
+    entity: GroupDoc,
   ): Promise<"pushed" | "skipped"> {
     const config = this.config!;
     const client = this.client!;
@@ -576,9 +816,9 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     const payload = groupToGroupCreate(
       entity,
       config.identifierScheme,
-      config.identifierType,
+      config.dcIdentifierType,
     );
-    let created;
+    let created: Group;
     try {
       created = await client.createGroup(payload);
     } catch (error) {
@@ -594,20 +834,155 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
 
     if (created?.uuid) {
       await this.saveExternalIdToEntity(entity.guid, created.uuid);
+      await this.reconcilePushedGroupMemberships(created.uuid, entity, created.memberships ?? []);
     }
     return "pushed";
   }
 
-  /**
-   * Store the remote UUID on the DC entity so subsequent pushes use PATCH
-   * instead of creating duplicate records.
-   *
-   * Throws on persistence failure. The outer `pushEntity` catch will count
-   * the entity as `failed`, which prevents watermark advancement — this is
-   * correct behavior: if the remote record exists but DC lost the externalId
-   * pointer, the next push would create a duplicate on the remote side.
-   * Silencing this error guarantees a duplicate.
-   */
+  private async reconcilePushedGroupMemberships(
+    groupExternalId: string,
+    group: GroupDoc,
+    remoteMemberships: Membership[],
+  ): Promise<void> {
+    const client = this.client!;
+    const entityStore = this.eventApplierService.getEntityStore();
+
+    const localMemberIds = Array.isArray(group.memberIds) ? group.memberIds : [];
+    const localMemberExternalIds = new Set<string>();
+
+    for (const memberGuid of localMemberIds) {
+      const memberPair = await entityStore.getEntity(memberGuid);
+      const memberExtId =
+        memberPair?.modified.externalId ??
+        (memberPair?.modified.data?.externalId as string | undefined);
+      if (memberExtId) {
+        localMemberExternalIds.add(memberExtId);
+      }
+    }
+
+    const remoteActiveExternalIds = new Set<string>(
+      remoteMemberships
+        .filter((m) => !!m.person_uuid && !m.ended_at && !m.end_date)
+        .map((m) => m.person_uuid as string),
+    );
+
+    // Add local members missing remotely
+    for (const personExtId of localMemberExternalIds) {
+      if (!remoteActiveExternalIds.has(personExtId)) {
+        try {
+          await client.addMember(groupExternalId, personExtId);
+        } catch (error) {
+          if (!(error instanceof ConflictError)) {
+            throw error;
+          }
+        }
+      }
+    }
+
+    // Remove remote members no longer present locally
+    for (const personExtId of remoteActiveExternalIds) {
+      if (!localMemberExternalIds.has(personExtId)) {
+        try {
+          await client.removeMember(groupExternalId, personExtId);
+        } catch (error) {
+          if (!(error instanceof NotFoundError)) {
+            throw error;
+          }
+        }
+      }
+    }
+  }
+
+  private async pushEnrollment(
+    entity: RecordDoc,
+    externalId?: string,
+  ): Promise<"pushed" | "skipped"> {
+    const client = this.client!;
+
+    if (externalId) {
+      let ifMatch: string | undefined;
+      try {
+        const current = await client.getEnrollment(externalId);
+        ifMatch = current?.updated_at;
+      } catch (error) {
+        if (error instanceof NotFoundError) {
+          return this.createEnrollmentAndSaveId(entity);
+        }
+        throw error;
+      }
+
+      if (!ifMatch) {
+        return "skipped";
+      }
+
+      const patch = recordToEnrollmentUpdate(entity);
+      try {
+        await client.updateEnrollment(externalId, patch, ifMatch);
+        return "pushed";
+      } catch (error) {
+        if (error instanceof PreconditionFailedError || error instanceof ConflictError) {
+          return "skipped";
+        }
+        throw error;
+      }
+    }
+
+    return this.createEnrollmentAndSaveId(entity);
+  }
+
+  private async createEnrollmentAndSaveId(
+    entity: RecordDoc,
+  ): Promise<"pushed" | "skipped"> {
+    const config = this.config!;
+    const client = this.client!;
+    const entityStore = this.eventApplierService.getEntityStore();
+
+    let beneficiaryUuid = entity.data?.beneficiary_uuid as string | undefined;
+    let beneficiaryType = entity.data?.beneficiary_type as "person" | "group" | undefined;
+
+    const parentGuid = entity.parentEntityGuid ?? (entity.data?.parentId as string | undefined);
+    if (parentGuid && (!beneficiaryUuid || !beneficiaryType)) {
+      const parentPair = await entityStore.getEntity(parentGuid);
+      if (parentPair) {
+        beneficiaryUuid =
+          beneficiaryUuid ??
+          parentPair.modified.externalId ??
+          (parentPair.modified.data?.externalId as string | undefined);
+        beneficiaryType =
+          beneficiaryType ??
+          (parentPair.modified.type === EntityType.Group ? "group" : "person");
+      }
+    }
+
+    if (!beneficiaryUuid || !beneficiaryType) {
+      log.warn({ guid: entity.guid }, "Enrollment missing resolved beneficiary, skipping push");
+      return "skipped";
+    }
+
+    const payload = recordToEnrollmentCreate(
+      entity,
+      beneficiaryUuid,
+      beneficiaryType,
+      config.identifierScheme,
+      config.dcIdentifierType,
+    );
+
+    let created;
+    try {
+      created = await client.createEnrollment(payload);
+    } catch (error) {
+      if (error instanceof ConflictError) {
+        return "skipped";
+      }
+      throw error;
+    }
+
+    if (created?.uuid) {
+      await this.saveExternalIdToEntity(entity.guid, created.uuid);
+    }
+    return "pushed";
+  }
+
   private async saveExternalIdToEntity(
     entityGuid: string,
     externalId: string,
@@ -644,7 +1019,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     };
 
     try {
-      await entityStore.saveEntity(pair.initial, updated);
+      await entityStore.saveEntity(updated, updated);
     } catch (error) {
       log.error(
         { entityGuid, err: error instanceof Error ? error.message : String(error) },
@@ -687,18 +1062,13 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
 
   private isRetryable(error: unknown): boolean {
     if (error instanceof RetryableError) return true;
-    if (error instanceof AuthError) return true; // token cleared, next call re-auths
+    if (error instanceof AuthError) return true;
     if (error instanceof ConflictError) return false;
     if (error instanceof PreconditionFailedError) return false;
     if (error instanceof NotFoundError) return false;
     if (error instanceof NonRetryableError) return false;
-    // Unknown errors — be conservative and mark retryable so callers don't
-    // silently drop transient failures.
     return true;
   }
 }
 
-/**
- * Alias retained so default exports remain compatible with factory imports.
- */
 export default MockRegistrySyncAdapter;

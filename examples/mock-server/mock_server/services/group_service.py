@@ -62,10 +62,23 @@ class GroupService:
 
     async def create(self, payload: CreateGroup) -> Group:
         """Create a Group and auto-assign a system_id identifier."""
-        group = Group(name=payload.name, group_type=payload.group_type)
+        group = Group(
+            name=payload.name,
+            group_type=payload.group_type,
+            formation_date=payload.formation_date,
+            address=payload.address,
+        )
         self.session.add(group)
         await self.session.flush()
         await self.identifiers.auto_assign_system_id(group=group)
+        for ident in payload.identifiers:
+            await self.identifiers.add_group_identifier(
+                group.uuid,
+                identifier_type=ident.identifier_type,
+                identifier_value=ident.identifier_value,
+                identifier_scheme_id=ident.identifier_scheme_id,
+                identifier_scheme_name=ident.identifier_scheme_name,
+            )
         await self.session.refresh(group)
         return group
 

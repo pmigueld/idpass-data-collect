@@ -1,14 +1,15 @@
 {
   "id": "demo-mock-registry",
   "name": "Demo Mock Registry Sync",
-  "description": "Demo config that pulls/pushes against the mock registry reference server (examples/mock-server). Shows the DC external sync contract end-to-end without requiring OpenSPP.",
-  "version": "1.0.0",
+  "description": "Demo config that pulls/pushes against the mock registry reference server (examples/mock-server). Shows the DC external sync contract end-to-end with PublicSchema alignment without requiring OpenSPP.",
+  "version": "1.1.0",
   "entityForms": [
     {
       "id": "group",
       "name": "group",
       "title": "Household",
       "entityType": "group",
+      "nameField": "name",
       "formio": {
         "display": "form",
         "components": [
@@ -28,9 +29,25 @@
             "data": {
               "values": [
                 { "label": "Household", "value": "household" },
-                { "label": "Cooperative", "value": "cooperative" }
+                { "label": "Family", "value": "family" },
+                { "label": "Cooperative", "value": "cooperative" },
+                { "label": "Informal Group", "value": "informal_group" }
               ]
             }
+          },
+          {
+            "key": "formation_date",
+            "type": "datetime",
+            "input": true,
+            "label": "Formation Date",
+            "format": "yyyy-MM-dd",
+            "enableTime": false
+          },
+          {
+            "key": "address",
+            "type": "textfield",
+            "input": true,
+            "label": "Address"
           }
         ]
       }
@@ -40,6 +57,7 @@
       "name": "individual",
       "title": "Individual",
       "entityType": "individual",
+      "nameField": "given_name",
       "formio": {
         "display": "form",
         "components": [
@@ -55,6 +73,12 @@
             "type": "textfield",
             "input": true,
             "label": "Family Name"
+          },
+          {
+            "key": "preferred_name",
+            "type": "textfield",
+            "input": true,
+            "label": "Preferred Name"
           },
           {
             "key": "date_of_birth",
@@ -77,6 +101,72 @@
                 { "label": "9 — Not applicable", "value": "9" }
               ]
             }
+          },
+          {
+            "key": "nationality",
+            "type": "textfield",
+            "input": true,
+            "label": "Nationality (ISO 3166)"
+          },
+          {
+            "key": "marital_status",
+            "type": "select",
+            "input": true,
+            "label": "Marital Status",
+            "data": {
+              "values": [
+                { "label": "Single", "value": "single" },
+                { "label": "Married", "value": "married" },
+                { "label": "Divorced", "value": "divorced" },
+                { "label": "Widowed", "value": "widowed" },
+                { "label": "Separated", "value": "separated" },
+                { "label": "Domestic Partner", "value": "domestic_partner" },
+                { "label": "Unknown", "value": "unknown" }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "enrollment",
+      "name": "enrollment",
+      "title": "Program Enrollment",
+      "entityType": "record",
+      "dependsOn": "group",
+      "nameField": "program_uri",
+      "formio": {
+        "display": "form",
+        "components": [
+          {
+            "key": "program_uri",
+            "type": "textfield",
+            "input": true,
+            "label": "Program URI",
+            "validate": { "required": true }
+          },
+          {
+            "key": "enrollment_status",
+            "type": "select",
+            "input": true,
+            "label": "Enrollment Status",
+            "defaultValue": "active",
+            "data": {
+              "values": [
+                { "label": "Pending", "value": "pending" },
+                { "label": "Active", "value": "active" },
+                { "label": "Suspended", "value": "suspended" },
+                { "label": "Exited", "value": "exited" }
+              ]
+            }
+          },
+          {
+            "key": "enrollment_date",
+            "type": "datetime",
+            "input": true,
+            "label": "Enrollment Date",
+            "format": "yyyy-MM-dd",
+            "enableTime": false
           }
         ]
       }
@@ -89,7 +179,7 @@
       "clientId": "mock-client",
       "clientSecret": "mock-secret",
       "identifierScheme": "urn:mock:vocab:id-type",
-      "identifierType": "system_id"
+      "dcIdentifierType": "dc_guid"
     }
   }
 }

@@ -104,3 +104,16 @@ async def test_second_sync_is_stable(client: AsyncClient, auth_headers: dict[str
     # Same set, identical ordering by (updated_at, uuid).
     assert [p["uuid"] for p in twice_a] == [p["uuid"] for p in twice_b]
     assert len(twice_a) == len(all_persons)
+
+
+@pytest.mark.asyncio
+async def test_health_returns_503_when_db_fails(client, monkeypatch):
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    async def _boom(self, *args, **kwargs):
+        raise RuntimeError("db unavailable")
+
+    monkeypatch.setattr(AsyncSession, "execute", _boom)
+    resp = await client.get("/health")
+    assert resp.status_code == 503
+    assert resp.json() == {"status": "degraded", "db": "error"}

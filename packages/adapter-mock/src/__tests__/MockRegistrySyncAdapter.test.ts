@@ -70,6 +70,10 @@ type ClientMock = {
   deleteGroup: jest.Mock;
   addMember: jest.Mock;
   removeMember: jest.Mock;
+  listEnrollments: jest.Mock;
+  getEnrollment: jest.Mock;
+  createEnrollment: jest.Mock;
+  updateEnrollment: jest.Mock;
 };
 
 function emptyPersonPage(): PaginatedResponse<Person> {
@@ -98,6 +102,16 @@ function createClientMock(): ClientMock {
     deleteGroup: jest.fn(),
     addMember: jest.fn(),
     removeMember: jest.fn(),
+    listEnrollments: jest.fn().mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 100,
+      offset: 0,
+      next_offset: null,
+    }),
+    getEnrollment: jest.fn(),
+    createEnrollment: jest.fn(),
+    updateEnrollment: jest.fn(),
   };
 }
 
@@ -157,7 +171,7 @@ describe("MockRegistrySyncAdapter", () => {
       );
       const desc = adapter.descriptor();
       expect(desc.type).toBe("mock");
-      expect(desc.version).toBe("2.0.0");
+      expect(desc.version).toBe("2.1.0");
       expect(desc.capabilities).toEqual(["push", "pull"]);
       expect(desc.configSchema).toBeDefined();
     });
@@ -284,10 +298,10 @@ describe("MockRegistrySyncAdapter", () => {
         expect.objectContaining({
           type: "create-individual",
           data: expect.objectContaining({
-            firstName: "Ada",
-            lastName: "Lovelace",
-            dateOfBirth: "1815-12-10",
-            gender: "female",
+            given_name: "Ada",
+            family_name: "Lovelace",
+            date_of_birth: "1815-12-10",
+            gender: "2",
             // externalId is the server-issued uuid (not any business identifier
             // from identifiers[]). This anchors round-trip reconciliation on a
             // stable key — see personToFormSubmission for rationale.
@@ -670,7 +684,7 @@ describe("MockRegistrySyncAdapter", () => {
           gender: "2",
           identifiers: expect.arrayContaining([
             expect.objectContaining({
-              identifier_type: "system_id",
+              identifier_type: "dc_guid",
               identifier_value: "dc-guid-1",
             }),
           ]),

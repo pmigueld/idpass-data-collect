@@ -22,23 +22,32 @@ import { v4 as uuidv4 } from "uuid";
 import type { Group, Identifier } from "../types";
 import { MOCK_SYNC_USER_ID } from "./personToFormSubmission";
 
+function setField(
+  data: Record<string, unknown>,
+  canonicalKey: string,
+  value: unknown,
+  fieldMappings?: Record<string, string>,
+): void {
+  if (value === undefined || value === null) return;
+  data[canonicalKey] = value;
+  const mappedKey = fieldMappings?.[canonicalKey];
+  if (mappedKey && mappedKey !== canonicalKey) {
+    data[mappedKey] = value;
+  }
+}
+
 /**
- * Transform a mock-registry `Group` into a DC `FormSubmission`.
+ * Transform a mock-registry `Group` / `Household` into a DC `FormSubmission`.
  *
- * The external identifier is always `group.uuid` (server-issued). See the
- * matching comment on `personToFormSubmission` for why we anchor on the server
- * UUID rather than any business identifier.
- *
- * Memberships are preserved on the form data payload so downstream consumers
- * can reconcile them. Applying membership as separate events is left to the
- * caller (`MockRegistrySyncAdapter.pull`) so both create and update paths
- * share the same transformer.
+ * Emits canonical PublicSchema keys (`name`, `group_type`, `formation_date`,
+ * `address`, `member_count`). Honors `fieldMappings` when configured.
  */
 export function groupToFormSubmission(
   group: Group,
   _identifierScheme: string,
   _identifierType: string,
   existingEntityGuid?: string,
+  fieldMappings?: Record<string, string>,
 ): FormSubmission | null {
   if (!group.uuid) {
     return null;
@@ -49,11 +58,13 @@ export function groupToFormSubmission(
   const data: Record<string, unknown> = {
     entityName: "group",
     name: group.name,
-    groupName: group.name,
   };
 
-  if (group.group_type) {
-    data.groupType = group.group_type;
+  setField(data, "group_type", group.group_type, fieldMappings);
+  setField(data, "formation_date", group.formation_date, fieldMappings);
+  setField(data, "address", group.address, fieldMappings);
+  if (group.member_count !== undefined) {
+    data.member_count = group.member_count;
   }
 
   const realIdentifiers = (group.identifiers ?? []).filter(

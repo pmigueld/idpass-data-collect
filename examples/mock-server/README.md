@@ -69,16 +69,20 @@ docker compose --profile mock -f packages/backend/docker-compose.yml up mock-reg
 
 ## Data model
 
-Follows [PublicSchema](https://publicschema.org) concepts with flat JSON
-serialization (no JSON-LD machinery):
+Follows [PublicSchema](https://publicschema.org) concepts with flat JSON by
+default (`Accept: application/json`) and optional JSON-LD content negotiation
+(`Accept: application/ld+json` or `?format=jsonld`, with a local offline context
+served at `GET /v1/context.jsonld`):
 
 | Concept            | Notes                                                           |
 |--------------------|------------------------------------------------------------------|
-| `Person`           | Natural person. `given_name`, `family_name`, `date_of_birth`, `gender` (ISO 5218). |
-| `Group`            | Collection of persons. `group_type` defaults to `household`.     |
-| `Identifier`       | Pure identifier (no lifecycle). Belongs to a Person *or* a Group. |
+| `Person`           | Natural person. `given_name`, `family_name`, `preferred_name`, `date_of_birth`, `gender` (ISO 5218), `nationality`, `marital_status`, `address`. |
+| `Group` / `Household` | Collection of persons. `group_type` defaults to `household` (`formation_date`, `address`, `member_count`). |
+| `Identifier`       | Pure identifier (no lifecycle). Belongs to a Person, Group, or Enrollment. |
 | `IdentityDocument` | Passport/ID card etc. Carries one `Identifier` plus lifecycle data. |
-| `GroupMembership`  | Person ↔ Group link with optional `role` (`head`, `member`).    |
+| `GroupMembership`  | Person ↔ Group link with optional `role` (`head`, `member`) and `start_date`/`end_date` (`joined_at`/`ended_at`). |
+| `Program`          | Social protection program (`GET/POST /v1/programs`).             |
+| `Enrollment`       | Beneficiary enrollment in a program (`GET/POST/PATCH/DELETE /v1/enrollments` with `updated_since` and `If-Match`). |
 
 ### The `system_id` convention
 

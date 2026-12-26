@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from sqlalchemy import Date, Index, String
+from sqlalchemy import JSON, Date, Index, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from mock_server.db import Base, utc_now
@@ -35,8 +35,16 @@ class Person(Base):
     uuid: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
     given_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     family_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    preferred_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    given_name_at_birth: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    family_name_at_birth: Mapped[str | None] = mapped_column(String(255), nullable=True)
     date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
-    gender: Mapped[str | None] = mapped_column(String(8), nullable=True, doc="ISO 5218 numeric code.")
+    gender: Mapped[str | None] = mapped_column(String(64), nullable=True, doc="ISO 5218 numeric code or urn: URI.")
+    nationality: Mapped[str | None] = mapped_column(String(16), nullable=True, doc="ISO 3166 country code.")
+    marital_status: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    contact_phone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    contact_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    address: Mapped[dict[str, Any] | str | None] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now, nullable=False)

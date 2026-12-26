@@ -18,9 +18,10 @@
  */
 
 import type { EntityDoc } from "@idpass/data-collect-core";
-import type { GroupCreate, GroupUpdate, Identifier } from "../types";
+import { DEFAULT_DC_IDENTIFIER_TYPE } from "../config";
+import type { GroupCreate, GroupUpdate } from "../types";
+import { buildPushIdentifiers } from "./individualToPerson";
 
-/** Mock server accepts any string for group_type but these are the canonical values. */
 const DEFAULT_GROUP_TYPE = "household";
 
 /**
@@ -29,32 +30,10 @@ const DEFAULT_GROUP_TYPE = "household";
 export function groupToGroupCreate(
   entity: EntityDoc,
   identifierScheme: string,
-  identifierType: string,
+  dcIdentifierType: string = DEFAULT_DC_IDENTIFIER_TYPE,
 ): GroupCreate {
   const data = entity.data ?? {};
-
-  const identifiers: Identifier[] = [
-    {
-      identifier_type: identifierType,
-      identifier_value: entity.guid,
-      identifier_scheme_id: identifierScheme,
-      identifier_scheme_name: "Mock ID Type",
-    },
-  ];
-
-  const userIdentifiers = Array.isArray(data.identifiers)
-    ? (data.identifiers as Identifier[])
-    : [];
-  for (const id of userIdentifiers) {
-    if (!id || !id.identifier_type || !id.identifier_value) continue;
-    if (id.identifier_type === identifierType) continue;
-    identifiers.push({
-      identifier_type: id.identifier_type,
-      identifier_value: id.identifier_value,
-      identifier_scheme_id: id.identifier_scheme_id ?? identifierScheme,
-      identifier_scheme_name: id.identifier_scheme_name,
-    });
-  }
+  const identifiers = buildPushIdentifiers(entity, identifierScheme, dcIdentifierType);
 
   const name =
     (data.name as string | undefined) ??
@@ -63,13 +42,23 @@ export function groupToGroupCreate(
     (entity.name as string | undefined) ??
     "";
 
-  return {
+  const payload: GroupCreate = {
     name,
-    group_type: (data.groupType as string | undefined) ??
+    group_type:
       (data.group_type as string | undefined) ??
+      (data.groupType as string | undefined) ??
       DEFAULT_GROUP_TYPE,
     identifiers,
   };
+
+  if (data.formation_date !== undefined) {
+    payload.formation_date = data.formation_date as string | null;
+  }
+  if (data.address !== undefined) {
+    payload.address = data.address as Record<string, unknown> | string | null;
+  }
+
+  return payload;
 }
 
 /**
@@ -84,9 +73,16 @@ export function groupToGroupUpdate(entity: EntityDoc): GroupUpdate {
     patch.name = String(newName);
   }
 
-  const newType = data.groupType ?? data.group_type;
+  const newType = data.group_type ?? data.groupType;
   if (newType !== undefined) {
     patch.group_type = String(newType);
+  }
+
+  if (data.formation_date !== undefined) {
+    patch.formation_date = data.formation_date as string | null;
+  }
+  if (data.address !== undefined) {
+    patch.address = data.address as Record<string, unknown> | string | null;
   }
 
   return patch;

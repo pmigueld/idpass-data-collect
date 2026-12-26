@@ -6,6 +6,13 @@ from mock_server.schemas.api_client import (
     CreateApiClient,
 )
 from mock_server.schemas.common import ErrorBody, ErrorResponse, PaginatedResponse
+from mock_server.schemas.enrollment import (
+    CreateEnrollment,
+    CreateProgram,
+    EnrollmentOut,
+    ProgramOut,
+    UpdateEnrollment,
+)
 from mock_server.schemas.group import (
     CreateGroup,
     GroupMembershipOut,
@@ -24,10 +31,13 @@ __all__ = [
     "ApiClientResponse",
     "ApiClientWithSecret",
     "CreateApiClient",
+    "CreateEnrollment",
     "CreateGroup",
     "CreateIdentifier",
     "CreateIdentityDocument",
     "CreatePerson",
+    "CreateProgram",
+    "EnrollmentOut",
     "ErrorBody",
     "ErrorResponse",
     "GroupMembershipOut",
@@ -37,6 +47,8 @@ __all__ = [
     "MemberAdd",
     "PaginatedResponse",
     "PersonOut",
+    "ProgramOut",
+    "UpdateEnrollment",
     "UpdateGroup",
     "UpdatePerson",
 ]

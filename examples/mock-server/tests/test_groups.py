@@ -75,3 +75,34 @@ async def test_group_if_match_mismatch(client: AsyncClient, auth_headers: dict[s
         headers={**auth_headers, "If-Match": bad},
     )
     assert r.status_code == 412
+
+
+@pytest.mark.asyncio
+async def test_create_group_with_identifiers_household_fields_and_vocab(client, auth_headers):
+    resp = await client.post(
+        "/v1/groups",
+        json={
+            "name": "Johnson Household",
+            "group_type": "household",
+            "formation_date": "1956-08-01",
+            "address": {"locality": "Hampton", "country": "US"},
+            "identifiers": [
+                {"identifier_type": "dc_guid", "identifier_value": "dc-group-001"},
+            ],
+        },
+        headers=auth_headers,
+    )
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert body["formation_date"] == "1956-08-01"
+    assert body["member_count"] == 0
+    id_types = {i["identifier_type"] for i in body["identifiers"]}
+    assert {"system_id", "dc_guid"}.issubset(id_types)
+
+    # Reject invalid group_type with 422
+    bad_type = await client.post(
+        "/v1/groups",
+        json={"name": "Bad", "group_type": "not_a_group_type"},
+        headers=auth_headers,
+    )
+    assert bad_type.status_code == 422

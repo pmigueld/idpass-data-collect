@@ -76,12 +76,28 @@ class PersonService:
         person = Person(
             given_name=payload.given_name,
             family_name=payload.family_name,
+            preferred_name=payload.preferred_name,
+            given_name_at_birth=payload.given_name_at_birth,
+            family_name_at_birth=payload.family_name_at_birth,
             date_of_birth=payload.date_of_birth,
             gender=payload.gender,
+            nationality=payload.nationality,
+            marital_status=payload.marital_status,
+            contact_phone=payload.contact_phone,
+            contact_email=payload.contact_email,
+            address=payload.address,
         )
         self.session.add(person)
         await self.session.flush()  # ensures person.uuid is set
         await self.identifiers.auto_assign_system_id(person=person)
+        for ident in payload.identifiers:
+            await self.identifiers.add_person_identifier(
+                person.uuid,
+                identifier_type=ident.identifier_type,
+                identifier_value=ident.identifier_value,
+                identifier_scheme_id=ident.identifier_scheme_id,
+                identifier_scheme_name=ident.identifier_scheme_name,
+            )
         await self.session.refresh(person)
         return person
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from litestar import Controller, Request, delete, get, patch, post
 from litestar.params import Parameter
@@ -11,6 +11,7 @@ from litestar.status_codes import HTTP_201_CREATED, HTTP_204_NO_CONTENT
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mock_server.auth.guards import jwt_auth_guard
+from mock_server.jsonld import negotiate_response
 from mock_server.schemas import (
     CreateIdentifier,
     CreateIdentityDocument,
@@ -39,6 +40,7 @@ class PersonController(Controller):
     @get("/")
     async def list_persons(
         self,
+        request: Request,
         db_session: AsyncSession,
         updated_since: Annotated[
             datetime | None,
@@ -47,42 +49,43 @@ class PersonController(Controller):
         limit: Annotated[int, Parameter(ge=1, le=500)] = 50,
         offset: Annotated[int, Parameter(ge=0)] = 0,
         search: str | None = None,
-    ) -> PaginatedResponse[PersonOut]:
+    ) -> Any:
         """Paged list of persons (sorted by ``updated_at`` ascending)."""
         svc = PersonService(db_session)
         rows, total = await svc.list(updated_since=updated_since, limit=limit, offset=offset, search=search)
         next_offset = offset + limit if offset + limit < total else None
-        return PaginatedResponse[PersonOut](
+        page = PaginatedResponse[PersonOut](
             items=[_to_out(r) for r in rows],
             total=total,
             limit=limit,
             offset=offset,
             next_offset=next_offset,
         )
+        return negotiate_response(request, page, "Person", paginated=True)
 
     @get("/{uuid:str}")
-    async def get_person(self, uuid: str, db_session: AsyncSession) -> PersonOut:
+    async def get_person(self, uuid: str, request: Request, db_session: AsyncSession) -> Any:
         """Fetch a single Person by UUID."""
         svc = PersonService(db_session)
         person = await svc.get(uuid)
-        return _to_out(person)
+        return negotiate_response(request, _to_out(person), "Person")
 
     @post("/", status_code=HTTP_201_CREATED)
-    async def create_person(self, data: CreatePerson, db_session: AsyncSession) -> PersonOut:
+    async def create_person(self, data: CreatePerson, request: Request, db_session: AsyncSession) -> Any:
         """Create a Person and auto-assign its ``system_id`` identifier."""
         svc = PersonService(db_session)
         person = await svc.create(data)
-        return _to_out(person)
+        return negotiate_response(request, _to_out(person), "Person", status_code=HTTP_201_CREATED)
 
     @patch("/{uuid:str}")
     async def update_person(
         self, uuid: str, data: UpdatePerson, request: Request, db_session: AsyncSession
-    ) -> PersonOut:
+    ) -> Any:
         """Patch a Person. Honours the optional ``If-Match`` header."""
         if_match = request.headers.get("if-match")
         svc = PersonService(db_session)
         person = await svc.update(uuid, data, if_match=if_match)
-        return _to_out(person)
+        return negotiate_response(request, _to_out(person), "Person")
 
     @delete("/{uuid:str}", status_code=HTTP_204_NO_CONTENT)
     async def delete_person(self, uuid: str, db_session: AsyncSession) -> None:

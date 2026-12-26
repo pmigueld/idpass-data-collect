@@ -30,16 +30,21 @@ export {
 export {
   mockConfigSchema,
   DEFAULT_CLIENT_ID,
+  DEFAULT_DC_IDENTIFIER_TYPE,
   DEFAULT_IDENTIFIER_SCHEME,
   DEFAULT_IDENTIFIER_TYPE,
   type MockConfig,
 } from "./config";
 export type {
+  Enrollment,
+  EnrollmentCreate,
+  EnrollmentUpdate,
   Group,
   GroupCreate,
   GroupUpdate,
   Identifier,
   IdentityDocument,
+  JsonLdMetadata,
   Membership,
   MockRegistryClientConfig,
   OAuth2TokenResponse,
@@ -47,4 +52,5 @@ export type {
   Person,
   PersonCreate,
   PersonUpdate,
+  Program,
 } from "./types";

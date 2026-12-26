@@ -18,10 +18,15 @@
  */
 
 import type { EntityDoc } from "@idpass/data-collect-core";
+import { DEFAULT_DC_IDENTIFIER_TYPE } from "../config";
 import type { Identifier, PersonCreate, PersonUpdate } from "../types";
 
-/** DC gender → ISO 5218 numeric code. */
+/** DC gender (ISO 5218 or human label) → ISO 5218 numeric code. */
 const GENDER_TO_CODE: Record<string, string> = {
+  "0": "0",
+  "1": "1",
+  "2": "2",
+  "9": "9",
   male: "1",
   m: "1",
   female: "2",
@@ -31,8 +36,8 @@ const GENDER_TO_CODE: Record<string, string> = {
 };
 
 /**
- * Map a DC gender value (text) to the ISO 5218 code the mock server expects.
- * Unknown values are passed through unchanged so adapters don't lose data.
+ * Map a DC gender value (ISO 5218 code or text label) to the ISO 5218 code
+ * the mock server expects. Unknown values (e.g. `urn:` URIs) pass through.
  */
 function mapGender(gender: unknown): string | undefined {
   if (typeof gender !== "string" || gender === "") return undefined;
@@ -40,35 +45,58 @@ function mapGender(gender: unknown): string | undefined {
 }
 
 /**
- * Transform a DC individual entity into the payload shape for
- * `POST /v1/persons`. Attaches a `system_id` identifier holding the DC entity
- * guid so the server can round-trip the record back to the same DC entity.
+ * Collect non-`system_id` identifiers for a pushed entity, always including
+ * DataCollect's `entity.guid` under `dcIdentifierType` (default `"dc_guid"`).
  */
-export function individualToPersonCreate(
+export function buildPushIdentifiers(
   entity: EntityDoc,
   identifierScheme: string,
-  identifierType: string,
-): PersonCreate {
-  const data = entity.data ?? {};
+  dcIdentifierType: string = DEFAULT_DC_IDENTIFIER_TYPE,
+): Identifier[] {
+  const safeDcType =
+    dcIdentifierType && dcIdentifierType !== "system_id"
+      ? dcIdentifierType
+      : DEFAULT_DC_IDENTIFIER_TYPE;
 
+  const seen = new Set<string>();
   const identifiers: Identifier[] = [];
 
-  // Always include a system_id so the server can locate this DC entity later.
-  identifiers.push({
-    identifier_type: identifierType,
+  const pushUnique = (id: Identifier) => {
+    if (!id.identifier_type || !id.identifier_value) return;
+    if (id.identifier_type === "system_id") return; // reserved by server
+    const key = `${id.identifier_scheme_id}|${id.identifier_type}|${id.identifier_value}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    identifiers.push(id);
+  };
+
+  pushUnique({
+    identifier_type: safeDcType,
     identifier_value: entity.guid,
     identifier_scheme_id: identifierScheme,
-    identifier_scheme_name: "Mock ID Type",
+    identifier_scheme_name: "DataCollect GUID",
   });
 
-  // Forward any real identifiers the user attached on the DC side
+  // Forward structured EntityDoc.identifiers (IdentifierRecord[])
+  if (Array.isArray(entity.identifiers)) {
+    for (const rec of entity.identifiers) {
+      if (!rec || !rec.type || !rec.value) continue;
+      pushUnique({
+        identifier_type: rec.type,
+        identifier_value: rec.value,
+        identifier_scheme_id: identifierScheme,
+      });
+    }
+  }
+
+  // Forward any identifiers stored on entity.data.identifiers
+  const data = entity.data ?? {};
   const userIdentifiers = Array.isArray(data.identifiers)
     ? (data.identifiers as Identifier[])
     : [];
   for (const id of userIdentifiers) {
     if (!id || !id.identifier_type || !id.identifier_value) continue;
-    if (id.identifier_type === identifierType) continue; // already included
-    identifiers.push({
+    pushUnique({
       identifier_type: id.identifier_type,
       identifier_value: id.identifier_value,
       identifier_scheme_id: id.identifier_scheme_id ?? identifierScheme,
@@ -76,17 +104,44 @@ export function individualToPersonCreate(
     });
   }
 
-  return {
-    given_name: (data.firstName ?? data.first_name ?? data.given_name ?? null) as
+  return identifiers;
+}
+
+/**
+ * Transform a DC individual entity into the payload shape for
+ * `POST /v1/persons`. Attaches a `dc_guid` (never `system_id`) identifier
+ * holding the DC entity guid so the server can round-trip the record.
+ */
+export function individualToPersonCreate(
+  entity: EntityDoc,
+  identifierScheme: string,
+  dcIdentifierType: string = DEFAULT_DC_IDENTIFIER_TYPE,
+): PersonCreate {
+  const data = entity.data ?? {};
+  const identifiers = buildPushIdentifiers(entity, identifierScheme, dcIdentifierType);
+
+  const payload: PersonCreate = {
+    given_name: (data.given_name ?? data.firstName ?? data.first_name ?? null) as
       | string
       | null,
-    family_name: (data.lastName ?? data.last_name ?? data.family_name ?? null) as
+    family_name: (data.family_name ?? data.lastName ?? data.last_name ?? null) as
       | string
       | null,
-    date_of_birth: (data.dateOfBirth ?? data.date_of_birth ?? null) as string | null,
+    date_of_birth: (data.date_of_birth ?? data.dateOfBirth ?? null) as string | null,
     gender: mapGender(data.gender) ?? null,
     identifiers,
   };
+
+  if (data.preferred_name !== undefined) payload.preferred_name = data.preferred_name as string | null;
+  if (data.given_name_at_birth !== undefined) payload.given_name_at_birth = data.given_name_at_birth as string | null;
+  if (data.family_name_at_birth !== undefined) payload.family_name_at_birth = data.family_name_at_birth as string | null;
+  if (data.nationality !== undefined) payload.nationality = data.nationality as string | null;
+  if (data.marital_status !== undefined) payload.marital_status = data.marital_status as string | null;
+  if (data.contact_phone !== undefined) payload.contact_phone = data.contact_phone as string | null;
+  if (data.contact_email !== undefined) payload.contact_email = data.contact_email as string | null;
+  if (data.address !== undefined) payload.address = data.address as Record<string, unknown> | string | null;
+
+  return payload;
 }
 
 /**
@@ -98,24 +153,48 @@ export function individualToPersonUpdate(entity: EntityDoc): PersonUpdate {
   const data = entity.data ?? {};
   const patch: PersonUpdate = {};
 
-  if (data.firstName !== undefined || data.first_name !== undefined || data.given_name !== undefined) {
-    patch.given_name = (data.firstName ?? data.first_name ?? data.given_name) as
+  if (data.given_name !== undefined || data.firstName !== undefined || data.first_name !== undefined) {
+    patch.given_name = (data.given_name ?? data.firstName ?? data.first_name) as
       | string
       | null;
   }
-  if (data.lastName !== undefined || data.last_name !== undefined || data.family_name !== undefined) {
-    patch.family_name = (data.lastName ?? data.last_name ?? data.family_name) as
+  if (data.family_name !== undefined || data.lastName !== undefined || data.last_name !== undefined) {
+    patch.family_name = (data.family_name ?? data.lastName ?? data.last_name) as
       | string
       | null;
   }
-  if (data.dateOfBirth !== undefined || data.date_of_birth !== undefined) {
-    patch.date_of_birth = (data.dateOfBirth ?? data.date_of_birth) as string | null;
+  if (data.preferred_name !== undefined) {
+    patch.preferred_name = data.preferred_name as string | null;
+  }
+  if (data.given_name_at_birth !== undefined) {
+    patch.given_name_at_birth = data.given_name_at_birth as string | null;
+  }
+  if (data.family_name_at_birth !== undefined) {
+    patch.family_name_at_birth = data.family_name_at_birth as string | null;
+  }
+  if (data.date_of_birth !== undefined || data.dateOfBirth !== undefined) {
+    patch.date_of_birth = (data.date_of_birth ?? data.dateOfBirth) as string | null;
   }
   if (data.gender !== undefined) {
     const mapped = mapGender(data.gender);
     if (mapped !== undefined) {
       patch.gender = mapped;
     }
+  }
+  if (data.nationality !== undefined) {
+    patch.nationality = data.nationality as string | null;
+  }
+  if (data.marital_status !== undefined) {
+    patch.marital_status = data.marital_status as string | null;
+  }
+  if (data.contact_phone !== undefined) {
+    patch.contact_phone = data.contact_phone as string | null;
+  }
+  if (data.contact_email !== undefined) {
+    patch.contact_email = data.contact_email as string | null;
+  }
+  if (data.address !== undefined) {
+    patch.address = data.address as Record<string, unknown> | string | null;
   }
 
   return patch;

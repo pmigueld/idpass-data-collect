@@ -23,7 +23,7 @@ module.exports = {
   // packages under node_modules/.pnpm/<name>@<version>, so target that layout.
   transformIgnorePatterns: ["/node_modules/\\.pnpm/(?!uuid@)"],
   testMatch: ["**/*.spec.ts", "**/*.test.ts"],
-  testPathIgnorePatterns: ["/node_modules/", "\\.integration\\.test\\.ts$"],
+  testPathIgnorePatterns: ["/node_modules/"],
   moduleFileExtensions: ["ts", "tsx", "js", "jsx", "json"],
   moduleNameMapper: {
     "^@idpass/data-collect-core$": "<rootDir>/../datacollect/src/index.ts",

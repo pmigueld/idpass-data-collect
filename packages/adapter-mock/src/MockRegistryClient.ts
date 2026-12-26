@@ -19,6 +19,9 @@
 
 import axios, { AxiosError, AxiosInstance } from "axios";
 import type {
+  Enrollment,
+  EnrollmentCreate,
+  EnrollmentUpdate,
   Group,
   GroupCreate,
   GroupUpdate,
@@ -30,6 +33,7 @@ import type {
   Person,
   PersonCreate,
   PersonUpdate,
+  Program,
 } from "./types";
 
 /** Default HTTP timeout (ms) for all mock registry requests. */
@@ -171,7 +175,7 @@ export class MockRegistryClient {
       timeout: config.timeout ?? DEFAULT_TIMEOUT_MS,
       headers: {
         "Content-Type": "application/json",
-        Accept: "application/json",
+        Accept: config.useJsonLd ? "application/ld+json" : "application/json",
       },
     });
   }
@@ -237,9 +241,9 @@ export class MockRegistryClient {
   /**
    * `GET /health` — no authentication required.
    */
-  async health(): Promise<{ status: string }> {
+  async health(): Promise<{ status: string; db?: string }> {
     try {
-      const response = await this.http.get<{ status: string }>("/health");
+      const response = await this.http.get<{ status: string; db?: string }>("/health");
       return response.data;
     } catch (error) {
       throw this.mapError(error, "Health check failed");
@@ -365,6 +369,60 @@ export class MockRegistryClient {
     await this.authorizedRequest<void>(
       "DELETE",
       `/v1/groups/${encodeURIComponent(groupUuid)}/members/${encodeURIComponent(personUuid)}`,
+    );
+  }
+
+  // ==================== Programs & Enrollments ====================
+
+  async listPrograms(params: {
+    limit?: number;
+    offset?: number;
+  } = {}): Promise<PaginatedResponse<Program>> {
+    const query: Record<string, string | number> = {};
+    if (params.limit !== undefined) query.limit = params.limit;
+    if (params.offset !== undefined) query.offset = params.offset;
+
+    return this.authorizedGet<PaginatedResponse<Program>>("/v1/programs", query);
+  }
+
+  async listEnrollments(params: {
+    updatedSince?: string;
+    limit?: number;
+    offset?: number;
+  } = {}): Promise<PaginatedResponse<Enrollment>> {
+    const query: Record<string, string | number> = {};
+    if (params.updatedSince) query.updated_since = params.updatedSince;
+    if (params.limit !== undefined) query.limit = params.limit;
+    if (params.offset !== undefined) query.offset = params.offset;
+
+    return this.authorizedGet<PaginatedResponse<Enrollment>>("/v1/enrollments", query);
+  }
+
+  async getEnrollment(uuid: string): Promise<Enrollment> {
+    return this.authorizedGet<Enrollment>(`/v1/enrollments/${encodeURIComponent(uuid)}`);
+  }
+
+  async createEnrollment(data: EnrollmentCreate): Promise<Enrollment> {
+    return this.authorizedRequest<Enrollment>("POST", "/v1/enrollments", data);
+  }
+
+  async updateEnrollment(
+    uuid: string,
+    data: EnrollmentUpdate,
+    ifMatch: string,
+  ): Promise<Enrollment> {
+    return this.authorizedRequest<Enrollment>(
+      "PATCH",
+      `/v1/enrollments/${encodeURIComponent(uuid)}`,
+      data,
+      { "If-Match": ifMatch },
+    );
+  }
+
+  async deleteEnrollment(uuid: string): Promise<void> {
+    await this.authorizedRequest<void>(
+      "DELETE",
+      `/v1/enrollments/${encodeURIComponent(uuid)}`,
     );
   }
 
