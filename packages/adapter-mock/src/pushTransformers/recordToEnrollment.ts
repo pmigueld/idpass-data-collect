@@ -20,7 +20,11 @@
 import type { EntityDoc } from "@idpass/data-collect-core";
 import { DEFAULT_DC_IDENTIFIER_TYPE } from "../config";
 import type { EnrollmentCreate, EnrollmentUpdate } from "../types";
-import { buildPushIdentifiers } from "./individualToPerson";
+import {
+  buildPushIdentifiers,
+  normalizeDateOnly,
+  normalizeOptionalString,
+} from "./individualToPerson";
 
 /**
  * Transform a DC enrollment `RecordDoc` into `POST /v1/enrollments` payload.
@@ -38,24 +42,24 @@ export function recordToEnrollmentCreate(
   const payload: EnrollmentCreate = {
     beneficiary_uuid: beneficiaryUuid,
     beneficiary_type: beneficiaryType,
-    enrollment_status: (data.enrollment_status as string | undefined) ?? "active",
+    enrollment_status: normalizeOptionalString(data.enrollment_status) ?? "active",
     identifiers,
   };
 
   if (data.program_uuid !== undefined) {
-    payload.program_uuid = data.program_uuid as string | null;
+    payload.program_uuid = normalizeOptionalString(data.program_uuid) ?? null;
   }
   if (data.program_uri !== undefined) {
-    payload.program_uri = data.program_uri as string | null;
+    payload.program_uri = normalizeOptionalString(data.program_uri) ?? null;
   }
   if (data.enrollment_date !== undefined) {
-    payload.enrollment_date = data.enrollment_date as string | null;
+    payload.enrollment_date = normalizeDateOnly(data.enrollment_date) ?? null;
   }
   if (data.exit_date !== undefined) {
-    payload.exit_date = data.exit_date as string | null;
+    payload.exit_date = normalizeDateOnly(data.exit_date) ?? null;
   }
   if (data.exit_reason !== undefined) {
-    payload.exit_reason = data.exit_reason as string | null;
+    payload.exit_reason = normalizeOptionalString(data.exit_reason) ?? null;
   }
 
   return payload;
@@ -69,22 +73,23 @@ export function recordToEnrollmentUpdate(entity: EntityDoc): EnrollmentUpdate {
   const patch: EnrollmentUpdate = {};
 
   if (data.program_uuid !== undefined) {
-    patch.program_uuid = data.program_uuid as string | null;
+    patch.program_uuid = normalizeOptionalString(data.program_uuid) ?? null;
   }
   if (data.program_uri !== undefined) {
-    patch.program_uri = data.program_uri as string | null;
+    patch.program_uri = normalizeOptionalString(data.program_uri) ?? null;
   }
-  if (data.enrollment_status !== undefined) {
-    patch.enrollment_status = String(data.enrollment_status);
+  const status = normalizeOptionalString(data.enrollment_status);
+  if (status) {
+    patch.enrollment_status = status;
   }
   if (data.enrollment_date !== undefined) {
-    patch.enrollment_date = data.enrollment_date as string | null;
+    patch.enrollment_date = normalizeDateOnly(data.enrollment_date) ?? null;
   }
   if (data.exit_date !== undefined) {
-    patch.exit_date = data.exit_date as string | null;
+    patch.exit_date = normalizeDateOnly(data.exit_date) ?? null;
   }
   if (data.exit_reason !== undefined) {
-    patch.exit_reason = data.exit_reason as string | null;
+    patch.exit_reason = normalizeOptionalString(data.exit_reason) ?? null;
   }
 
   return patch;

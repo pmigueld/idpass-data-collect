@@ -24,7 +24,7 @@ import {
   EventStoreImpl,
   SyncLevel,
   type AuditLogEntry,
-  type EntityDoc,
+  type EffectiveScopeBody,
   type EntityPair,
   type EntityStorageAdapter,
   type EventStorageAdapter,
@@ -48,10 +48,26 @@ class InMemoryEventStorageAdapter implements EventStorageAdapter {
   private lastLocal = "";
   private lastPullExt = "";
   private lastPushExt = "";
+  private lastScopeHash: string | null = null;
+  private lastScope: EffectiveScopeBody | null = null;
   private hashAnchor: string | null = null;
+  private metadata = new Map<string, string>();
 
   async initialize(): Promise<void> {}
   async closeConnection(): Promise<void> {}
+  async getMetadataValue(key: string): Promise<string | null> {
+    return this.metadata.get(key) ?? null;
+  }
+  async setMetadataValue(key: string, value: string): Promise<void> {
+    this.metadata.set(key, value);
+  }
+  async deleteMetadataValue(key: string): Promise<void> {
+    this.metadata.delete(key);
+  }
+  async listMetadataKeys(prefix?: string): Promise<string[]> {
+    const keys = Array.from(this.metadata.keys());
+    return prefix ? keys.filter((k) => k.startsWith(prefix)) : keys;
+  }
   async getPersistedHashAnchor(): Promise<string | null> {
     return this.hashAnchor;
   }
@@ -69,14 +85,19 @@ class InMemoryEventStorageAdapter implements EventStorageAdapter {
   async getEvents(): Promise<FormSubmission[]> {
     return [...this.events];
   }
-  async getEventsSince(timestamp: string): Promise<FormSubmission[]> {
-    return this.events.filter((e) => e.timestamp > timestamp);
+  async getEventsSince(timestamp: string | Date): Promise<FormSubmission[]> {
+    const ts = timestamp instanceof Date ? timestamp.toISOString() : timestamp;
+    return this.events.filter((e) => e.timestamp > ts);
   }
-  async getEventsSincePagination(timestamp: string, limit = 100): Promise<{
+  async getEventsSincePagination(
+    timestamp: string | Date,
+    limit: number,
+  ): Promise<{
     events: FormSubmission[];
-    nextCursor: string | { timestamp: string; guid: string } | null;
+    nextCursor: string | Date | null;
   }> {
-    const filtered = this.events.filter((e) => e.timestamp > timestamp).slice(0, limit);
+    const ts = timestamp instanceof Date ? timestamp.toISOString() : timestamp;
+    const filtered = this.events.filter((e) => e.timestamp > ts).slice(0, limit);
     return { events: filtered, nextCursor: null };
   }
   async saveAuditLog(entries: AuditLogEntry[]): Promise<void> {
@@ -112,6 +133,23 @@ class InMemoryEventStorageAdapter implements EventStorageAdapter {
   async setLastPushExternalSyncTimestamp(ts: string): Promise<void> {
     this.lastPushExt = ts;
   }
+  async getLastScopeHash(): Promise<string | null> {
+    return this.lastScopeHash;
+  }
+  async setLastScopeHash(hash: string): Promise<void> {
+    this.lastScopeHash = hash;
+  }
+  async getLastScope(): Promise<EffectiveScopeBody | null> {
+    return this.lastScope;
+  }
+  async setLastScope(scope: EffectiveScopeBody): Promise<void> {
+    this.lastScope = scope;
+  }
+  async deleteEventsForEntity(entityGuid: string): Promise<number> {
+    const before = this.events.length;
+    this.events = this.events.filter((e) => e.entityGuid !== entityGuid);
+    return before - this.events.length;
+  }
   async isEventExisted(guid: string): Promise<boolean> {
     return this.events.some((e) => e.guid === guid);
   }
@@ -131,12 +169,6 @@ class InMemoryEventStorageAdapter implements EventStorageAdapter {
   async updateSyncLevelFromEvents(): Promise<void> {}
   async getAuditLogsSince(): Promise<AuditLogEntry[]> {
     return [];
-  }
-  async getAuditLogsSincePagination(): Promise<{
-    auditLogs: AuditLogEntry[];
-    nextCursor: string | { timestamp: string; guid: string } | null;
-  }> {
-    return { auditLogs: [], nextCursor: null };
   }
 }
 
@@ -179,10 +211,10 @@ class InMemoryEntityStorageAdapter implements EntityStorageAdapter {
   async searchEntities(_criteria: SearchCriteria): Promise<EntityPair[]> {
     return this.getAllEntities();
   }
-  async getEntityByExternalId(externalId: string): Promise<EntityDoc | null> {
+  async getEntityByExternalId(externalId: string): Promise<EntityPair | null> {
     for (const pair of this.map.values()) {
       if (pair.modified.externalId === externalId) {
-        return structuredClone(pair.modified);
+        return structuredClone(pair);
       }
     }
     return null;
@@ -190,7 +222,9 @@ class InMemoryEntityStorageAdapter implements EntityStorageAdapter {
   async clearStore(): Promise<void> {
     this.map.clear();
   }
-  async savePotentialDuplicates(duplicates: Array<{ entityGuid: string; duplicateGuid: string }>): Promise<void> {
+  async savePotentialDuplicates(
+    duplicates: Array<{ entityGuid: string; duplicateGuid: string }>,
+  ): Promise<void> {
     this.duplicates.push(...duplicates);
   }
   async getPotentialDuplicates(): Promise<Array<{ entityGuid: string; duplicateGuid: string }>> {
@@ -228,7 +262,7 @@ describe("MockRegistrySyncAdapter — 2nd-cycle integration with real EventAppli
     jest.restoreAllMocks();
   });
 
-  it("Cycle 1 & Cycle 2 pull: keeps same externalId as 1 entity, links memberships & enrollments, advances watermark, and preserves newer local edit", async () => {
+  it("Cycle 1 & Cycle 2 pull: keeps same externalId as 1 entity, links & removes memberships, links enrollments, and advances watermark using remote updated_at", async () => {
     const personUuid = "p-ada-001";
     const groupUuid = "g-lovelace-001";
     const enrollmentUuid = "e-cash-001";
@@ -296,29 +330,31 @@ describe("MockRegistrySyncAdapter — 2nd-cycle integration with real EventAppli
     expect(r1.pulled).toBe(3);
 
     const watermark1 = await eventStore.getLastPullExternalSyncTimestamp();
-    expect(watermark1).toBeTruthy();
+    expect(watermark1).toBe(t1);
 
     const allAfterC1 = await entityStore.getAllEntities();
     expect(allAfterC1).toHaveLength(3);
 
     const pulledPerson = await entityStore.getEntityByExternalId(personUuid);
     expect(pulledPerson).not.toBeNull();
-    expect(pulledPerson!.data.given_name).toBe("Ada");
-    expect(pulledPerson!.data.gender).toBe("2");
-    expect(pulledPerson!.identifiers).toEqual([
+    expect(pulledPerson!.modified.data.given_name).toBe("Ada");
+    expect(pulledPerson!.modified.data.gender).toBe("2");
+    expect(pulledPerson!.modified.identifiers).toEqual([
       { type: "national_id_number", value: "NID-001", expiryDate: null },
     ]);
 
-    const pulledGroup = (await entityStore.getEntityByExternalId(groupUuid)) as GroupDoc;
-    expect(pulledGroup).not.toBeNull();
+    const pulledGroupPair = await entityStore.getEntityByExternalId(groupUuid);
+    expect(pulledGroupPair).not.toBeNull();
+    const pulledGroup = pulledGroupPair!.modified as GroupDoc;
     expect(pulledGroup.memberIds).toContain(pulledPerson!.guid);
 
-    const pulledEnrollment = (await entityStore.getEntityByExternalId(enrollmentUuid)) as RecordDoc;
-    expect(pulledEnrollment).not.toBeNull();
+    const pulledEnrollmentPair = await entityStore.getEntityByExternalId(enrollmentUuid);
+    expect(pulledEnrollmentPair).not.toBeNull();
+    const pulledEnrollment = pulledEnrollmentPair!.modified as RecordDoc;
     expect(pulledEnrollment.type).toBe(EntityType.Record);
     expect(pulledEnrollment.parentEntityGuid).toBe(pulledGroup.guid);
 
-    // --- Cycle 2 Pull: remote updates person & group, same externalIds ---
+    // --- Cycle 2 Pull: remote updates person & removes member (empty memberships[]) ---
     const remotePersonV2: Person = {
       ...remotePersonV1,
       preferred_name: "Ada King",
@@ -327,6 +363,7 @@ describe("MockRegistrySyncAdapter — 2nd-cycle integration with real EventAppli
     const remoteGroupV2: Group = {
       ...remoteGroupV1,
       name: "Lovelace-King Household",
+      memberships: [],
       updated_at: t2,
     };
 
@@ -352,28 +389,96 @@ describe("MockRegistrySyncAdapter — 2nd-cycle integration with real EventAppli
       next_offset: null,
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 10));
     const r2 = await adapter.pull(watermark1);
     expect(r2.success).toBe(true);
     expect(r2.pulled).toBe(2);
 
-    // Same externalIds stay 1 entity each (still 3 total entities)
     const allAfterC2 = await entityStore.getAllEntities();
     expect(allAfterC2).toHaveLength(3);
 
     const updatedPerson = await entityStore.getEntityByExternalId(personUuid);
     expect(updatedPerson!.guid).toBe(pulledPerson!.guid);
-    expect(updatedPerson!.data.preferred_name).toBe("Ada King");
+    expect(updatedPerson!.modified.data.preferred_name).toBe("Ada King");
 
-    const updatedGroup = await entityStore.getEntityByExternalId(groupUuid);
-    expect(updatedGroup!.guid).toBe(pulledGroup.guid);
-    expect(updatedGroup!.data.name).toBe("Lovelace-King Household");
+    const updatedGroupPair = await entityStore.getEntityByExternalId(groupUuid);
+    const updatedGroup = updatedGroupPair!.modified as GroupDoc;
+    expect(updatedGroup.guid).toBe(pulledGroup.guid);
+    expect(updatedGroup.data.name).toBe("Lovelace-King Household");
+    expect(updatedGroup.memberIds).not.toContain(pulledPerson!.guid);
 
     const watermark2 = await eventStore.getLastPullExternalSyncTimestamp();
-    expect(watermark2 > watermark1).toBe(true);
+    expect(watermark2).toBe(t2);
   });
 
-  it("Cycle 1 & Cycle 2 push: creates with dc_guid (not system_id), 2nd push is a no-op, local edit PATCHes with If-Match, 412 skips cleanly", async () => {
+  it("Conflict preservation: newer local edit on group is not clobbered by older remote pull", async () => {
+    const groupUuid = "g-conflict-001";
+    const t1 = "2025-01-01T10:00:00.000Z";
+
+    jest
+      .spyOn(MockRegistryClient.prototype, "listPersons")
+      .mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0, next_offset: null });
+    jest
+      .spyOn(MockRegistryClient.prototype, "listEnrollments")
+      .mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0, next_offset: null });
+
+    const listGroupsSpy = jest
+      .spyOn(MockRegistryClient.prototype, "listGroups")
+      .mockResolvedValueOnce({
+        items: [
+          {
+            uuid: groupUuid,
+            name: "Original Name",
+            group_type: "household",
+            created_at: t1,
+            updated_at: t1,
+            memberships: [],
+          },
+        ],
+        total: 1,
+        limit: 100,
+        offset: 0,
+        next_offset: null,
+      });
+
+    await adapter.pull();
+    const pulled = await entityStore.getEntityByExternalId(groupUuid);
+    expect(pulled).not.toBeNull();
+
+    // Local edit with a newer timestamp
+    await eventApplier.submitForm({
+      guid: uuidv4(),
+      entityGuid: pulled!.guid,
+      type: "update-group",
+      data: { name: "Newer Local Name" },
+      timestamp: new Date(Date.now() + 60_000).toISOString(),
+      userId: "field-user",
+      syncLevel: SyncLevel.LOCAL,
+    });
+
+    // Older remote update arrives
+    listGroupsSpy.mockResolvedValueOnce({
+      items: [
+        {
+          uuid: groupUuid,
+          name: "Stale Remote Name",
+          group_type: "household",
+          created_at: t1,
+          updated_at: "2025-01-01T11:00:00.000Z",
+          memberships: [],
+        },
+      ],
+      total: 1,
+      limit: 100,
+      offset: 0,
+      next_offset: null,
+    });
+
+    await adapter.pull();
+    const afterConflict = await entityStore.getEntityByExternalId(groupUuid);
+    expect(afterConflict!.modified.data.name).toBe("Newer Local Name");
+  });
+
+  it("Cycle 1 & Cycle 2 push: normalizes Form.io values, pushes dc_guid & identity_documents, marks synced after PATCH, and skips 412", async () => {
     const personGuid = uuidv4();
     await eventApplier.submitForm({
       guid: uuidv4(),
@@ -383,7 +488,20 @@ describe("MockRegistrySyncAdapter — 2nd-cycle integration with real EventAppli
         entityName: "individual",
         given_name: "Alan",
         family_name: "Turing",
+        date_of_birth: "1912-06-23T00:00:00.000Z",
         gender: "1",
+        marital_status: "",
+        identity_documents: [
+          {
+            document_type: "passport",
+            issuing_authority: "UK Passport Office",
+            identifier: {
+              identifier_type: "passport_number",
+              identifier_value: "PP-001",
+              identifier_scheme_id: "urn:mock:vocab:id-type",
+            },
+          },
+        ],
       },
       timestamp: new Date().toISOString(),
       userId: "field-user",
@@ -399,14 +517,29 @@ describe("MockRegistrySyncAdapter — 2nd-cycle integration with real EventAppli
         gender: "1",
         created_at: "2025-01-01T00:00:00Z",
         updated_at: "2025-01-01T00:00:00Z",
+        identifiers: [
+          {
+            identifier_type: "dc_guid",
+            identifier_value: personGuid,
+            identifier_scheme_id: "urn:mock:vocab:id-type",
+          },
+        ],
+      });
+    const addDocSpy = jest
+      .spyOn(MockRegistryClient.prototype, "addIdentityDocument")
+      .mockResolvedValueOnce({
+        document_type: "passport",
+        issuing_authority: "UK Passport Office",
       });
 
-    // Cycle 1 push -> POST
+    // Cycle 1 push -> POST + addIdentityDocument
     const p1 = await adapter.push([]);
     expect(p1.success).toBe(true);
     expect(p1.pushed).toBe(1);
     expect(createPersonSpy).toHaveBeenCalledTimes(1);
     const sentPayload = createPersonSpy.mock.calls[0][0];
+    expect(sentPayload.date_of_birth).toBe("1912-06-23");
+    expect(sentPayload.marital_status).toBeNull();
     expect(sentPayload.identifiers).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -418,13 +551,17 @@ describe("MockRegistrySyncAdapter — 2nd-cycle integration with real EventAppli
     expect(
       sentPayload.identifiers?.some((i) => i.identifier_type === "system_id"),
     ).toBe(false);
+    expect(addDocSpy).toHaveBeenCalledWith(
+      "remote-alan-001",
+      expect.objectContaining({ document_type: "passport" }),
+    );
 
     // Cycle 2 push without local edits -> no-op (0 pushed)
     const p2 = await adapter.push([]);
     expect(p2.success).toBe(true);
     expect(p2.pushed).toBe(0);
 
-    // Local edit -> PATCH with If-Match
+    // Local edit -> PATCH with If-Match + markEntityAsSynced
     await new Promise((resolve) => setTimeout(resolve, 10));
     await eventApplier.submitForm({
       guid: uuidv4(),
@@ -444,6 +581,13 @@ describe("MockRegistrySyncAdapter — 2nd-cycle integration with real EventAppli
         family_name: "Turing",
         created_at: "2025-01-01T00:00:00Z",
         updated_at: "2025-01-01T00:00:00Z",
+        identifiers: [
+          {
+            identifier_type: "dc_guid",
+            identifier_value: personGuid,
+            identifier_scheme_id: "urn:mock:vocab:id-type",
+          },
+        ],
       });
     const updatePersonSpy = jest
       .spyOn(MockRegistryClient.prototype, "updatePerson")
@@ -455,6 +599,7 @@ describe("MockRegistrySyncAdapter — 2nd-cycle integration with real EventAppli
         created_at: "2025-01-01T00:00:00Z",
         updated_at: "2025-01-01T01:00:00Z",
       });
+    addDocSpy.mockResolvedValueOnce({ document_type: "passport" });
 
     const p3 = await adapter.push([]);
     expect(p3.success).toBe(true);
@@ -465,6 +610,10 @@ describe("MockRegistrySyncAdapter — 2nd-cycle integration with real EventAppli
       expect.objectContaining({ preferred_name: "Alan M." }),
       "2025-01-01T00:00:00Z",
     );
+
+    // Verify entity was marked synced (initial.version === modified.version)
+    const syncedPair = await entityStore.getEntity(personGuid);
+    expect(syncedPair!.initial!.version).toBe(syncedPair!.modified.version);
 
     // 412 conflict skips cleanly
     await new Promise((resolve) => setTimeout(resolve, 10));

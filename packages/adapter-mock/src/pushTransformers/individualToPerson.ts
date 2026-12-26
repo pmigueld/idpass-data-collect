@@ -36,12 +36,36 @@ const GENDER_TO_CODE: Record<string, string> = {
 };
 
 /**
- * Map a DC gender value (ISO 5218 code or text label) to the ISO 5218 code
- * the mock server expects. Unknown values (e.g. `urn:` URIs) pass through.
+ * Normalize optional string fields from Form.io: empty/whitespace strings
+ * become `null` so the server doesn't reject them with HTTP 422.
  */
-function mapGender(gender: unknown): string | undefined {
-  if (typeof gender !== "string" || gender === "") return undefined;
-  return GENDER_TO_CODE[gender.toLowerCase()] ?? gender;
+export function normalizeOptionalString(val: unknown): string | null | undefined {
+  if (val === undefined) return undefined;
+  if (val === null) return null;
+  if (typeof val !== "string") return String(val);
+  const trimmed = val.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+/**
+ * Normalize Form.io datetime values (`YYYY-MM-DDTHH:mm:ss...`) to ISO date
+ * (`YYYY-MM-DD`), turning empty strings into `null`.
+ */
+export function normalizeDateOnly(val: unknown): string | null | undefined {
+  const s = normalizeOptionalString(val);
+  if (s === undefined || s === null) return s;
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(s);
+  return match ? match[1] : s;
+}
+
+/**
+ * Map a DC gender value (ISO 5218 code or text label) to the ISO 5218 code
+ * the mock server expects. Empty strings become `null`.
+ */
+function mapGender(gender: unknown): string | null | undefined {
+  const s = normalizeOptionalString(gender);
+  if (s === undefined || s === null) return s;
+  return GENDER_TO_CODE[s.toLowerCase()] ?? s;
 }
 
 /**
@@ -121,25 +145,25 @@ export function individualToPersonCreate(
   const identifiers = buildPushIdentifiers(entity, identifierScheme, dcIdentifierType);
 
   const payload: PersonCreate = {
-    given_name: (data.given_name ?? data.firstName ?? data.first_name ?? null) as
-      | string
-      | null,
-    family_name: (data.family_name ?? data.lastName ?? data.last_name ?? null) as
-      | string
-      | null,
-    date_of_birth: (data.date_of_birth ?? data.dateOfBirth ?? null) as string | null,
+    given_name: normalizeOptionalString(data.given_name ?? data.firstName ?? data.first_name) ?? null,
+    family_name: normalizeOptionalString(data.family_name ?? data.lastName ?? data.last_name) ?? null,
+    date_of_birth: normalizeDateOnly(data.date_of_birth ?? data.dateOfBirth) ?? null,
     gender: mapGender(data.gender) ?? null,
     identifiers,
   };
 
-  if (data.preferred_name !== undefined) payload.preferred_name = data.preferred_name as string | null;
-  if (data.given_name_at_birth !== undefined) payload.given_name_at_birth = data.given_name_at_birth as string | null;
-  if (data.family_name_at_birth !== undefined) payload.family_name_at_birth = data.family_name_at_birth as string | null;
-  if (data.nationality !== undefined) payload.nationality = data.nationality as string | null;
-  if (data.marital_status !== undefined) payload.marital_status = data.marital_status as string | null;
-  if (data.contact_phone !== undefined) payload.contact_phone = data.contact_phone as string | null;
-  if (data.contact_email !== undefined) payload.contact_email = data.contact_email as string | null;
-  if (data.address !== undefined) payload.address = data.address as Record<string, unknown> | string | null;
+  if (data.preferred_name !== undefined) payload.preferred_name = normalizeOptionalString(data.preferred_name) ?? null;
+  if (data.given_name_at_birth !== undefined) payload.given_name_at_birth = normalizeOptionalString(data.given_name_at_birth) ?? null;
+  if (data.family_name_at_birth !== undefined) payload.family_name_at_birth = normalizeOptionalString(data.family_name_at_birth) ?? null;
+  if (data.nationality !== undefined) payload.nationality = normalizeOptionalString(data.nationality) ?? null;
+  if (data.marital_status !== undefined) payload.marital_status = normalizeOptionalString(data.marital_status) ?? null;
+  if (data.contact_phone !== undefined) payload.contact_phone = normalizeOptionalString(data.contact_phone) ?? null;
+  if (data.contact_email !== undefined) payload.contact_email = normalizeOptionalString(data.contact_email) ?? null;
+  if (data.address !== undefined) {
+    payload.address = typeof data.address === "string"
+      ? (normalizeOptionalString(data.address) ?? null)
+      : (data.address as Record<string, unknown> | null);
+  }
 
   return payload;
 }
@@ -154,26 +178,22 @@ export function individualToPersonUpdate(entity: EntityDoc): PersonUpdate {
   const patch: PersonUpdate = {};
 
   if (data.given_name !== undefined || data.firstName !== undefined || data.first_name !== undefined) {
-    patch.given_name = (data.given_name ?? data.firstName ?? data.first_name) as
-      | string
-      | null;
+    patch.given_name = normalizeOptionalString(data.given_name ?? data.firstName ?? data.first_name) ?? null;
   }
   if (data.family_name !== undefined || data.lastName !== undefined || data.last_name !== undefined) {
-    patch.family_name = (data.family_name ?? data.lastName ?? data.last_name) as
-      | string
-      | null;
+    patch.family_name = normalizeOptionalString(data.family_name ?? data.lastName ?? data.last_name) ?? null;
   }
   if (data.preferred_name !== undefined) {
-    patch.preferred_name = data.preferred_name as string | null;
+    patch.preferred_name = normalizeOptionalString(data.preferred_name) ?? null;
   }
   if (data.given_name_at_birth !== undefined) {
-    patch.given_name_at_birth = data.given_name_at_birth as string | null;
+    patch.given_name_at_birth = normalizeOptionalString(data.given_name_at_birth) ?? null;
   }
   if (data.family_name_at_birth !== undefined) {
-    patch.family_name_at_birth = data.family_name_at_birth as string | null;
+    patch.family_name_at_birth = normalizeOptionalString(data.family_name_at_birth) ?? null;
   }
   if (data.date_of_birth !== undefined || data.dateOfBirth !== undefined) {
-    patch.date_of_birth = (data.date_of_birth ?? data.dateOfBirth) as string | null;
+    patch.date_of_birth = normalizeDateOnly(data.date_of_birth ?? data.dateOfBirth) ?? null;
   }
   if (data.gender !== undefined) {
     const mapped = mapGender(data.gender);
@@ -182,19 +202,21 @@ export function individualToPersonUpdate(entity: EntityDoc): PersonUpdate {
     }
   }
   if (data.nationality !== undefined) {
-    patch.nationality = data.nationality as string | null;
+    patch.nationality = normalizeOptionalString(data.nationality) ?? null;
   }
   if (data.marital_status !== undefined) {
-    patch.marital_status = data.marital_status as string | null;
+    patch.marital_status = normalizeOptionalString(data.marital_status) ?? null;
   }
   if (data.contact_phone !== undefined) {
-    patch.contact_phone = data.contact_phone as string | null;
+    patch.contact_phone = normalizeOptionalString(data.contact_phone) ?? null;
   }
   if (data.contact_email !== undefined) {
-    patch.contact_email = data.contact_email as string | null;
+    patch.contact_email = normalizeOptionalString(data.contact_email) ?? null;
   }
   if (data.address !== undefined) {
-    patch.address = data.address as Record<string, unknown> | string | null;
+    patch.address = typeof data.address === "string"
+      ? (normalizeOptionalString(data.address) ?? null)
+      : (data.address as Record<string, unknown> | null);
   }
 
   return patch;

@@ -305,10 +305,29 @@ export class MockRegistryClient {
     personUuid: string,
     document: IdentityDocument,
   ): Promise<IdentityDocument> {
+    const payload: Record<string, unknown> = {
+      document_type: document.document_type,
+      ...(document.issuing_authority ? { issuing_authority: document.issuing_authority } : {}),
+      ...(document.issuing_jurisdiction ? { issuing_jurisdiction: document.issuing_jurisdiction } : {}),
+      ...(document.issue_date ? { issue_date: document.issue_date } : {}),
+      ...(document.expiry_date ? { expiry_date: document.expiry_date } : {}),
+      ...(document.identifier
+        ? {
+            identifier_type: document.identifier.identifier_type,
+            identifier_value: document.identifier.identifier_value,
+            ...(document.identifier.identifier_scheme_id
+              ? { identifier_scheme_id: document.identifier.identifier_scheme_id }
+              : {}),
+            ...(document.identifier.identifier_scheme_name
+              ? { identifier_scheme_name: document.identifier.identifier_scheme_name }
+              : {}),
+          }
+        : {}),
+    };
     return this.authorizedRequest<IdentityDocument>(
       "POST",
       `/v1/persons/${encodeURIComponent(personUuid)}/identity-documents`,
-      document,
+      payload,
     );
   }
 

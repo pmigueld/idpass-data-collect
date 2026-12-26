@@ -13,6 +13,8 @@ Walks through the adapter contract exactly as a real adapter would:
 
 from __future__ import annotations
 
+import pytest
+
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 

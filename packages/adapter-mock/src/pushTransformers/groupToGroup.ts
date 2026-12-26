@@ -20,7 +20,11 @@
 import type { EntityDoc } from "@idpass/data-collect-core";
 import { DEFAULT_DC_IDENTIFIER_TYPE } from "../config";
 import type { GroupCreate, GroupUpdate } from "../types";
-import { buildPushIdentifiers } from "./individualToPerson";
+import {
+  buildPushIdentifiers,
+  normalizeDateOnly,
+  normalizeOptionalString,
+} from "./individualToPerson";
 
 const DEFAULT_GROUP_TYPE = "household";
 
@@ -45,17 +49,18 @@ export function groupToGroupCreate(
   const payload: GroupCreate = {
     name,
     group_type:
-      (data.group_type as string | undefined) ??
-      (data.groupType as string | undefined) ??
+      normalizeOptionalString(data.group_type ?? data.groupType) ??
       DEFAULT_GROUP_TYPE,
     identifiers,
   };
 
   if (data.formation_date !== undefined) {
-    payload.formation_date = data.formation_date as string | null;
+    payload.formation_date = normalizeDateOnly(data.formation_date) ?? null;
   }
   if (data.address !== undefined) {
-    payload.address = data.address as Record<string, unknown> | string | null;
+    payload.address = typeof data.address === "string"
+      ? (normalizeOptionalString(data.address) ?? null)
+      : (data.address as Record<string, unknown> | null);
   }
 
   return payload;
@@ -68,21 +73,23 @@ export function groupToGroupUpdate(entity: EntityDoc): GroupUpdate {
   const data = entity.data ?? {};
   const patch: GroupUpdate = {};
 
-  const newName = data.name ?? data.groupName ?? data.group_name;
-  if (newName !== undefined) {
-    patch.name = String(newName);
+  const newName = normalizeOptionalString(data.name ?? data.groupName ?? data.group_name);
+  if (newName) {
+    patch.name = newName;
   }
 
-  const newType = data.group_type ?? data.groupType;
-  if (newType !== undefined) {
-    patch.group_type = String(newType);
+  const newType = normalizeOptionalString(data.group_type ?? data.groupType);
+  if (newType) {
+    patch.group_type = newType;
   }
 
   if (data.formation_date !== undefined) {
-    patch.formation_date = data.formation_date as string | null;
+    patch.formation_date = normalizeDateOnly(data.formation_date) ?? null;
   }
   if (data.address !== undefined) {
-    patch.address = data.address as Record<string, unknown> | string | null;
+    patch.address = typeof data.address === "string"
+      ? (normalizeOptionalString(data.address) ?? null)
+      : (data.address as Record<string, unknown> | null);
   }
 
   return patch;

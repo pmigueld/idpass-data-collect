@@ -54,6 +54,7 @@ import {
 import { groupToFormSubmission } from "./pullTransformers/groupToFormSubmission";
 import { enrollmentToFormSubmission } from "./pullTransformers/enrollmentToFormSubmission";
 import {
+  buildPushIdentifiers,
   individualToPersonCreate,
   individualToPersonUpdate,
 } from "./pushTransformers/individualToPerson";
@@ -65,7 +66,7 @@ import {
   recordToEnrollmentCreate,
   recordToEnrollmentUpdate,
 } from "./pushTransformers/recordToEnrollment";
-import type { Group, Identifier, Membership } from "./types";
+import type { Group, Identifier, IdentityDocument, Membership } from "./types";
 
 const log = createLogger("adapter-mock:v2");
 
@@ -182,6 +183,14 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     let pulled = 0;
     let failed = 0;
     let skipped = 0;
+    let maxUpdatedAt: string | undefined;
+
+    const trackUpdatedAt = (ts?: string) => {
+      if (!ts) return;
+      if (!maxUpdatedAt || ts > maxUpdatedAt) {
+        maxUpdatedAt = ts;
+      }
+    };
 
     // 1. Persons first so group memberships & enrollments can resolve person GUIDs.
     try {
@@ -190,6 +199,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       failed += r.failed;
       skipped += r.skipped;
       errors.push(...r.errors);
+      trackUpdatedAt(r.maxUpdatedAt);
     } catch (error) {
       failed++;
       errors.push(this.toSyncError(error, "PULL_PERSONS_FAILED"));
@@ -202,6 +212,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       failed += r.failed;
       skipped += r.skipped;
       errors.push(...r.errors);
+      trackUpdatedAt(r.maxUpdatedAt);
     } catch (error) {
       failed++;
       errors.push(this.toSyncError(error, "PULL_GROUPS_FAILED"));
@@ -214,13 +225,20 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       failed += r.failed;
       skipped += r.skipped;
       errors.push(...r.errors);
+      trackUpdatedAt(r.maxUpdatedAt);
     } catch (error) {
       failed++;
       errors.push(this.toSyncError(error, "PULL_ENROLLMENTS_FAILED"));
     }
 
-    if (failed === 0) {
-      await this.eventStore.setLastPullExternalSyncTimestamp(new Date().toISOString());
+    if (failed === 0 && (pulled > 0 || effectiveSince)) {
+      const candidate = maxUpdatedAt ?? effectiveSince;
+      if (candidate) {
+        const prev = await this.eventStore.getLastPullExternalSyncTimestamp();
+        if (!prev || candidate > prev) {
+          await this.eventStore.setLastPullExternalSyncTimestamp(candidate);
+        }
+      }
     }
 
     return {
@@ -239,6 +257,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     failed: number;
     skipped: number;
     errors: SyncError[];
+    maxUpdatedAt?: string;
   }> {
     const config = this.config!;
     const client = this.client!;
@@ -248,6 +267,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     let pulled = 0;
     let failed = 0;
     let skipped = 0;
+    let maxUpdatedAt: string | undefined;
     const errors: SyncError[] = [];
 
     for (let page = 0; page < MAX_PAGES; page++) {
@@ -299,6 +319,9 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
           }
 
           pulled++;
+          if (person.updated_at && (!maxUpdatedAt || person.updated_at > maxUpdatedAt)) {
+            maxUpdatedAt = person.updated_at;
+          }
         } catch (error) {
           failed++;
           errors.push(this.toSyncError(error, "PULL_PERSON_FAILED"));
@@ -314,7 +337,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       offset = response.next_offset;
     }
 
-    return { pulled, failed, skipped, errors };
+    return { pulled, failed, skipped, errors, maxUpdatedAt };
   }
 
   private async pullGroups(since?: string): Promise<{
@@ -322,6 +345,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     failed: number;
     skipped: number;
     errors: SyncError[];
+    maxUpdatedAt?: string;
   }> {
     const config = this.config!;
     const client = this.client!;
@@ -331,6 +355,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     let pulled = 0;
     let failed = 0;
     let skipped = 0;
+    let maxUpdatedAt: string | undefined;
     const errors: SyncError[] = [];
 
     for (let page = 0; page < MAX_PAGES; page++) {
@@ -358,6 +383,13 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         try {
           const externalId = group.uuid;
           const existing = await entityStore.getEntityByExternalId(externalId);
+          const existingPair = existing ? await entityStore.getEntity(existing.guid) : null;
+          const hadUnpushedLocalEdits =
+            existingPair !== null &&
+            (existingPair.initial === null ||
+              existingPair.initial.version !== existingPair.modified.version);
+          const prevVersion = existingPair?.modified.version;
+
           const formSubmission = groupToFormSubmission(
             group,
             config.identifierScheme,
@@ -371,8 +403,13 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
             continue;
           }
 
-          await this.eventApplierService.submitForm(formSubmission);
-          await this.reconcilePulledGroupMemberships(formSubmission.entityGuid, group);
+          const applied = await this.eventApplierService.submitForm(formSubmission);
+          const localWon =
+            prevVersion !== undefined && applied !== null && applied.version === prevVersion;
+
+          if (!hadUnpushedLocalEdits && !localWon) {
+            await this.reconcilePulledGroupMemberships(formSubmission.entityGuid, group);
+          }
 
           const identifierRecords = toIdentifierRecords(group.identifiers);
           if (identifierRecords.length > 0) {
@@ -382,6 +419,9 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
           }
 
           pulled++;
+          if (group.updated_at && (!maxUpdatedAt || group.updated_at > maxUpdatedAt)) {
+            maxUpdatedAt = group.updated_at;
+          }
         } catch (error) {
           failed++;
           errors.push(this.toSyncError(error, "PULL_GROUP_FAILED"));
@@ -397,14 +437,14 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       offset = response.next_offset;
     }
 
-    return { pulled, failed, skipped, errors };
+    return { pulled, failed, skipped, errors, maxUpdatedAt };
   }
 
   private async reconcilePulledGroupMemberships(
     groupGuid: string,
     group: Group,
   ): Promise<void> {
-    if (!Array.isArray(group.memberships) || group.memberships.length === 0) {
+    if (!Array.isArray(group.memberships)) {
       return;
     }
 
@@ -416,6 +456,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
 
     const currentGroup = pair.modified as GroupDoc;
     const currentMemberIds = new Set(currentGroup.memberIds ?? []);
+    const activeRemoteMemberGuids = new Set<string>();
     const membershipRecords: MembershipRecord[] = [];
 
     for (const m of group.memberships) {
@@ -440,6 +481,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
           currentMemberIds.delete(memberEntity.guid);
         }
       } else {
+        activeRemoteMemberGuids.add(memberEntity.guid);
         if (!currentMemberIds.has(memberEntity.guid)) {
           await this.eventApplierService.submitForm({
             guid: uuidv4(),
@@ -468,8 +510,21 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       }
     }
 
-    // Persist membershipRecords and align initial with modified so the pulled
-    // group is not immediately treated as locally modified on next push.
+    for (const localMemberGuid of Array.from(currentMemberIds)) {
+      if (!activeRemoteMemberGuids.has(localMemberGuid)) {
+        await this.eventApplierService.submitForm({
+          guid: uuidv4(),
+          entityGuid: groupGuid,
+          type: "remove-member",
+          data: { memberId: localMemberGuid },
+          timestamp: group.updated_at ?? new Date().toISOString(),
+          userId: MOCK_SYNC_USER_ID,
+          syncLevel: SyncLevel.EXTERNAL,
+        });
+        currentMemberIds.delete(localMemberGuid);
+      }
+    }
+
     const refreshed = await entityStore.getEntity(groupGuid);
     if (refreshed && refreshed.modified.type === EntityType.Group) {
       const updatedGroup: GroupDoc = {
@@ -485,6 +540,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     failed: number;
     skipped: number;
     errors: SyncError[];
+    maxUpdatedAt?: string;
   }> {
     const client = this.client!;
     const entityStore = this.eventApplierService.getEntityStore();
@@ -493,6 +549,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     let pulled = 0;
     let failed = 0;
     let skipped = 0;
+    let maxUpdatedAt: string | undefined;
     const errors: SyncError[] = [];
 
     for (let page = 0; page < MAX_PAGES; page++) {
@@ -541,6 +598,9 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
           });
 
           pulled++;
+          if (enrollment.updated_at && (!maxUpdatedAt || enrollment.updated_at > maxUpdatedAt)) {
+            maxUpdatedAt = enrollment.updated_at;
+          }
         } catch (error) {
           failed++;
           errors.push(this.toSyncError(error, "PULL_ENROLLMENT_FAILED"));
@@ -556,7 +616,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       offset = response.next_offset;
     }
 
-    return { pulled, failed, skipped, errors };
+    return { pulled, failed, skipped, errors, maxUpdatedAt };
   }
 
   /**
@@ -687,10 +747,9 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     const client = this.client!;
 
     if (externalId) {
-      let ifMatch: string | undefined;
+      let current;
       try {
-        const current = await client.getPerson(externalId);
-        ifMatch = current?.updated_at;
+        current = await client.getPerson(externalId);
       } catch (error) {
         if (error instanceof NotFoundError) {
           log.warn({ externalId, guid: entity.guid }, "Person not found remotely, re-creating");
@@ -699,6 +758,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         throw error;
       }
 
+      const ifMatch = current?.updated_at;
       if (!ifMatch) {
         log.warn({ externalId }, "Missing updated_at on fetched person, skipping PATCH");
         return "skipped";
@@ -707,7 +767,6 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       const patch = individualToPersonUpdate(entity);
       try {
         await client.updatePerson(externalId, patch, ifMatch);
-        return "pushed";
       } catch (error) {
         if (error instanceof PreconditionFailedError) {
           log.warn({ externalId, guid: entity.guid }, "Push skipped: If-Match precondition failed");
@@ -722,6 +781,10 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         }
         throw error;
       }
+
+      await this.syncPersonSubResources(externalId, entity, current.identifiers);
+      await this.markSyncedSafe(entity.guid);
+      return "pushed";
     }
 
     return this.createIndividualAndSaveId(entity);
@@ -754,8 +817,68 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
 
     if (created?.uuid) {
       await this.saveExternalIdToEntity(entity.guid, created.uuid);
+      await this.syncPersonSubResources(created.uuid, entity, created.identifiers);
     }
     return "pushed";
+  }
+
+  private async syncPersonSubResources(
+    personExternalId: string,
+    entity: EntityDoc,
+    remoteIdentifiers?: Identifier[],
+  ): Promise<void> {
+    const config = this.config!;
+    const client = this.client!;
+
+    // Push missing non-system_id identifiers
+    if (remoteIdentifiers) {
+      const existingKeys = new Set(
+        remoteIdentifiers.map(
+          (i) => `${i.identifier_scheme_id}|${i.identifier_type}|${i.identifier_value}`,
+        ),
+      );
+      const localIds = buildPushIdentifiers(
+        entity,
+        config.identifierScheme,
+        config.dcIdentifierType,
+      );
+      for (const id of localIds) {
+        const key = `${id.identifier_scheme_id}|${id.identifier_type}|${id.identifier_value}`;
+        if (!existingKeys.has(key)) {
+          try {
+            await client.addIdentifier(personExternalId, id);
+          } catch (error) {
+            if (!(error instanceof ConflictError)) {
+              throw error;
+            }
+          }
+        }
+      }
+    }
+
+    // Push identity_documents if present
+    const docs = entity.data?.identity_documents;
+    if (Array.isArray(docs)) {
+      for (const doc of docs as IdentityDocument[]) {
+        if (!doc || !doc.document_type || !doc.identifier?.identifier_type || !doc.identifier?.identifier_value) {
+          continue;
+        }
+        try {
+          await client.addIdentityDocument(personExternalId, doc);
+        } catch (error) {
+          if (!(error instanceof ConflictError)) {
+            throw error;
+          }
+        }
+      }
+    }
+  }
+
+  private async markSyncedSafe(entityGuid: string): Promise<void> {
+    const entityStore = this.eventApplierService.getEntityStore();
+    if (typeof entityStore.markEntityAsSynced === "function") {
+      await entityStore.markEntityAsSynced(entityGuid);
+    }
   }
 
   private async pushGroup(
@@ -801,6 +924,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       }
 
       await this.reconcilePushedGroupMemberships(externalId, entity, current.memberships ?? []);
+      await this.markSyncedSafe(entity.guid);
       return "pushed";
     }
 
@@ -918,6 +1042,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       const patch = recordToEnrollmentUpdate(entity);
       try {
         await client.updateEnrollment(externalId, patch, ifMatch);
+        await this.markSyncedSafe(entity.guid);
         return "pushed";
       } catch (error) {
         if (error instanceof PreconditionFailedError || error instanceof ConflictError) {

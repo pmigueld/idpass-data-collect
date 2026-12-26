@@ -143,6 +143,12 @@ class EnrollmentService:
         enrollment = await self.get(uuid)
         check_if_match(if_match, enrollment.updated_at)
         data = payload.model_dump(exclude_unset=True)
+        if "program_uuid" in data and data["program_uuid"] is not None:
+            program = await self.session.get(Program, data["program_uuid"])
+            if program is None:
+                raise NotFoundError(f"Program {data['program_uuid']} not found")
+            if "program_uri" not in data and not enrollment.program_uri and program.program_uri:
+                data["program_uri"] = program.program_uri
         for k, v in data.items():
             setattr(enrollment, k, v)
         await self.session.flush()
