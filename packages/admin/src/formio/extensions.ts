@@ -29,8 +29,46 @@ import type {
 
 const DEFAULT_PALETTE_GROUPS = ['basic', 'advanced', 'layout', 'data', 'premium'] as const
 
+/**
+ * Built-in Form.io v5 / @formio/core validation rule names that custom
+ * validators must never clobber.
+ */
+const BUILTIN_FORMIO_VALIDATORS = new Set([
+  'required',
+  'min',
+  'max',
+  'minLength',
+  'maxLength',
+  'minWords',
+  'maxWords',
+  'email',
+  'url',
+  'date',
+  'day',
+  'json',
+  'mask',
+  'pattern',
+  'custom',
+  'customMessage',
+  'unique',
+  'select',
+  'time',
+  'minSelectedCount',
+  'maxSelectedCount',
+  'available',
+  'multiple',
+  'onlyAvailableItems',
+  'strictDateValidation',
+  'integer',
+  'step',
+])
+
 const optionSourceRegistry = new Map<string, FormioOptionSource>()
-const registeredCustomValidators = new Set<string>()
+const customValidatorRegistry = new Map<string, FormioCustomValidator>()
+
+function deepClone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value))
+}
 
 /**
  * Register a dynamic option source by key (e.g. Inji credential templates,
@@ -48,7 +86,7 @@ export function getOptionSourceValues(key: string): FormioOptionItem[] {
   const source = optionSourceRegistry.get(key)
   if (!source) return []
   const items = source()
-  return Array.isArray(items) ? items : []
+  return Array.isArray(items) ? items.map((item) => ({ ...item })) : []
 }
 
 export function clearOptionSources(): void {
@@ -84,10 +122,7 @@ export function buildFormioBuilderOptions(
         builder[groupKey] = false
         continue
       }
-      builder[groupKey] = {
-        ...groupConfig,
-        components: groupConfig.components ? { ...groupConfig.components } : undefined,
-      }
+      builder[groupKey] = deepClone(groupConfig)
     }
   }
 
@@ -98,12 +133,13 @@ export function buildFormioBuilderOptions(
     ])
 
     const allKnownTypes =
-      knownComponentTypes ?? Object.keys(((Formio as any).Components?.components as Record<string, unknown>) ?? {})
+      knownComponentTypes ??
+      Object.keys(((Formio as any).Components?.components as Record<string, unknown>) ?? {})
 
     for (const group of activeGroups) {
       const existing = builder[group]
       const groupObj: FormioBuilderGroupConfig =
-        existing && typeof existing === 'object' ? { ...existing } : {}
+        existing && typeof existing === 'object' ? deepClone(existing) : {}
       const components: Record<string, boolean | Record<string, unknown>> = {
         ...(groupObj.components ?? {}),
       }
@@ -127,16 +163,94 @@ export function buildFormioBuilderOptions(
         }
       }
 
-      groupObj.components = components
-      builder[group] = groupObj
+      if (Object.keys(components).length > 0) {
+        groupObj.components = components
+        builder[group] = groupObj
+      }
     }
   }
 
   return Object.keys(builder).length > 0 ? { builder } : {}
 }
 
+function evaluateCustomValidators(componentInstance: any, data?: any, row?: any): any[] {
+  const validateConfig = componentInstance?.component?.validate
+  if (!validateConfig || typeof validateConfig !== 'object') {
+    return []
+  }
+
+  const errors: any[] = []
+  const key = componentInstance.component?.key
+  const value =
+    row && key && Object.prototype.hasOwnProperty.call(row, key)
+      ? row[key]
+      : data && key && Object.prototype.hasOwnProperty.call(data, key)
+        ? data[key]
+        : componentInstance.validationValue
+
+  for (const [name, spec] of customValidatorRegistry.entries()) {
+    const setting = validateConfig[name]
+    if (setting === undefined || setting === false || setting === null) {
+      continue
+    }
+    const isValid = spec.check(value, setting, componentInstance.component)
+    if (!isValid) {
+      const label =
+        componentInstance.component?.label || componentInstance.component?.key || 'Field'
+      errors.push({
+        component: componentInstance.component,
+        message: spec.message || `${String(label)} is invalid`,
+        level: 'error',
+        ruleName: name,
+        context: {
+          component: componentInstance.component,
+          value,
+          setting,
+        },
+      })
+    }
+  }
+
+  return errors
+}
+
+function ensureValidateComponentHook(formioTarget: any): void {
+  const BaseComponent = formioTarget?.Components?.components?.component
+  const proto = BaseComponent?.prototype
+  if (!proto || typeof proto.validateComponent !== 'function') {
+    return
+  }
+  if (proto.validateComponent.__idpassCustomValidatorsWrapped) {
+    return
+  }
+
+  const origValidateComponent = proto.validateComponent
+  const wrapped = function (this: any, data: any = null, row: any = null, flags: any = {}) {
+    const result = origValidateComponent.call(this, data, row, flags)
+    const appendCustomErrors = (existingErrors: any[]) => {
+      const base = Array.isArray(existingErrors) ? existingErrors : []
+      const customErrors = evaluateCustomValidators(this, data, row)
+      if (customErrors.length === 0) {
+        return base
+      }
+      const combined = [...base, ...customErrors]
+      this._errors = combined
+      return combined
+    }
+
+    if (result && typeof result.then === 'function') {
+      return result.then(appendCustomErrors)
+    }
+    return appendCustomErrors(result)
+  }
+  ;(wrapped as any).__idpassCustomValidatorsWrapped = true
+  proto.validateComponent = wrapped
+}
+
 /**
- * Register custom Form.io validators idempotently without clobbering built-in rules.
+ * Register custom Form.io validators idempotently against Form.io v5's
+ * `Component.prototype.validateComponent` pipeline without clobbering built-in
+ * validation rules.
  */
 export function registerCustomValidators(
   validators?: Record<string, FormioCustomValidator>,
@@ -144,30 +258,21 @@ export function registerCustomValidators(
 ): void {
   if (!validators) return
 
-  const validatorStore: Record<string, unknown> | undefined =
-    formioTarget?.Validator?.validators ??
-    formioTarget?.Rules?.validators ??
-    formioTarget?.validators
-
-  if (!validatorStore || typeof validatorStore !== 'object') return
-
+  let addedAny = false
   for (const [name, spec] of Object.entries(validators)) {
-    const alreadyExists = Object.prototype.hasOwnProperty.call(validatorStore, name)
-    if (alreadyExists && !registeredCustomValidators.has(name)) {
+    if (BUILTIN_FORMIO_VALIDATORS.has(name)) {
       // Never clobber a built-in Form.io validator.
       continue
     }
+    customValidatorRegistry.set(name, spec)
+    addedAny = true
+  }
 
-    validatorStore[name] = {
-      key: `validate.${name}`,
-      message: (component: unknown) => spec.message || `${String(component)} is invalid`,
-      check: (component: unknown, setting: unknown, value: unknown) =>
-        spec.check(value, setting, component),
-    }
-    registeredCustomValidators.add(name)
+  if (addedAny) {
+    ensureValidateComponentHook(formioTarget)
   }
 }
 
 export function resetRegisteredCustomValidators(): void {
-  registeredCustomValidators.clear()
+  customValidatorRegistry.clear()
 }

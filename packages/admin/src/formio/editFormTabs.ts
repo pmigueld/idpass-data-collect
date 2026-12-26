@@ -22,11 +22,12 @@ import { getOptionSourceValues } from './extensions'
 import type { EditFormTabSpec } from './types'
 
 const registeredTabs = new Map<string, EditFormTabSpec>()
+const scopedTabs = new Map<string, EditFormTabSpec[]>()
 
 /**
- * Register a declarative custom edit-form tab to be injected into matching
- * Form.io component settings dialogs. Re-registering the same `key` updates
- * the spec without creating duplicate tabs.
+ * Register a global declarative custom edit-form tab to be injected into
+ * matching Form.io component settings dialogs. Re-registering the same `key`
+ * updates the spec without creating duplicate tabs.
  */
 export function registerEditFormTab(tabSpec: EditFormTabSpec): void {
   registeredTabs.set(tabSpec.key, tabSpec)
@@ -36,12 +37,35 @@ export function unregisterEditFormTab(key: string): void {
   registeredTabs.delete(key)
 }
 
+/**
+ * Register per-builder-instance edit-form tabs under a unique scope ID so they
+ * can be updated or cleaned up on unmount without leaking across builders.
+ */
+export function registerScopedEditFormTabs(scopeId: string, tabs: EditFormTabSpec[]): void {
+  if (tabs.length === 0) {
+    scopedTabs.delete(scopeId)
+    return
+  }
+  scopedTabs.set(scopeId, [...tabs])
+}
+
+export function unregisterScopedEditFormTabs(scopeId: string): void {
+  scopedTabs.delete(scopeId)
+}
+
 export function getRegisteredEditFormTabs(): EditFormTabSpec[] {
-  return Array.from(registeredTabs.values())
+  const merged = new Map<string, EditFormTabSpec>(registeredTabs)
+  for (const list of scopedTabs.values()) {
+    for (const tab of list) {
+      merged.set(tab.key, tab)
+    }
+  }
+  return Array.from(merged.values())
 }
 
 export function clearEditFormTabs(): void {
   registeredTabs.clear()
+  scopedTabs.clear()
 }
 
 function matchesComponentType(spec: EditFormTabSpec, componentType: string): boolean {
@@ -54,10 +78,23 @@ function matchesComponentType(spec: EditFormTabSpec, componentType: string): boo
   return spec.targetTypes.includes(componentType)
 }
 
+function sortTabsByWeight(tabs: any[]): any[] {
+  return tabs
+    .map((tab, index) => ({ tab, index }))
+    .sort((a, b) => {
+      const wa = typeof a.tab?.weight === 'number' ? a.tab.weight : 0
+      const wb = typeof b.tab?.weight === 'number' ? b.tab.weight : 0
+      if (wa !== wb) return wa - wb
+      return a.index - b.index
+    })
+    .map((entry) => entry.tab)
+}
+
 /**
  * Wrap each registered Form.io component's static `editForm` once so it
- * dynamically appends all matching tabs from the registry. Idempotent across
- * repeated calls and builder remounts.
+ * dynamically appends all matching tabs from the registry into the `tabs`
+ * container (without mutating the object returned by the original `editForm`).
+ * Idempotent across repeated calls and builder remounts.
  */
 export function applyEditFormTabs(Components: any, extraTabs?: EditFormTabSpec[]): void {
   if (extraTabs) {
@@ -80,24 +117,57 @@ export function applyEditFormTabs(Components: any, extraTabs?: EditFormTabSpec[]
         return form
       }
 
-      for (const spec of registeredTabs.values()) {
-        if (!matchesComponentType(spec, name)) continue
-        if (form.components.some((c: any) => c && c.key === spec.key)) continue
+      const activeSpecs = getRegisteredEditFormTabs().filter((spec) =>
+        matchesComponentType(spec, name),
+      )
+      if (activeSpecs.length === 0) {
+        return form
+      }
 
+      const tabsIndex = form.components.findIndex(
+        (c: any) => c && c.type === 'tabs' && Array.isArray(c.components),
+      )
+
+      const existingContainer: any[] =
+        tabsIndex >= 0 ? form.components[tabsIndex].components : form.components
+
+      const toAdd: any[] = []
+      for (const spec of activeSpecs) {
+        if (existingContainer.some((c: any) => c && c.key === spec.key)) continue
         const built = spec.build({
           componentType: name,
           getOptions: getOptionSourceValues,
         })
-
-        form.components.push({
+        toAdd.push({
           ...built,
           key: built.key || spec.key,
           label: built.label || spec.label,
-          weight: built.weight ?? spec.weight,
+          weight: built.weight ?? spec.weight ?? 0,
         })
       }
 
-      return form
+      if (toAdd.length === 0) {
+        return form
+      }
+
+      const nextTabs = sortTabsByWeight([...existingContainer, ...toAdd])
+
+      if (tabsIndex >= 0) {
+        const nextComponents = [...form.components]
+        nextComponents[tabsIndex] = {
+          ...form.components[tabsIndex],
+          components: nextTabs,
+        }
+        return {
+          ...form,
+          components: nextComponents,
+        }
+      }
+
+      return {
+        ...form,
+        components: nextTabs,
+      }
     }
     ;(wrapped as any).__idpassTabsWrapped = true
     Comp.editForm = wrapped

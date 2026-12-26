@@ -285,8 +285,11 @@ describe('FormioBuilder', () => {
     const host = wrapper.get('.formio-builder-host').element as HTMLElement
     host.innerHTML = `
       <div class="form-builder-panel">
-        <span class="formcomponent">Text Field</span>
-        <span class="formcomponent">Date / Time</span>
+        <button class="builder-group-button" aria-expanded="false">Basic</button>
+        <div class="collapse">
+          <span class="formcomponent">Text Field</span>
+          <span class="formcomponent">Date / Time</span>
+        </div>
       </div>
     `
 
@@ -295,12 +298,48 @@ describe('FormioBuilder', () => {
     await flushPromises()
 
     const buttons = host.querySelectorAll<HTMLElement>('.formcomponent')
+    const collapse = host.querySelector<HTMLElement>('.collapse')!
+    const toggleBtn = host.querySelector<HTMLElement>('.builder-group-button')!
     expect(buttons[0].hidden).toBe(true)
     expect(buttons[1].hidden).toBe(false)
+    // Collapsed group expands while searching so matching components are visible.
+    expect(collapse.classList.contains('show')).toBe(true)
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true')
 
     await search.setValue('')
     await flushPromises()
     expect(buttons[0].hidden).toBe(false)
     expect(buttons[1].hidden).toBe(false)
+    // Prior collapsed state is restored when search is cleared.
+    expect(collapse.classList.contains('show')).toBe(false)
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('rejects JSON without a components array and surfaces setForm errors without corrupting schema', async () => {
+    const initial = { components: [{ type: 'textfield', key: 'a', label: 'A' }] }
+    const wrapper = mount(FormioBuilder, {
+      props: { modelValue: initial },
+      global: { plugins: [vuetify] },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="builder-mode-json"]').trigger('click')
+    await flushPromises()
+    const editor = wrapper.get('[data-testid="builder-json-editor"]')
+
+    // Missing `components` array is rejected before calling setForm or emitting.
+    await editor.setValue(JSON.stringify({ title: 'No components' }))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="builder-json-error"]').text()).toContain('components')
+    expect(builderInstance.setForm).not.toHaveBeenCalled()
+
+    // Rejected setForm surfaces an error and does not emit corrupted schema.
+    builderInstance.setForm.mockRejectedValueOnce(new Error('Form.io rejected schema'))
+    await editor.setValue(JSON.stringify({ components: [{ type: 'bad' }] }))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="builder-json-error"]').text()).toContain(
+      'Form.io rejected schema',
+    )
+    expect(wrapper.emitted('update:modelValue')).toBeFalsy()
   })
 })

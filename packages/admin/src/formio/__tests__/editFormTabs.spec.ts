@@ -23,47 +23,82 @@ import {
   applyEditFormTabs,
   getRegisteredEditFormTabs,
   registerEditFormTab,
+  registerScopedEditFormTabs,
   unregisterEditFormTab,
+  unregisterScopedEditFormTabs,
 } from '../editFormTabs'
 import { clearOptionSources, registerOptionSource } from '../extensions'
 
-function makeFakeComponents(): any {
-  return {
+function makeFakeComponentsWithTabs(): { Components: any; sharedTextEditForm: any } {
+  const sharedTextEditForm = {
+    components: [
+      {
+        type: 'tabs',
+        key: 'tabs',
+        components: [
+          { key: 'display', label: 'Display', weight: 0, components: [] },
+          { key: 'validation', label: 'Validation', weight: 20, components: [] },
+        ],
+      },
+    ],
+  }
+
+  const Components = {
     components: {
       textfield: {
-        editForm: (): any => ({ components: [{ key: 'display', label: 'Display', components: [] }] }),
+        // Returns the same object reference on every call to verify non-mutation.
+        editForm: (): any => sharedTextEditForm,
       },
       number: {
-        editForm: (): any => ({ components: [{ key: 'display', label: 'Display', components: [] }] }),
+        editForm: (): any => ({
+          components: [
+            {
+              type: 'tabs',
+              key: 'tabs',
+              components: [{ key: 'display', label: 'Display', weight: 0, components: [] }],
+            },
+          ],
+        }),
       },
       button: {
-        editForm: (): any => ({ components: [{ key: 'display', label: 'Display', components: [] }] }),
+        editForm: (): any => ({
+          components: [
+            {
+              type: 'tabs',
+              key: 'tabs',
+              components: [{ key: 'display', label: 'Display', weight: 0, components: [] }],
+            },
+          ],
+        }),
       },
     },
   }
+
+  return { Components, sharedTextEditForm }
 }
 
 describe('declarative edit-form tabs', () => {
   afterEach(() => {
     unregisterEditFormTab('customMeta')
     unregisterEditFormTab('textOnly')
+    unregisterScopedEditFormTabs('scope-a')
     clearOptionSources()
   })
 
-  it('injects tabs by targetTypes and respects excludeTypes', () => {
-    const Components = makeFakeComponents()
+  it('injects tabs inside the tabs container, respects weight ordering, and does not mutate the original editForm', () => {
+    const { Components, sharedTextEditForm } = makeFakeComponentsWithTabs()
     registerOptionSource('tenantFields', () => [{ label: 'Village', value: 'village' }])
 
     registerEditFormTab({
       key: 'customMeta',
       label: 'Metadata',
-      weight: 70,
+      weight: 10,
       targetTypes: '*',
       excludeTypes: ['button'],
       build: ({ componentType, getOptions }) => ({
         key: 'customMeta',
         label: 'Metadata',
-        weight: 70,
+        weight: 10,
         components: [
           {
             type: 'select',
@@ -77,10 +112,12 @@ describe('declarative edit-form tabs', () => {
     registerEditFormTab({
       key: 'textOnly',
       label: 'Text Only',
+      weight: 30,
       targetTypes: ['textfield'],
       build: () => ({
         key: 'textOnly',
         label: 'Text Only',
+        weight: 30,
         components: [{ type: 'checkbox', key: 'properties.trim' }],
       }),
     })
@@ -91,35 +128,60 @@ describe('declarative edit-form tabs', () => {
     const numberForm = Components.components.number.editForm()
     const buttonForm = Components.components.button.editForm()
 
-    expect(textForm.components.map((c: any) => c.key)).toEqual(['display', 'customMeta', 'textOnly'])
-    expect(textForm.components[1].components[0].data.values).toEqual([
-      { label: 'Village', value: 'village' },
+    // Original editForm object was NOT mutated.
+    expect(sharedTextEditForm.components[0].components.map((c: any) => c.key)).toEqual([
+      'display',
+      'validation',
     ])
 
-    expect(numberForm.components.map((c: any) => c.key)).toEqual(['display', 'customMeta'])
-    expect(buttonForm.components.map((c: any) => c.key)).toEqual(['display'])
+    // Injected inside the `tabs` container in weight order: 0, 10, 20, 30.
+    const textTabs = textForm.components[0].components
+    expect(textTabs.map((c: any) => c.key)).toEqual([
+      'display',
+      'customMeta',
+      'validation',
+      'textOnly',
+    ])
+    expect(textTabs[1].components[0].data.values).toEqual([{ label: 'Village', value: 'village' }])
+
+    expect(numberForm.components[0].components.map((c: any) => c.key)).toEqual([
+      'display',
+      'customMeta',
+    ])
+    expect(buttonForm.components[0].components.map((c: any) => c.key)).toEqual(['display'])
   })
 
-  it('is idempotent across repeated applyEditFormTabs calls', () => {
-    const Components = makeFakeComponents()
-    registerEditFormTab({
-      key: 'customMeta',
-      label: 'Metadata',
-      targetTypes: ['textfield'],
-      build: () => ({
-        key: 'customMeta',
-        label: 'Metadata',
-        components: [],
-      }),
-    })
+  it('is idempotent across repeated applyEditFormTabs calls and cleans up scoped tabs', () => {
+    const { Components } = makeFakeComponentsWithTabs()
+    registerScopedEditFormTabs('scope-a', [
+      {
+        key: 'scopedTab',
+        label: 'Scoped',
+        weight: 50,
+        targetTypes: ['textfield'],
+        build: () => ({
+          key: 'scopedTab',
+          label: 'Scoped',
+          components: [],
+        }),
+      },
+    ])
 
     applyEditFormTabs(Components)
     applyEditFormTabs(Components)
     applyEditFormTabs(Components)
 
-    const form = Components.components.textfield.editForm()
-    const matching = form.components.filter((c: any) => c.key === 'customMeta')
+    const formWithScoped = Components.components.textfield.editForm()
+    const matching = formWithScoped.components[0].components.filter(
+      (c: any) => c.key === 'scopedTab',
+    )
     expect(matching).toHaveLength(1)
-    expect(getRegisteredEditFormTabs().some((t) => t.key === 'customMeta')).toBe(true)
+    expect(getRegisteredEditFormTabs().some((t) => t.key === 'scopedTab')).toBe(true)
+
+    unregisterScopedEditFormTabs('scope-a')
+    const formAfterCleanup = Components.components.textfield.editForm()
+    expect(
+      formAfterCleanup.components[0].components.some((c: any) => c.key === 'scopedTab'),
+    ).toBe(false)
   })
 })
