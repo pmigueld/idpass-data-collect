@@ -21,8 +21,9 @@
  * Inji wallet Verifiable Credential verification service.
  *
  * Pure functions — no module-level mutable registry. The caller passes the
- * tenant `inji` trust config in. Phase 1 supports JWT-VC and SD-JWT only,
- * verified offline with `jose` (Web Crypto). JSON-LD VC is deferred.
+ * tenant `inji` trust config in. Supports JWT-VC and SD-JWT (verified offline
+ * with `jose` / Web Crypto) as well as JSON-LD (`ldp_vc`, `Ed25519Signature2020`)
+ * via `verifiers/ldpVc`.
  *
  * Issuer public keys are resolved purely from the tenant config (no network).
  * A key string is interpreted as a PEM SPKI block when it contains a

@@ -93,8 +93,19 @@ describe('AppDetailsView', () => {
       expect(tabLabels).toContain('Entities')
       expect(tabLabels).toContain('Forms')
       expect(tabLabels).toContain('Integration')
+      expect(tabLabels).toContain('Inji Verify')
       expect(tabLabels).toContain('Field Mapping')
       expect(tabLabels).toContain('Authentication')
+    })
+
+    it('renders InjiCard inside the Inji Verify tab', async () => {
+      const wrapper = await mountAndWait()
+      const tabs = wrapper.findAllComponents({ name: 'v-tab' })
+      const injiTab = tabs.find((t) => t.text() === 'Inji Verify')
+      expect(injiTab).toBeDefined()
+      await injiTab!.trigger('click')
+      await nextTick()
+      expect(wrapper.findComponent({ name: 'InjiCard' }).exists()).toBe(true)
     })
   })
 
