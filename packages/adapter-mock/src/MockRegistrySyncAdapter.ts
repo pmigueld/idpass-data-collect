@@ -95,7 +95,7 @@ interface ChildPush {
   waiting?: PushSkipped;
 }
 
-/** Ends the push of one entity for this cycle without counting it as failed. */
+/** Ends one entity push with a known conflict or a pending dependency. */
 class PushSkipped extends Error {
   /**
    * @param retry Whether the next sync should try again. The push watermark
@@ -380,14 +380,14 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     if (!submission) return false;
 
     let agreedMembers: string[] | undefined;
+    let pendingMembership = false;
     const groupRemote = resource.type === EntityType.Group ? (remote as Group) : null;
     if (groupRemote && Array.isArray(groupRemote.memberships)) {
       const registryUuids = new Set(
         groupRemote.memberships.filter(isActive).map((m) => m.person_uuid).filter((id): id is string => !!id),
       );
-      if (!local) {
-        agreedMembers = [...registryUuids];
-      } else {
+      agreedMembers = [...registryUuids];
+      if (local) {
         const localUuids = await this.localMemberUuids(local.modified as GroupDoc);
         const desired = this.desiredMemberUuids(
           localUuids,
@@ -395,23 +395,31 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
           local.modified.externalSync?.members,
           local.modified.externalSync?.pushedMembers,
         );
-        // A removal we have not confirmed stays agreed, so the next push still sends it.
-        const pendingRemovals = (local.modified.externalSync?.members ?? []).filter(
-          (personUuid) => !localUuids.has(personUuid) && registryUuids.has(personUuid),
-        );
-        agreedMembers = [...new Set([...desired, ...pendingRemovals])];
+        // The registry confirms only what it returned. A newer parent revision
+        // cannot acknowledge a member write that has yet to reach the registry.
+        pendingMembership = [...registryUuids].some((id) => !desired.has(id));
         const records = await this.toMembershipRecords({
           ...groupRemote,
           memberships: (groupRemote.memberships ?? []).filter((m) => m.person_uuid && desired.has(m.person_uuid)),
         });
         const listed = new Set((records ?? []).map((record) => record.individualGuid));
-        const kept = (local.modified as GroupDoc).membershipRecords?.filter((record) => !listed.has(record.individualGuid)) ?? [];
-        const localOnly = [];
-        for (const record of kept) {
-          const member = (await this.eventApplierService.getEntityStore().getEntity(record.individualGuid))?.modified;
-          const personUuid = member && externalIdOf(member);
-          // No registry id yet: this member is still local-only and must stay.
-          if (!personUuid || desired.has(personUuid)) localOnly.push(record);
+        const group = local.modified as GroupDoc;
+        const localOnly: MembershipRecord[] = [];
+        for (const individualGuid of group.memberIds ?? []) {
+          if (listed.has(individualGuid)) continue;
+          const member = (await this.eventApplierService.getEntityStore().getEntity(individualGuid))?.modified;
+          if (member?.type !== EntityType.Individual) continue;
+          const personUuid = externalIdOf(member);
+          // A person without a registry ID has no entry in the three-way
+          // comparison. Leave that reference to the normal event time rule.
+          if (!personUuid || !desired.has(personUuid)) continue;
+          pendingMembership = true;
+          localOnly.push(group.membershipRecords?.find((record) => record.individualGuid === individualGuid && !record.endDate) ?? {
+            individualGuid,
+            membershipTypes: [],
+            startDate: group.lastUpdated,
+            endDate: null,
+          });
         }
         submission.data.membershipRecords = [...(records ?? []), ...localOnly];
       }
@@ -446,7 +454,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         ? { identifiers: toIdentifierRecords(remote.identifiers, entity.identifiers) }
         : {}),
       externalSync: {
-        version: applied ? stored.modified.version : (entity.externalSync?.version ?? 0),
+        version: pendingMembership ? 0 : applied ? stored.modified.version : (entity.externalSync?.version ?? 0),
         revision,
         pulledRevision: revision,
         ...(agreedMembers ? { members: agreedMembers, pushedMembers: undefined } : {}),
@@ -646,15 +654,9 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     }
 
     const entityStore = this.eventApplierService.getEntityStore();
-    const lastPush = await this.eventStore.getLastPushExternalSyncTimestamp();
-    const recent: EntityPair[] = lastPush
-      ? await entityStore.getModifiedEntitiesSince(lastPush)
-      : await entityStore.getAllEntities();
-    // An unsettled entity can be older than the watermark, for example after a
-    // projection rebuild. It still has to be pushed.
-    const seen = new Set(recent.map((pair) => pair.guid));
-    const older = (await entityStore.getAllEntities()).filter((pair) => !seen.has(pair.guid));
-    const candidates = [...recent, ...older];
+    // Rebuilds can leave unsettled entities older than the push watermark.
+    // The acknowledged version, not the edit date, decides what needs sending.
+    const candidates = await entityStore.getAllEntities();
 
     // Order: Individuals -> Groups -> Enrollment Records so externalIds exist
     // for group memberships and enrollment beneficiaries.
@@ -682,9 +684,10 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         }
       } catch (error) {
         if (error instanceof PushSkipped) {
-          skipped++;
+          if (error.code === "PUSH_CONFLICT") failed++;
+          else skipped++;
           retry ||= error.retry;
-          log.warn({ guid: modified.guid, code: error.code }, "Push skipped");
+          log.warn({ guid: modified.guid, code: error.code }, "Push incomplete");
           errors.push({
             entityGuid: modified.guid,
             code: error.code,
@@ -829,7 +832,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       log.warn({ guid: entity.guid, reason }, "Could not read the record back after a push");
       return;
     }
-    if (latest && (await this.matches(entity, latest, resource))) {
+    if (latest && (await this.coversRemote(entity, latest, resource))) {
       await this.updateSync(entity.guid, { revision: latest.updated_at });
     }
   }

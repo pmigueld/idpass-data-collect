@@ -657,6 +657,25 @@ describe("MockRegistrySyncAdapter over several sync cycles", () => {
       expect(registry.persons.get(person.uuid)!.contact_phone).toBe("2");
     });
 
+    it("reports a persistent conflict each cycle and sends other records once", async () => {
+      const guid = uuidv4();
+      await submit("create-individual", guid, { given_name: "Ada" });
+      await submit("create-individual", uuidv4(), { given_name: "Bo" });
+      const create = jest.spyOn(MockRegistryClient.prototype, "createPerson");
+      const send = create.getMockImplementation()!;
+      create.mockImplementation(async (data) => {
+        if (data.given_name === "Ada") throw new ConflictError("identifier already exists", 409);
+        return send(data);
+      });
+      for (const pushed of [1, 0]) {
+        const result = await manager.synchronize();
+        expect(result).toMatchObject({ failed: 1, pushed, success: false });
+        expect(result.errors).toContainEqual(expect.objectContaining({ entityGuid: guid, code: "PUSH_CONFLICT" }));
+        expect(await stores.eventStore.getLastPushExternalSyncTimestamp()).toBe("");
+      }
+      expect(registry.persons.size).toBe(1);
+    });
+
     it("retries a create that came back 409 and still sends its document", async () => {
       const guid = uuidv4();
       await submit("create-individual", guid, { given_name: "Ada", identity_documents: [passport("PP-9")] });
@@ -688,6 +707,7 @@ describe("MockRegistrySyncAdapter over several sync cycles", () => {
       await submit("update-group", groupGuid, { name: "Renamed" });
       await submit("remove-member", groupGuid, { memberId: boGuid });
 
+      registry.setTime(FUTURE);
       const update = jest.spyOn(MockRegistryClient.prototype, "updateGroup");
       const send = update.getMockImplementation()!;
       update.mockImplementationOnce(async (...args) => {
@@ -724,6 +744,7 @@ describe("MockRegistrySyncAdapter over several sync cycles", () => {
       await manager.synchronize();
       const names = registry.groups.get(group.uuid)!.memberships!.map((m) => registry.persons.get(m.person_uuid!)!.given_name).sort();
       expect(names).toEqual(["A", "B", "C"]);
+      expect((await local<GroupDoc>(group.uuid)).memberIds).toHaveLength(3);
     });
 
     it("reports rejected credentials as unhealthy", async () => {

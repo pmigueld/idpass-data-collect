@@ -997,10 +997,7 @@ describe("MockRegistrySyncAdapter", () => {
       expect(eventStore.setLastPushExternalSyncTimestamp).not.toHaveBeenCalled();
     });
 
-    it("regression (M5): 409 Conflict on create is mapped to skipped (not failed)", async () => {
-      // 409 on create means the identifier already exists remotely. Retrying
-      // won't fix it, but failing the whole sync would permanently block the
-      // watermark and all subsequent pushes. Map to skipped instead.
+    it("reports a create conflict as failed without acknowledging the write", async () => {
       const eventStore = createEventStoreMock();
       const pair = makeIndividualPair();
       const { eventApplierService } = createEventApplierServiceMock({
@@ -1018,15 +1015,15 @@ describe("MockRegistrySyncAdapter", () => {
 
       const result = await adapter.push([]);
       expect(result.pushed).toBe(0);
-      expect(result.skipped).toBe(1);
-      expect(result.failed).toBe(0);
+      expect(result.skipped).toBe(0);
+      expect(result.failed).toBe(1);
       expect(result.errors[0]).toMatchObject({ code: "PUSH_CONFLICT", retryable: true });
       // A 409 on create is retried, so the watermark stays and the entity is
       // selected again even though it is not a new edit.
       expect(eventStore.setLastPushExternalSyncTimestamp).not.toHaveBeenCalled();
     });
 
-    it("regression (M5): 409 Conflict on update is mapped to skipped", async () => {
+    it("reports a update conflict as failed without acknowledging the write", async () => {
       const pair = makeIndividualPair({
         version: 2,
         externalId: "remote-uuid-1",
@@ -1052,8 +1049,8 @@ describe("MockRegistrySyncAdapter", () => {
 
       const result = await adapter.push([]);
       expect(result.pushed).toBe(0);
-      expect(result.skipped).toBe(1);
-      expect(result.failed).toBe(0);
+      expect(result.skipped).toBe(0);
+      expect(result.failed).toBe(1);
     });
 
     it("second sync (re-pull) is idempotent: pulled entities are not re-pushed", async () => {
