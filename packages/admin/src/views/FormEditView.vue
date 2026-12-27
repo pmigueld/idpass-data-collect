@@ -23,10 +23,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { getApp, updateApp, type InjiConfig } from '@/api'
 import { useSnackBarStore } from '@/stores/snackBar'
 import FormioBuilder from '@/components/FormioBuilder.vue'
+import { nextProgramVersion as programVersionAfter } from '@/utils/programVersion'
 import {
   bumpFormVersion,
-  bumpSemver,
   computeFormHash,
+  isNewerProgramVersion,
   type VersionBumpLevel,
 } from '@idpass/data-collect-core'
 
@@ -68,6 +69,8 @@ const config = ref<AppConfig | null>(null)
 const schema = ref<object>({})
 const baselineHash = ref<string>('')
 const bumpLevel = ref<VersionBumpLevel>('patch')
+/** Only asked for when the program version can't be bumped. */
+const enteredProgramVersion = ref('')
 const isLoading = ref(true)
 const isSaving = ref(false)
 const error = ref<string | null>(null)
@@ -102,6 +105,19 @@ const nextFormVersion = computed(() => {
   return bumpFormVersion(currentFormVersion.value, currentHash.value, bumpLevel.value)
 })
 
+const bumpedProgramVersion = computed(() =>
+  hasSchemaChanged.value
+    ? programVersionAfter(config.value?.version ?? '', config.value?.version, bumpLevel.value)
+    : config.value?.version,
+)
+
+/** The program version that saving sends, or null while the user still has to enter a higher one. */
+const nextProgramVersion = computed(() => {
+  if (bumpedProgramVersion.value !== null) return bumpedProgramVersion.value
+  const entered = enteredProgramVersion.value.trim()
+  return isNewerProgramVersion(entered, config.value?.version) ? entered : null
+})
+
 const formTitle = computed(() => currentForm.value?.title || currentForm.value?.name || 'Form')
 
 const goBack = () => {
@@ -131,7 +147,8 @@ onMounted(async () => {
 })
 
 const save = async () => {
-  if (!config.value?.entityForms) return
+  const version = nextProgramVersion.value
+  if (!config.value?.entityForms || version === null) return
   isSaving.value = true
   try {
     // Splice the edited schema into just this form, mirroring the wizard's
@@ -152,7 +169,7 @@ const save = async () => {
 
     const nextConfig = {
       ...config.value,
-      ...(schemaChanged ? { version: bumpSemver(config.value.version, bumpLevel.value) } : {}),
+      version,
       entityForms,
     }
 
@@ -196,12 +213,23 @@ const save = async () => {
             aria-label="Version bump level"
           />
         </template>
+        <v-text-field
+          v-if="bumpedProgramVersion === null"
+          v-model="enteredProgramVersion"
+          :label="`New program version (now ${config?.version})`"
+          density="compact"
+          variant="outlined"
+          hide-details="auto"
+          style="min-width: 260px"
+          data-testid="program-version"
+          :error-messages="nextProgramVersion === null ? 'Enter a higher version, or devices will not accept the update' : undefined"
+        />
         <v-btn variant="text" :disabled="isSaving" @click="goBack">Cancel</v-btn>
         <v-btn
           color="primary"
           variant="tonal"
           :loading="isSaving"
-          :disabled="isLoading || !!error"
+          :disabled="isLoading || !!error || nextProgramVersion === null"
           @click="save"
         >
           Save

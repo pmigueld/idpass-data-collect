@@ -21,10 +21,13 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { getApp, getApps as getAppsApi, createApp as createAppApi, updateApp as updateAppApi, type FieldMapping, type AppProgram, type Claim169Config, type InjiConfig } from '@/api'
 import type { OpenSppV2Field } from '@/api/opensppV2'
+import { nextProgramVersion as programVersionAfter } from '@/utils/programVersion'
 import {
   bumpFormVersion,
-  bumpSemver,
+  canonicalizeJson,
   computeFormHash,
+  isNewerProgramVersion,
+  sha256Hex,
   type ExternalSyncField,
   type VersionBumpLevel,
 } from '@idpass/data-collect-core'
@@ -115,17 +118,30 @@ export interface StepErrors {
 const STORAGE_KEY = 'program-draft'
 const DRAFT_META_KEY = 'program-draft-meta'
 
-/** What a form was when editing started. Changes and version bumps are measured against it. */
-interface FormBaseline {
+/** The stored program an edit draft is based on. Changes and version bumps are measured against it. */
+interface ProgramBase {
+  /** Identifies the stored program, to notice when somebody else saves it. */
+  fingerprint: string
   version: string
-  formHash: string
+  /** Keyed by form name, so a form that is re-imported or re-added keeps its version line. */
+  forms: Record<string, { version?: string; formHash: string }>
+}
+
+/** The stored program is not the one the draft is based on, so saving would replace unseen changes. */
+interface StoredProgramConflict {
+  stored: ProgramBase
+  /** The parts that differ from the draft. */
+  differences: string[]
+  /** False for a draft from before the base was saved with it: the changes may all be the draft's own. */
+  changedSinceDraft: boolean
 }
 
 interface DraftMeta {
   id: string | null
   mode: 'create' | 'edit' | 'copy'
   lastSaved: string
-  baselineForms?: Record<string, FormBaseline>
+  /** Missing in drafts saved by releases before form versioning. */
+  base?: ProgramBase | null
   versionBumpLevel?: VersionBumpLevel
 }
 
@@ -155,6 +171,81 @@ const getEmptyDraft = (): ProgramDraft => ({
   opensppV2Fields: [],
 })
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const draftFromConfig = (config: any): ProgramDraft => ({
+  artifactId: config.artifactId,
+  name: config.name || '',
+  description: config.description || '',
+  version: config.version || '1',
+  entityForms: (config.entityForms || []).map((f: Record<string, unknown>) => ({
+    ...f,
+    dependsOn: f.dependsOn ?? '',
+    entityType: f.entityType ?? '',
+    nameField: (f.nameField as string) ?? '',
+  })),
+  externalSync: {
+    type: config.externalSync?.type,
+    url: config.externalSync?.url || '',
+    extraFields: config.externalSync?.extraFields || [],
+    adapterConfig: config.externalSync?.adapterConfig || {},
+    fieldMappings: config.externalSync?.fieldMappings || [],
+  },
+  authConfigs: config.authConfigs || [],
+  selfService: config.selfService
+    ? { languages: [], ...config.selfService }
+    : {
+        enabled: false,
+        authMethods: [],
+        allowedForms: [],
+        languages: [],
+        requireReview: false,
+      },
+  programs: config.programs ?? [],
+  claim169: config.claim169 ?? { enabled: false, trustedIssuers: [] },
+  inji: config.inji ?? { enabled: false, trustedIssuers: [], credentialTemplates: [] },
+})
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const baseFromConfig = (config: any): ProgramBase => ({
+  fingerprint: sha256Hex(canonicalizeJson(config)),
+  version: config.version || '',
+  // Hash the loaded definitions rather than trusting a stored hash, so an untouched form never
+  // counts as changed.
+  forms: Object.fromEntries(
+    draftFromConfig(config).entityForms.map((form) => [
+      form.name,
+      { version: form.version, formHash: computeFormHash(form) },
+    ]),
+  ),
+})
+
+/** Names the parts that saving `draft` would change in the stored program. */
+const differencesBetween = (stored: ProgramDraft, draft: ProgramDraft): string[] => {
+  const differs = (a: unknown, b: unknown) => canonicalizeJson(a) !== canonicalizeJson(b)
+  const { fieldMappings: storedMappings, ...storedSync } = stored.externalSync
+  const { fieldMappings: draftMappings, ...draftSync } = draft.externalSync
+  const general = (program: ProgramDraft) => [program.name, program.description, program.version]
+  // Versions and hashes are left out: the server adds them to forms that nobody edited.
+  const forms = (program: ProgramDraft) =>
+    new Map(program.entityForms.map((form) => [form.name, `${form.title}\n${computeFormHash(form)}`]))
+  const storedForms = forms(stored)
+  const draftForms = forms(draft)
+
+  return [
+    ...(differs(general(stored), general(draft)) ? ['General information'] : []),
+    ...[...new Set([...storedForms.keys(), ...draftForms.keys()])]
+      .filter((name) => storedForms.get(name) !== draftForms.get(name))
+      .map((name) => `Form "${name}"`),
+    ...(differs(storedSync, draftSync) ? ['Integration'] : []),
+    ...(differs(storedMappings ?? [], draftMappings ?? []) ? ['Field mapping'] : []),
+    ...(differs(stored.programs, draft.programs) ? ['Programs'] : []),
+    ...(differs(stored.claim169, draft.claim169) ? ['Claim-169'] : []),
+    ...(differs(stored.inji, draft.inji) ? ['Inji Verify'] : []),
+    ...(differs(stored.authConfigs, draft.authConfigs) ? ['Authentication'] : []),
+    ...(differs(stored.selfService, draft.selfService) ? ['Self-service'] : []),
+  ]
+}
+
 const getEmptyErrors = (): StepErrors => ({
   general: {},
   integration: {},
@@ -174,26 +265,44 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
   const mode = ref<'create' | 'edit' | 'copy'>('create')
   const editingId = ref<string | null>(null)
   const pendingRecovery = ref(false)
-  /** Keyed by form name, so a form that is re-imported or re-added keeps its version line. */
-  const baselineForms = ref<Record<string, FormBaseline>>({})
+  /** Null for a new program, and for an edit draft until the stored program is known. */
+  const base = ref<ProgramBase | null>(null)
+  const conflict = ref<StoredProgramConflict | null>(null)
+  /** Whether the stored program could be compared with an edit draft. Saving needs `'checked'`. */
+  const storedProgramStatus = ref<'checked' | 'checking' | 'failed'>('checked')
   const versionBumpLevel = ref<VersionBumpLevel>('patch')
+  /** What the server had to say about the last program it saved. */
+  const saveWarnings = ref<string[]>([])
+
+  const currentBase = computed(() => conflict.value?.stored ?? base.value)
 
   /** Edited forms with the version they will be saved under. `submit` sends exactly these. */
   const changedFormVersions = computed(() => {
     if (mode.value !== 'edit') return []
     return draft.value.entityForms.flatMap((form) => {
-      const baseline = baselineForms.value[form.name]
+      const baseline = currentBase.value?.forms[form.name]
       const formHash = computeFormHash(form)
       if (!baseline || formHash === baseline.formHash) return []
+      // Forms saved before versioning count as 1.0.0.
+      const oldVersion = baseline.version || '1.0.0'
       return {
         name: form.name,
         title: form.title || form.name,
-        oldVersion: baseline.version,
-        newVersion: bumpFormVersion(baseline.version, formHash, versionBumpLevel.value),
+        oldVersion,
+        newVersion: bumpFormVersion(oldVersion, formHash, versionBumpLevel.value),
         formHash,
       }
     })
   })
+
+  const storedProgramVersion = computed(() => currentBase.value?.version)
+
+  /** The program version `submit` sends, or null when the user has to enter a higher one first. */
+  const nextProgramVersion = computed(() =>
+    changedFormVersions.value.length > 0
+      ? programVersionAfter(draft.value.version, storedProgramVersion.value, versionBumpLevel.value)
+      : draft.value.version,
+  )
 
   // Computed
   const stepValidation = computed<StepValidation>(() => ({
@@ -242,7 +351,7 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
         id: editingId.value,
         mode: mode.value,
         lastSaved: new Date().toISOString(),
-        baselineForms: baselineForms.value,
+        base: base.value,
         versionBumpLevel: versionBumpLevel.value,
       }
       localStorage.setItem(DRAFT_META_KEY, JSON.stringify(meta))
@@ -262,10 +371,12 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
         editingId.value = meta.id
         mode.value = meta.mode
         lastSavedAt.value = new Date(meta.lastSaved)
-        baselineForms.value = meta.baselineForms ?? {}
+        base.value = meta.base ?? null
+        conflict.value = null
         versionBumpLevel.value = meta.versionBumpLevel ?? 'patch'
         isDirty.value = false
         pendingRecovery.value = false
+        void checkStoredProgram()
         return true
       }
       return false
@@ -273,6 +384,59 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
       console.error('Failed to load draft from localStorage:', e)
       return false
     }
+  }
+
+  /**
+   * Compares the stored program with the one an edit draft is based on. Never changes the draft.
+   *
+   * @returns Whether the draft can be saved without replacing changes the user has not seen.
+   */
+  const checkStoredProgram = async (): Promise<boolean> => {
+    const id = editingId.value
+    if (mode.value !== 'edit' || !id) {
+      storedProgramStatus.value = 'checked'
+      return true
+    }
+    storedProgramStatus.value = 'checking'
+    try {
+      const config = await getApp(id)
+      if (editingId.value !== id) return false
+      const stored = baseFromConfig(config)
+      const differences =
+        stored.fingerprint === base.value?.fingerprint ? [] : differencesBetween(draftFromConfig(config), draft.value)
+      if (differences.length > 0) {
+        conflict.value = { stored, differences, changedSinceDraft: base.value !== null }
+      } else {
+        conflict.value = null
+        base.value = stored
+      }
+      storedProgramStatus.value = 'checked'
+      return conflict.value === null
+    } catch (e) {
+      console.error('Failed to load the stored program:', e)
+      if (editingId.value === id) storedProgramStatus.value = 'failed'
+      return false
+    }
+  }
+
+  /** The user has seen what differs and wants the draft to replace the stored program. */
+  const acceptConflict = () => {
+    if (!conflict.value) return
+    base.value = conflict.value.stored
+    conflict.value = null
+    // Devices only accept a version that is not older than the one they may already have.
+    if (isNewerProgramVersion(base.value.version, draft.value.version)) {
+      draft.value.version = base.value.version
+    }
+    saveDraftToStorage()
+  }
+
+  const startFrom = (newBase: ProgramBase | null) => {
+    base.value = newBase
+    conflict.value = null
+    storedProgramStatus.value = 'checked'
+    versionBumpLevel.value = 'patch'
+    isDirty.value = false
   }
 
   const clearPendingRecovery = () => {
@@ -293,9 +457,7 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
     errors.value = getEmptyErrors()
     mode.value = 'create'
     editingId.value = null
-    baselineForms.value = {}
-    versionBumpLevel.value = 'patch'
-    isDirty.value = false
+    startFrom(null)
     if (clearStorage) {
       lastSavedAt.value = null
       clearDraftFromStorage()
@@ -318,51 +480,11 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
     isLoading.value = true
     try {
       const config = await getApp(id)
-      draft.value = {
-        artifactId: config.artifactId,
-        name: config.name || '',
-        description: config.description || '',
-        version: config.version || '1',
-        entityForms: (config.entityForms || []).map((f: Record<string, unknown>) => ({
-          ...f,
-          dependsOn: f.dependsOn ?? '',
-          entityType: f.entityType ?? '',
-          nameField: (f.nameField as string) ?? '',
-        })),
-        externalSync: {
-          type: config.externalSync?.type,
-          url: config.externalSync?.url || '',
-          extraFields: config.externalSync?.extraFields || [],
-          adapterConfig: config.externalSync?.adapterConfig || {},
-          fieldMappings: config.externalSync?.fieldMappings || [],
-        },
-        authConfigs: config.authConfigs || [],
-        selfService: config.selfService
-          ? { languages: [], ...config.selfService }
-          : {
-              enabled: false,
-              authMethods: [],
-              allowedForms: [],
-              languages: [],
-              requireReview: false,
-            },
-        programs: config.programs ?? [],
-        claim169: config.claim169 ?? { enabled: false, trustedIssuers: [] },
-        inji: config.inji ?? { enabled: false, trustedIssuers: [], credentialTemplates: [] },
-      }
+      draft.value = draftFromConfig(config)
       errors.value = getEmptyErrors()
       mode.value = 'edit'
       editingId.value = id
-      // Hash the loaded definitions rather than trusting a stored hash, so an untouched form never
-      // counts as changed. Forms saved before versioning count as 1.0.0.
-      baselineForms.value = Object.fromEntries(
-        draft.value.entityForms.map((form) => [
-          form.name,
-          { version: form.version || '1.0.0', formHash: computeFormHash(form) },
-        ]),
-      )
-      versionBumpLevel.value = 'patch'
-      isDirty.value = false
+      startFrom(baseFromConfig(config))
       saveDraftToStorage()
     } finally {
       isLoading.value = false
@@ -373,44 +495,11 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
     isLoading.value = true
     try {
       const config = await getApp(id)
-      draft.value = {
-        artifactId: undefined,
-        name: (config.name || '') + ' Copy',
-        description: config.description || '',
-        version: config.version || '1',
-        entityForms: (config.entityForms || []).map((f: Record<string, unknown>) => ({
-          ...f,
-          dependsOn: f.dependsOn ?? '',
-          entityType: f.entityType ?? '',
-          nameField: (f.nameField as string) ?? '',
-        })),
-        externalSync: {
-          type: config.externalSync?.type,
-          url: config.externalSync?.url || '',
-          extraFields: config.externalSync?.extraFields || [],
-          adapterConfig: config.externalSync?.adapterConfig || {},
-          fieldMappings: config.externalSync?.fieldMappings || [],
-        },
-        authConfigs: config.authConfigs || [],
-        selfService: config.selfService
-          ? { languages: [], ...config.selfService }
-          : {
-              enabled: false,
-              authMethods: [],
-              allowedForms: [],
-              languages: [],
-              requireReview: false,
-            },
-        programs: config.programs ?? [],
-        claim169: config.claim169 ?? { enabled: false, trustedIssuers: [] },
-        inji: config.inji ?? { enabled: false, trustedIssuers: [], credentialTemplates: [] },
-      }
+      draft.value = { ...draftFromConfig(config), artifactId: undefined, name: (config.name || '') + ' Copy' }
       errors.value = getEmptyErrors()
       mode.value = 'copy'
       editingId.value = null
-      baselineForms.value = {}
-      versionBumpLevel.value = 'patch'
-      isDirty.value = false
+      startFrom(null)
       saveDraftToStorage()
     } finally {
       isLoading.value = false
@@ -679,6 +768,10 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
 
     isSaving.value = true
     try {
+      if (!(await checkStoredProgram())) return false
+      const version = nextProgramVersion.value
+      if (version === null) return false
+
       const changedForms = new Map(changedFormVersions.value.map((change) => [change.name, change]))
       const serializedForms = draft.value.entityForms.map((form) => {
         const { nameField, dependsOn, ...rest } = form
@@ -690,21 +783,19 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
         if (change) {
           withId.version = change.newVersion
           withId.formHash = change.formHash
+        } else if (base.value?.forms[form.name]) {
+          // Unchanged, so it is the stored version, even if the draft was started from an older one.
+          withId.version = base.value.forms[form.name].version
         }
         return nameField ? { ...withId, nameField } : withId
       })
-
-      const nextVersion =
-        changedForms.size > 0
-          ? bumpSemver(draft.value.version, versionBumpLevel.value)
-          : draft.value.version
 
       const config = {
         artifactId: draft.value.artifactId || undefined,
         id: getGeneratedId(),
         name: draft.value.name,
         description: draft.value.description,
-        version: nextVersion,
+        version,
         entityForms: serializedForms,
         externalSync: draft.value.externalSync,
         authConfigs: draft.value.authConfigs,
@@ -728,11 +819,11 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
         'config.json'
       )
 
-      if (mode.value === 'edit' && editingId.value) {
-        await updateAppApi(editingId.value, formData)
-      } else {
-        await createAppApi(formData)
-      }
+      const saved =
+        mode.value === 'edit' && editingId.value
+          ? await updateAppApi(editingId.value, formData)
+          : await createAppApi(formData)
+      saveWarnings.value = saved?.warnings ?? []
 
       clearDraftFromStorage()
       isDirty.value = false
@@ -786,14 +877,21 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
     editingId,
     pendingRecovery,
     versionBumpLevel,
+    conflict,
+    storedProgramStatus,
+    saveWarnings,
 
     // Computed
     stepValidation,
     isValid,
     hasRecoverableDraft,
     changedFormVersions,
+    storedProgramVersion,
+    nextProgramVersion,
 
     // Actions
+    checkStoredProgram,
+    acceptConflict,
     initNewDraft,
     initEditDraft,
     initCopyDraft,

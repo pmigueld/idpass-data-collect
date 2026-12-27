@@ -19,6 +19,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { computeFormHash } from '@idpass/data-collect-core'
 import { createApp, getApp, updateApp } from '@/api'
@@ -180,6 +181,145 @@ describe('programDraft form versions', () => {
     ])
     await recovered.submit()
     expect((await sentConfig(updateApp)).version).toBe('3.0.0')
+  })
+
+  describe('when the stored program may have changed', () => {
+    const edited = schema('firstName', 'lastName')
+
+    /** A draft with an edited form, saved the way releases before form versioning saved it. */
+    const oldDraft = async (stored = storedConfig(storedForm({ version: undefined }))) => {
+      vi.mocked(getApp).mockResolvedValue(stored)
+      const store = useProgramDraftStore()
+      await store.initEditDraft('demo')
+      store.updateEntityForm(0, { formio: edited })
+      await nextTick()
+      const { id, mode, lastSaved } = JSON.parse(localStorage.getItem('program-draft-meta')!)
+      localStorage.setItem('program-draft-meta', JSON.stringify({ id, mode, lastSaved }))
+    }
+
+    it('gives the edited form of an old draft the next version once the user agrees', async () => {
+      await oldDraft()
+
+      const store = await recoverAfterReload()
+      await flushPromises()
+
+      const newVersion = versionAfterEdit('1.0.1', { formio: edited })
+      expect(store.draft.entityForms[0].formio).toEqual(edited)
+      expect(store.changedFormVersions).toMatchObject([{ oldVersion: '1.0.0', newVersion }])
+      expect(store.conflict).toMatchObject({ changedSinceDraft: false, differences: ['Form "individual"'] })
+      expect(await store.submit()).toBe(false)
+      expect(updateApp).not.toHaveBeenCalled()
+
+      store.acceptConflict()
+      expect(await store.submit()).toBe(true)
+      const sent = await sentConfig(updateApp)
+      expect(sent.version).toBe('2.0.1')
+      expect(sent.entityForms[0]).toMatchObject({ version: newVersion, formio: edited })
+    })
+
+    it('still asks after a second reload, because nobody agreed yet', async () => {
+      await oldDraft()
+      await recoverAfterReload()
+      await flushPromises()
+
+      const store = await recoverAfterReload()
+      await flushPromises()
+
+      expect(store.conflict).not.toBeNull()
+    })
+
+    it('does not ask when an old draft has no changes', async () => {
+      await oldDraft()
+      const same = storedConfig(storedForm({ formio: edited, version: V1 }))
+      vi.mocked(getApp).mockResolvedValue(same)
+
+      const store = await recoverAfterReload()
+
+      expect(await store.submit()).toBe(true)
+      expect((await sentConfig(updateApp)).entityForms[0].version).toBe(V1)
+    })
+
+    it('blocks saving while the stored program is unknown, and works after a retry', async () => {
+      await oldDraft()
+      let goOffline = () => {}
+      vi.mocked(getApp).mockImplementation(
+        () => new Promise((_resolve, reject) => (goOffline = () => reject(new Error('offline')))),
+      )
+      const store = await recoverAfterReload()
+      expect(store.storedProgramStatus).toBe('checking')
+      goOffline()
+      await flushPromises()
+      vi.mocked(getApp).mockRejectedValue(new Error('offline'))
+
+      expect(store.storedProgramStatus).toBe('failed')
+      expect(await store.submit()).toBe(false)
+      expect(updateApp).not.toHaveBeenCalled()
+      expect(store.draft.entityForms[0].formio).toEqual(edited)
+
+      vi.mocked(getApp).mockResolvedValue(storedConfig(storedForm({ version: undefined })))
+      await store.checkStoredProgram()
+      store.acceptConflict()
+      expect(await store.submit()).toBe(true)
+    })
+
+    it.each([
+      ['while the editor stays open', false],
+      ['before the draft is recovered', true],
+    ])('does not silently replace what somebody else saved %s', async (_label, reload) => {
+      let store = await openEditor(storedForm(), storedForm({ id: 'visit', name: 'visit', title: 'Visit' }))
+      store.updateEntityForm(0, { formio: edited })
+      await nextTick()
+
+      const theirs = storedForm({ id: 'visit', name: 'visit', title: 'Visit', formio: schema('date'), version: '1.2.4+theirs00' })
+      vi.mocked(getApp).mockResolvedValue({ ...storedConfig(storedForm(), theirs), version: '2.0.1' })
+      if (reload) store = await recoverAfterReload()
+
+      expect(await store.submit()).toBe(false)
+      expect(updateApp).not.toHaveBeenCalled()
+      expect(store.conflict).toMatchObject({
+        changedSinceDraft: true,
+        differences: ['General information', 'Form "individual"', 'Form "visit"'],
+      })
+
+      // Agreeing replaces it, under versions that devices accept as newer.
+      store.acceptConflict()
+      expect(await store.submit()).toBe(true)
+      const sent = await sentConfig(updateApp)
+      expect(sent.version).toBe('2.0.2')
+      expect(sent.entityForms[1].version).toBe(versionAfterEdit('1.2.5', { formio: schema('firstName') }))
+    })
+
+    it('sends the stored version of a form that somebody else changed in the same way', async () => {
+      const store = await openEditor(storedForm())
+      store.updateEntityForm(0, { formio: edited })
+      const theirs = storedForm({ formio: edited, version: '1.2.4+same0000' })
+      vi.mocked(getApp).mockResolvedValue({ ...storedConfig(theirs), description: 'Changed too' })
+
+      await store.submit()
+      store.acceptConflict()
+      expect(await store.submit()).toBe(true)
+
+      expect((await sentConfig(updateApp)).entityForms[0].version).toBe('1.2.4+same0000')
+    })
+  })
+
+  it('asks for a program version it cannot bump instead of sending a lower one', async () => {
+    vi.mocked(getApp).mockResolvedValue({ ...storedConfig(storedForm()), version: '1.2.3.4' })
+    const store = useProgramDraftStore()
+    await store.initEditDraft('demo')
+    expect(store.nextProgramVersion).toBe('1.2.3.4')
+    store.updateEntityForm(0, { formio: schema('lastName') })
+
+    for (const tooLow of ['1.2.3.4', '1.2.3.3', '1', '1.2.2']) {
+      store.draft.version = tooLow
+      expect(store.nextProgramVersion).toBeNull()
+      expect(await store.submit()).toBe(false)
+    }
+    expect(updateApp).not.toHaveBeenCalled()
+
+    store.draft.version = '1.2.3.5'
+    expect(await store.submit()).toBe(true)
+    expect((await sentConfig(updateApp)).version).toBe('1.2.3.5')
   })
 
   it('leaves versions to the server when a program is copied', async () => {

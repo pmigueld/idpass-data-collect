@@ -28,7 +28,7 @@ const push = vi.fn()
 
 vi.mock('@/api', () => ({
   getApp: vi.fn(),
-  updateApp: vi.fn().mockResolvedValue({ status: 'success' }),
+  updateApp: vi.fn().mockResolvedValue({ status: 'success', artifactId: 'artifact' }),
 }))
 
 vi.mock('@/stores/snackBar', () => ({
@@ -94,7 +94,7 @@ describe('FormEditView', () => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(getApp).mockResolvedValue(baseConfig())
-    vi.mocked(updateApp).mockResolvedValue({ status: 'success' })
+    vi.mocked(updateApp).mockResolvedValue({ status: 'success', artifactId: 'artifact' })
   })
 
   it('loads the config and shows the selected form title', async () => {
@@ -210,6 +210,25 @@ describe('FormEditView', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="version-bump-preview"]').text()).toMatch(/^1\.0\.0 → 1\.0\.1\+[0-9a-f]{8}$/)
+  })
+
+  it('asks for a higher program version when the current one cannot be bumped', async () => {
+    vi.mocked(getApp).mockResolvedValue({ ...baseConfig(), version: '1.2.3.4' })
+    const wrapper = await mountView()
+    const save = () => wrapper.get('.form-edit-view__actions .v-btn:last-child')
+    expect(wrapper.find('[data-testid="program-version"]').exists()).toBe(false)
+
+    wrapper.findComponent({ name: 'FormioBuilder' }).vm.$emit('update:modelValue', { components: [] })
+    await flushPromises()
+    await save().trigger('click')
+    expect(updateApp).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="program-version"] input').setValue('1.2.4')
+    await save().trigger('click')
+    await flushPromises()
+
+    const [, formData] = vi.mocked(updateApp).mock.calls[0]
+    expect((await readConfigFromFormData(formData as FormData)).version).toBe('1.2.4')
   })
 
   it('does not bump version when form schema is unchanged', async () => {

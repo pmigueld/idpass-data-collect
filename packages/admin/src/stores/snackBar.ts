@@ -24,11 +24,17 @@ export const useSnackBarStore = defineStore('snackBar', () => {
   const snackbar = ref(false)
   const snackbarText = ref('')
   const snackbarColor = ref('success')
+  const snackbarTimeout = ref(5000)
 
-  const showSnackbar = (text: string, color: string = 'success') => {
+  const showSnackbar = (
+    text: string,
+    color: string = 'success',
+    timeout: number = color === 'success' ? 5000 : 3000,
+  ) => {
     snackbar.value = true
     snackbarText.value = text
     snackbarColor.value = color
+    snackbarTimeout.value = timeout
   }
 
   const hideSnackbar = () => {
@@ -37,5 +43,11 @@ export const useSnackBarStore = defineStore('snackBar', () => {
     snackbarColor.value = 'success'
   }
 
-  return { snackbar, snackbarText, snackbarColor, showSnackbar, hideSnackbar }
+  /** Says that a program was saved, together with what the server warned about. */
+  const showProgramSaved = (text: string, warnings: string[] = []) => {
+    if (warnings.length === 0) showSnackbar(text)
+    else showSnackbar([`${text}.`, ...warnings].join(' '), 'warning', 20000)
+  }
+
+  return { snackbar, snackbarText, snackbarColor, snackbarTimeout, showSnackbar, showProgramSaved, hideSnackbar }
 })
