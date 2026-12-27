@@ -101,10 +101,15 @@ export interface ExternalSyncState {
   /** External ids of the group members that both sides last agreed on. */
   members?: string[];
   /**
-   * Members in `members` whose removal was sent but not confirmed. If one is gone
-   * from the external record, that is our own write and nobody else's change.
+   * Members whose removal was sent but not confirmed. If one is gone from the
+   * external record, that is our own write and nobody else's change.
    */
   removingMembers?: string[];
+  /**
+   * Members whose addition was sent but not confirmed. If one is on the external
+   * record, that is our own write and nobody else's change.
+   */
+  addingMembers?: string[];
 }
 
 /**

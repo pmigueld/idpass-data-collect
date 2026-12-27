@@ -775,7 +775,7 @@ describe("MockRegistrySyncAdapter over several sync cycles", () => {
             });
           },
           /** One cycle in which the registry applies the nth call but its response is lost. */
-          cycleLosing: async (method: "addMember" | "removeMember" | "updateGroup", nth = 1) => {
+          cycleLosing: async (method: "addMember" | "removeMember" | "updateGroup" | "getGroup", nth = 1) => {
             const spy = jest.spyOn(MockRegistryClient.prototype, method) as unknown as jest.SpyInstance;
             const send = spy.getMockImplementation()!;
             let calls = 0;
@@ -874,6 +874,28 @@ describe("MockRegistrySyncAdapter over several sync cycles", () => {
         await home.deviceAdds("B");
         if (names === "AB") await home.registryRemoves("C");
         await home.expectSettled(names);
+      });
+
+      it.each([
+        ["", false],
+        [" and the next push broke off as well", true],
+      ])("keeps the removal of a member that the device had just added%s", async (_label, failsAgain) => {
+        const home = await household();
+        await home.deviceAdds("D");
+        await home.cycleLosing("addMember");
+        if (failsAgain) await home.cycleLosing("getGroup");
+        await home.deviceRemoves("D");
+        await home.expectSettled("ABC");
+      });
+
+      it("keeps a member that the registry added after the device removed its own addition", async () => {
+        const home = await household();
+        await home.deviceAdds("D");
+        await home.cycleLosing("addMember");
+        await home.deviceRemoves("D");
+        await home.registryRemoves("D");
+        await home.registryAdds("D");
+        await home.expectSettled("ABCD");
       });
 
       it("keeps a member that the registry added back", async () => {

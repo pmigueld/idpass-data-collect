@@ -397,7 +397,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       agreedMembers = [...registryUuids];
       if (local) {
         const localUuids = await this.localMemberUuids(local.modified as GroupDoc);
-        const desired = this.desiredMemberUuids(localUuids, groupRemote, before);
+        const desired = this.desiredMemberUuids(localUuids, groupRemote, local.modified);
         // The registry confirms only what it returned. A newer parent revision
         // cannot acknowledge a member write that has yet to reach the registry.
         pendingMembership = [...registryUuids].some((id) => !desired.has(id));
@@ -460,7 +460,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         version: pendingMembership ? 0 : applied ? stored.modified.version : (entity.externalSync?.version ?? 0),
         revision,
         pulledRevision: revision,
-        ...(agreedMembers ? { members: agreedMembers, removingMembers: undefined } : {}),
+        ...(agreedMembers ? { members: agreedMembers, removingMembers: undefined, addingMembers: undefined } : {}),
       },
     }));
     return true;
@@ -927,7 +927,11 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
    * Membership both sides should hold: the local members, without those the
    * registry dropped and with those it added since both sides last agreed.
    */
-  private desiredMemberUuids(local: Set<string>, group: Group, sync?: ExternalSyncState): Set<string> {
+  private desiredMemberUuids(
+    local: Set<string>,
+    group: Group,
+    { externalSync: sync, lastUpdated }: EntityDoc,
+  ): Set<string> {
     const desired = new Set(local);
     for (const personUuid of droppedMembers(group, sync)) desired.delete(personUuid);
 
@@ -940,7 +944,10 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         !!joined_at &&
         !!sync.revision &&
         isNewer(joined_at, sync.revision);
-      if (rejoined || !sync?.members?.includes(person_uuid)) desired.add(person_uuid);
+      // Our addition may have landed without a response. Unless the membership
+      // began after the last local edit, it is not somebody else's.
+      const ownAddition = !!sync?.addingMembers?.includes(person_uuid) && !isNewer(joined_at, lastUpdated);
+      if (rejoined || (!ownAddition && !sync?.members?.includes(person_uuid))) desired.add(person_uuid);
     }
     return desired;
   }
@@ -956,6 +963,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     );
     const local = new Set<string>();
     const agreed = group.externalSync?.members ?? [];
+    const adding = group.externalSync?.addingMembers ?? [];
     const added: string[] = [];
 
     for (const memberGuid of group.memberIds ?? []) {
@@ -971,6 +979,10 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       local.add(personUuid);
       if (activeRemote.has(personUuid)) continue;
 
+      // Noted before sending, so that the member is still known as ours if the
+      // response gets lost.
+      const unconfirmed = adding.filter((id) => !added.includes(id));
+      await this.updateSync(group.guid, { addingMembers: [...new Set([...unconfirmed, personUuid])] });
       const role = group.membershipRecords?.find((record) => record.individualGuid === memberGuid)?.membershipTypes[0];
       try {
         await (role ? client.addMember(remote.uuid, personUuid, role) : client.addMember(remote.uuid, personUuid));
@@ -989,12 +1001,15 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       await this.updateSync(group.guid, {
         members: [...new Set([...agreed, ...added])],
         removingMembers: group.externalSync?.removingMembers?.filter((id) => !added.includes(id)),
+        addingMembers: adding.filter((id) => !added.includes(id)),
       });
     }
 
-    // Remove only a member both sides had agreed on. Anyone else on the registry
-    // is a new member, not someone this group dropped.
-    const removing = agreed.filter((personUuid) => activeRemote.has(personUuid) && !local.has(personUuid));
+    // Remove only a member both sides had agreed on or that we sent ourselves.
+    // Anyone else on the registry is a new member, not someone this group dropped.
+    const removing = [...new Set([...agreed, ...adding])].filter(
+      (personUuid) => activeRemote.has(personUuid) && !local.has(personUuid),
+    );
     if (removing.length > 0) await this.updateSync(group.guid, { removingMembers: removing });
     for (const personUuid of removing) {
       try {
@@ -1005,7 +1020,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       }
     }
     const confirmed = [...local].filter((personUuid) => activeRemote.has(personUuid));
-    await this.updateSync(group.guid, { members: confirmed, removingMembers: undefined });
+    await this.updateSync(group.guid, { members: confirmed, removingMembers: undefined, addingMembers: undefined });
 
     if (waiting === 0) return { written };
     const message = `${waiting} member(s) are not in the registry yet`;
