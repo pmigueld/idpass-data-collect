@@ -140,7 +140,12 @@ test.describe('Form.io builder extensions', () => {
 
   test('a delayed change cannot overwrite the accepted JSON, canvas or preview', async ({ page }) => {
     const host = page.locator('#Alpha')
-    const accepted = { components: [{ type: 'textfield', key: 'name', label: 'Accepted', input: true }] }
+    const accepted = {
+      components: [
+        { type: 'textfield', key: 'name', label: 'Accepted', input: true },
+        { type: 'button', key: 'submit', label: 'Submit', action: 'submit', input: true },
+      ],
+    }
     const model = host.locator('output')
     const editor = host.getByTestId('builder-json-editor')
     await host.getByTestId('builder-mode-json').click()
@@ -150,7 +155,7 @@ test.describe('Form.io builder extensions', () => {
       const input = element as HTMLTextAreaElement
       input.value = JSON.stringify({ components: [{ type: 'textfield', key: 'name', label: 'Stale' }] })
       input.dispatchEvent(new Event('input', { bubbles: true }))
-      // Allow setForm to start, then invalidate its input before it finishes.
+      // Let the design start to load, then invalidate its input before it finishes.
       await Promise.resolve()
       input.value = '{'
       input.dispatchEvent(new Event('input', { bubbles: true }))
