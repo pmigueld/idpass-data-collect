@@ -380,9 +380,10 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     if (!submission) return false;
 
     let agreedMembers: string[] | undefined;
-    if (resource.type === EntityType.Group && Array.isArray(remote.memberships)) {
+    const groupRemote = resource.type === EntityType.Group ? (remote as Group) : null;
+    if (groupRemote && Array.isArray(groupRemote.memberships)) {
       const registryUuids = new Set(
-        remote.memberships.filter(isActive).map((m) => m.person_uuid).filter((id): id is string => !!id),
+        groupRemote.memberships.filter(isActive).map((m) => m.person_uuid).filter((id): id is string => !!id),
       );
       if (!local) {
         agreedMembers = [...registryUuids];
@@ -400,8 +401,8 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         );
         agreedMembers = [...new Set([...desired, ...pendingRemovals])];
         const records = await this.toMembershipRecords({
-          ...remote,
-          memberships: remote.memberships.filter((m) => m.person_uuid && desired.has(m.person_uuid)),
+          ...groupRemote,
+          memberships: (groupRemote.memberships ?? []).filter((m) => m.person_uuid && desired.has(m.person_uuid)),
         });
         const listed = new Set((records ?? []).map((record) => record.individualGuid));
         const kept = (local.modified as GroupDoc).membershipRecords?.filter((record) => !listed.has(record.individualGuid)) ?? [];
