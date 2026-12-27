@@ -18,6 +18,9 @@
  */
 
 import { Utils } from '@formio/js'
+import cloneDeep from 'lodash/cloneDeep'
+
+export const HIDDEN_VALUE = '[hidden]'
 
 export interface EntitySummaryField {
   key: string
@@ -25,13 +28,33 @@ export interface EntitySummaryField {
   value: string
 }
 
+export interface EntityFormDefinition {
+  name: string
+  entityType?: string
+  formio?: unknown
+  version?: string
+}
+
+export interface EntitySummaryEvent {
+  type: string
+  timestamp: string
+  data: Record<string, unknown>
+  formVersion?: string | null
+}
+
 export interface EntitySummarySource {
-  /** Form definitions of the program. */
-  forms: Array<{ name: string; entityType?: string; formio?: unknown }>
+  /** Active form definitions of the program. */
+  forms: EntityFormDefinition[]
+  /** Archived definitions of forms replaced or removed from the program. */
+  entityFormHistory?: EntityFormDefinition[]
   /** Name of the form the record is opened under. */
   openedAs: string
+  /** Version captured with the current record, when known. */
+  formVersion?: string | null
+  /** Current record data; event redaction evaluates visibility against it when present. */
+  currentData?: Record<string, unknown>
   /** Saved events of the record, in any order. */
-  events: Array<{ type: string; timestamp: string; data: Record<string, unknown> }>
+  events: EntitySummaryEvent[]
 }
 
 const MAX_VALUE_LENGTH = 120
@@ -46,6 +69,47 @@ const INTERNAL_KEYS = new Set([
   'changeRequest',
   'changeRequests',
   'submit',
+])
+
+/** Application metadata that is not an answer from a form. */
+const SYSTEM_FIELD_KEYS = new Set([
+  'id',
+  'guid',
+  'entityGuid',
+  'parentGuid',
+  'externalId',
+  'individualGuid',
+  'targetGuid',
+  'type',
+  'entityType',
+  'version',
+  'schemaVersion',
+  'formVersion',
+  'timestamp',
+  'lastUpdated',
+  'createdAt',
+  'updatedAt',
+  'userId',
+  'syncLevel',
+  'sync_status',
+  'syncStatus',
+  'status',
+  'entityName',
+])
+
+/** Event metadata that stays visible at the root of an event record. */
+const EVENT_METADATA_KEYS = new Set([
+  'id',
+  'guid',
+  'entityGuid',
+  'type',
+  'timestamp',
+  'userId',
+  'syncLevel',
+  'schemaVersion',
+  'formVersion',
+  'createdAt',
+  'updatedAt',
 ])
 
 const SENSITIVE_KEY_PATTERN =
@@ -350,6 +414,44 @@ const isCreateEvent = ({ type }: { type: string }): boolean => type.startsWith('
 const isBlank = (value: unknown): boolean =>
   value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length)
 
+const resolveVersionedForm = (
+  forms: EntityFormDefinition[],
+  historyForms: EntityFormDefinition[],
+  name: string,
+  version?: string | null,
+): EntityFormDefinition | undefined => {
+  if (version) {
+    const activeMatch = forms.find((form) => form.name === name && form.version === version)
+    if (activeMatch) return activeMatch
+    const historyMatch = historyForms.find((form) => form.name === name && form.version === version)
+    if (historyMatch) return historyMatch
+  }
+  return (
+    forms.find((form) => form.name === name) ??
+    historyForms.filter((form) => form.name === name).pop()
+  )
+}
+
+const resolveFormDefinition = (
+  forms: EntityFormDefinition[],
+  historyForms: EntityFormDefinition[],
+  name: unknown,
+  version?: string | null,
+): EntityFormDefinition | undefined => {
+  if (typeof name !== 'string' || name === '') return undefined
+  const all = [...forms, ...historyForms]
+  if (all.some((candidate) => candidate.name === name)) {
+    return resolveVersionedForm(forms, historyForms, name, version)
+  }
+  if (name !== 'individual' && name !== 'group') return undefined
+  const typedNames = new Set(
+    all.filter((candidate) => candidate.entityType === name).map((candidate) => candidate.name),
+  )
+  if (typedNames.size !== 1) return undefined
+  const [typedName] = [...typedNames]
+  return resolveVersionedForm(forms, historyForms, typedName, version)
+}
+
 /**
  * Lists the entity values that can be shown inline. A value is shown only when the form
  * that first saved it declares it as displayable and no other form of the record withholds
@@ -360,56 +462,302 @@ const isBlank = (value: unknown): boolean =>
  */
 export const extractEntitySummaryFields = (
   data: Record<string, unknown> | undefined,
-  { forms, openedAs, events }: EntitySummarySource,
+  source: EntitySummarySource,
 ): EntitySummaryField[] => {
   if (!data || typeof data !== 'object') return []
 
-  // `individual` and `group` name an entity type. They select a form only when
-  // one form has that type. Any other name has to be a form name.
-  const resolveForm = (name: unknown) => {
-    if (typeof name !== 'string' || name === '') return undefined
-    const named = forms.find((candidate) => candidate.name === name)
-    if (named) return named
-    if (name !== 'individual' && name !== 'group') return undefined
-    const typed = forms.filter((candidate) => candidate.entityType === name)
-    return typed.length === 1 ? typed[0] : undefined
-  }
-
-  const visibilities = new Map<unknown, FormVisibility | null>()
-  const visibilityOf = (name: unknown): FormVisibility | null => {
-    if (!visibilities.has(name)) {
-      visibilities.set(name, readFormVisibility(resolveForm(name)?.formio, data))
-    }
-    return visibilities.get(name) ?? null
-  }
-
-  const history = [...events].sort(
-    (a, b) =>
-      Number(isCreateEvent(b)) - Number(isCreateEvent(a)) || a.timestamp.localeCompare(b.timestamp),
-  )
-  const created = history.find(isCreateEvent)
-  const opened = visibilityOf(openedAs)
-  const creating = visibilityOf(created?.data.entityName)
-  if (!opened || !creating) return []
-
-  const withheld = new Set<string>()
-  const remember = (visibility: FormVisibility | null) => {
-    visibility?.withheld.forEach((path) => withheld.add(path))
-  }
-  remember(opened)
-  remember(creating)
-  remember(visibilityOf(data.entityName))
-  history.forEach((event) => remember(visibilityOf(event.data.entityName)))
+  const context = buildRedactionContext(data, source)
+  const created = context.history.find(isCreateEvent)
+  const creating = context.visibilityOf(created?.data?.entityName, created?.formVersion)
+  if (!context.opened || !creating) return []
 
   const fields: EntitySummaryField[] = []
   for (const [key, raw] of Object.entries(data)) {
     if (isExcludedKey(key)) continue
-    const firstSave = history.find((event) => !isBlank(event.data[key]))
-    const origin = visibilityOf(firstSave?.data.entityName)
+    const firstSave = context.history.find((entry) => !isBlank(entry.data?.[key]))
+    const origin = context.visibilityOf(firstSave?.data?.entityName, firstSave?.formVersion)
     if (!origin) continue
-    const value = formatFieldValue(raw, key, { shown: origin.shown, withheld })
+    const value = formatFieldValue(raw, key, { shown: origin.shown, withheld: context.withheld })
     if (value === null) continue
     fields.push({ key, label: formatFieldLabel(key), value })
   }
   return fields
+}
+
+const sortHistory = (events: EntitySummaryEvent[]): EntitySummaryEvent[] =>
+  [...events].sort(
+    (a, b) =>
+      Number(isCreateEvent(b)) - Number(isCreateEvent(a)) ||
+      String(a.timestamp).localeCompare(String(b.timestamp)),
+  )
+
+interface RedactionContext {
+  history: EntitySummaryEvent[]
+  visibilityOf: (name: unknown, version?: string | null) => FormVisibility | null
+  opened: FormVisibility | null
+  withheld: Set<string>
+  declared: Set<string>
+}
+
+const buildRedactionContext = (
+  data: Record<string, unknown>,
+  source: EntitySummarySource,
+): RedactionContext => {
+  const { forms, entityFormHistory = [], openedAs, events, formVersion } = source
+  const conditionData = source.currentData ?? data
+  const history = sortHistory(events)
+  const visibilities = new Map<EntityFormDefinition, FormVisibility | null>()
+
+  const visibilityFor = (definition: EntityFormDefinition): FormVisibility | null => {
+    if (!visibilities.has(definition)) {
+      visibilities.set(definition, readFormVisibility(definition.formio, conditionData))
+    }
+    return visibilities.get(definition) ?? null
+  }
+
+  const withheld = new Set<string>()
+  const declared = new Set<string>()
+  const remember = (definition: EntityFormDefinition): FormVisibility | null => {
+    const visibility = visibilityFor(definition)
+    if (!visibility) return null
+    visibility.shown.forEach((_, path) => declared.add(path))
+    visibility.withheld.forEach((path) => {
+      declared.add(path)
+      withheld.add(path)
+    })
+    return visibility
+  }
+
+  const visibilityOf = (name: unknown, version?: string | null): FormVisibility | null => {
+    const definition = resolveFormDefinition(forms, entityFormHistory, name, version)
+    if (!definition) return null
+    const visibility = remember(definition)
+    if (!visibility) return null
+    const versions = [...forms, ...entityFormHistory].filter(
+      (candidate) => candidate.name === definition.name,
+    )
+    versions.forEach((candidate) => remember(candidate))
+    return visibility
+  }
+
+  const created = history.find(isCreateEvent)
+  const opened = visibilityOf(openedAs, formVersion)
+  visibilityOf(created?.data?.entityName, created?.formVersion)
+  visibilityOf(data.entityName, formVersion)
+  visibilityOf(conditionData.entityName, formVersion)
+  history.forEach((entry) => visibilityOf(entry.data?.entityName, entry.formVersion))
+
+  return { history, visibilityOf, opened, withheld, declared }
+}
+
+const isPathWithheld = (path: string, withheld: Set<string>): boolean => {
+  if (withheld.has(path)) return true
+  let parent = path
+  while (parent.includes('.')) {
+    parent = parent.slice(0, parent.lastIndexOf('.'))
+    if (withheld.has(parent)) return true
+  }
+  return false
+}
+
+function redactObject(
+  raw: Record<string, unknown>,
+  basePath: string,
+  visibility: FormVisibility,
+  withheld: Set<string>,
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    result[key] = redactField(value, joinPath(basePath, key), key, visibility, withheld)
+  }
+  return result
+}
+
+function redactField(
+  raw: unknown,
+  path: string,
+  key: string,
+  visibility: FormVisibility,
+  withheld: Set<string>,
+): unknown {
+  if (isPathWithheld(path, withheld)) return HIDDEN_VALUE
+  if (isExcludedKey(key)) return HIDDEN_VALUE
+  const kind = visibility.shown.get(path)
+
+  if (kind === 'value') {
+    if (isScalar(raw)) return cloneDeep(raw)
+    if (Array.isArray(raw)) {
+      return raw.map((item) => (isScalar(item) ? cloneDeep(item) : HIDDEN_VALUE))
+    }
+    return HIDDEN_VALUE
+  }
+
+  if (kind === 'group') {
+    if (Array.isArray(raw)) {
+      return raw.map((row) =>
+        row !== null && typeof row === 'object' && !Array.isArray(row) && !(row instanceof Date)
+          ? redactObject(row as Record<string, unknown>, path, visibility, withheld)
+          : HIDDEN_VALUE,
+      )
+    }
+    if (raw !== null && typeof raw === 'object' && !(raw instanceof Date)) {
+      return redactObject(raw as Record<string, unknown>, path, visibility, withheld)
+    }
+    return HIDDEN_VALUE
+  }
+
+  return HIDDEN_VALUE
+}
+
+const redactDataObject = (
+  raw: Record<string, unknown>,
+  source: EntitySummarySource,
+): Record<string, unknown> => {
+  const context = buildRedactionContext(raw, source)
+  const result: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    const isSystem = SYSTEM_FIELD_KEYS.has(key)
+    const isDeclared = context.declared.has(key)
+
+    // Application metadata stays visible only as scalar values not declared by a form.
+    if (isSystem && !isDeclared) {
+      result[key] = isScalar(value) ? cloneDeep(value) : HIDDEN_VALUE
+      continue
+    }
+    if (!context.opened) {
+      result[key] = HIDDEN_VALUE
+      continue
+    }
+    if (isPathWithheld(key, context.withheld)) {
+      result[key] = HIDDEN_VALUE
+      continue
+    }
+    if (!isSystem && isExcludedKey(key)) {
+      result[key] = HIDDEN_VALUE
+      continue
+    }
+    const firstSave = context.history.find((entry) => !isBlank(entry.data?.[key]))
+    if (!firstSave) {
+      result[key] = HIDDEN_VALUE
+      continue
+    }
+    const origin = context.visibilityOf(firstSave.data?.entityName, firstSave.formVersion)
+    result[key] = origin
+      ? redactField(value, key, key, origin, context.withheld)
+      : HIDDEN_VALUE
+  }
+  return result
+}
+
+/** Clones record data with restricted and untraceable values replaced by a marker. */
+export const redactEntityData = (
+  data: Record<string, unknown> | undefined,
+  source: EntitySummarySource,
+): Record<string, unknown> => {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return {}
+  return redactDataObject(data, source)
+}
+
+/** Clones an event with every data copy redacted and its own metadata kept. */
+export const redactEvent = (
+  event: Record<string, unknown>,
+  source: EntitySummarySource,
+): Record<string, unknown> => {
+  const rawData = event.data
+  const hasObjectData =
+    rawData !== null && typeof rawData === 'object' && !Array.isArray(rawData)
+  const data = hasObjectData ? (rawData as Record<string, unknown>) : {}
+  const eventSource = source.events.some((entry) => (entry as unknown) === event)
+    ? source
+    : {
+        ...source,
+        events: [...source.events, event as unknown as EntitySummaryEvent],
+      }
+  const redactedData = redactDataObject(data, eventSource)
+  const result: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(event)) {
+    if (key === 'data') {
+      result[key] = hasObjectData ? redactedData : HIDDEN_VALUE
+      continue
+    }
+    if (EVENT_METADATA_KEYS.has(key) && isScalar(value)) {
+      result[key] = cloneDeep(value)
+      continue
+    }
+    result[key] = HIDDEN_VALUE
+  }
+  return result
+}
+
+const isEventRecord = (value: Record<string, unknown>): boolean =>
+  typeof value.timestamp === 'string' &&
+  typeof value.type === 'string' &&
+  value.data !== null &&
+  typeof value.data === 'object' &&
+  !Array.isArray(value.data)
+
+const collectEventRecords = (
+  value: unknown,
+  found: EntitySummaryEvent[],
+  seen: WeakSet<object>,
+): void => {
+  if (value === null || typeof value !== 'object') return
+  if (seen.has(value)) return
+  seen.add(value)
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectEventRecords(item, found, seen))
+    return
+  }
+  const record = value as Record<string, unknown>
+  if (isEventRecord(record)) found.push(record as unknown as EntitySummaryEvent)
+  Object.values(record).forEach((child) => collectEventRecords(child, found, seen))
+}
+
+/**
+ * Clones a sync diagnostic payload, redacting any event data it contains.
+ * Diagnostics have no current record snapshot, so conditions use each event's own data.
+ */
+export const redactSyncPayload = (
+  payload: unknown,
+  forms: EntityFormDefinition[],
+  entityFormHistory: EntityFormDefinition[] = [],
+): unknown => {
+  const events: EntitySummaryEvent[] = []
+  collectEventRecords(payload, events, new WeakSet<object>())
+
+  const redactValue = (value: unknown, allowSystemMetadata: boolean): unknown => {
+    if (Array.isArray(value)) {
+      return value.map((item) => redactValue(item, false))
+    }
+    if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+      const record = value as Record<string, unknown>
+      if (isEventRecord(record)) {
+        const data = record.data as Record<string, unknown>
+        const entityName = data.entityName
+        return redactEvent(record, {
+          forms,
+          entityFormHistory,
+          openedAs: typeof entityName === 'string' ? entityName : '',
+          formVersion: typeof record.formVersion === 'string' ? record.formVersion : undefined,
+          events,
+        })
+      }
+      const result: Record<string, unknown> = {}
+      for (const [key, child] of Object.entries(record)) {
+        if (allowSystemMetadata && SYSTEM_FIELD_KEYS.has(key)) {
+          result[key] = isScalar(child) ? cloneDeep(child) : redactValue(child, false)
+        } else if (isExcludedKey(key)) {
+          result[key] = HIDDEN_VALUE
+        } else if (child !== null && typeof child === 'object') {
+          result[key] = redactValue(child, false)
+        } else {
+          result[key] = HIDDEN_VALUE
+        }
+      }
+      return result
+    }
+    return HIDDEN_VALUE
+  }
+
+  return redactValue(payload, true)
 }

@@ -215,7 +215,7 @@ const onFormError = (error: unknown) => {
         class="mx-3 mx-sm-5 mt-4"
         data-testid="upgrade-form-banner"
       >
-        <div class="d-flex align-center justify-space-between ga-2 flex-wrap">
+        <div class="d-flex align-center justify-space-between ga-3">
           <span>
             Editing with form v{{ entityForm?.version }}. A newer version (v{{ latestForm?.version }}) is available.
           </span>

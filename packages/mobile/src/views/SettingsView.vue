@@ -18,13 +18,14 @@
 -->
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { Clipboard } from '@capacitor/clipboard'
 import { useDatabase } from '@/database'
 import { SecureStorageService } from '@/services/SecureStorageService'
 import { useSyncStatus } from '@/composables/useSyncStatus'
 import { useSyncService } from '@/store/syncService'
 import { useErrorHandler } from '@/composables/useErrorHandler'
+import { redactSyncPayload, type EntityFormDefinition } from '@/utils/entitySummary'
 
 const isDevelop = import.meta.env.DEV && import.meta.env.VITE_DEVELOP === 'true'
 const database = useDatabase()
@@ -35,6 +36,30 @@ const { handleAuthError } = useErrorHandler()
 const appVersion = __APP_VERSION__
 const errorExpanded = ref(false)
 const errorCopied = ref(false)
+const debugForms = ref<EntityFormDefinition[]>([])
+const debugFormHistory = ref<EntityFormDefinition[]>([])
+
+watch(
+  () => syncService.currentAppId,
+  async (appId) => {
+    if (!appId) {
+      debugForms.value = []
+      debugFormHistory.value = []
+      return
+    }
+    try {
+      const docs = await database.tenantapps.find({ selector: { id: appId } }).exec()
+      if (syncService.currentAppId === appId) {
+        debugForms.value = docs[0]?.entityForms ?? []
+        debugFormHistory.value = docs[0]?.entityFormHistory ?? []
+      }
+    } catch {
+      debugForms.value = []
+      debugFormHistory.value = []
+    }
+  },
+  { immediate: true },
+)
 
 const formatTime = (iso: string | null) => {
   if (!iso) return 'Never'
@@ -198,11 +223,11 @@ const devHandleClickClearData = async () => {
               </div>
               <div v-if="entry.debug.responseBody" class="debug-row">
                 <span class="debug-label">Response</span>
-                <pre class="debug-pre">{{ JSON.stringify(entry.debug.responseBody, null, 2) }}</pre>
+                <pre class="debug-pre">{{ JSON.stringify(redactSyncPayload(entry.debug.responseBody, debugForms, debugFormHistory), null, 2) }}</pre>
               </div>
               <div v-if="entry.debug.requestPayload" class="debug-row">
                 <span class="debug-label">Request</span>
-                <pre class="debug-pre">{{ JSON.stringify(entry.debug.requestPayload, null, 2) }}</pre>
+                <pre class="debug-pre">{{ JSON.stringify(redactSyncPayload(entry.debug.requestPayload, debugForms, debugFormHistory), null, 2) }}</pre>
               </div>
               <div v-if="entry.debug.stack" class="debug-row">
                 <span class="debug-label">Stack</span>
