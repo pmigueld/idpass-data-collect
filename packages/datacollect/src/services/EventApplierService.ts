@@ -462,7 +462,7 @@ export class EventApplierService {
     const conflictResult = await this.handleIncomingConflict(entityPair, formData, eventGuid);
 
     if (conflictResult.resolution === "local-wins") {
-      return conflictResult.entity;
+      return (await this.addExternalMembers(conflictResult.entity, formData, options)) ?? conflictResult.entity;
     }
 
     const baseEntity = conflictResult.baseEntity ?? entityPair?.modified;
@@ -938,6 +938,48 @@ export class EventApplierService {
    * Rewriting it would make it look edited, and a later update to the member
    * would then lose the conflict check against a change nobody made.
    */
+  /**
+   * Add members from an external group event that lost a field conflict.
+   *
+   * The local fields stay. Members the registry has and this group does not
+   * are new and are kept. Members this group already dropped are not put back,
+   * because the event's membership records are the reconciled set.
+   */
+  private async addExternalMembers(
+    current: EntityDoc,
+    formData: FormSubmission,
+    options?: SubmitFormOptions,
+  ): Promise<EntityDoc | null> {
+    if (current.type !== EntityType.Group) return null;
+    if (formData.syncLevel !== SyncLevel.EXTERNAL && !options?.replay) return null;
+    if (!Array.isArray(formData.data?.membershipRecords)) return null;
+
+    const incoming = (formData.data.membershipRecords as MembershipRecord[]).filter(
+      (record) => typeof record?.individualGuid === "string" && !record.endDate,
+    );
+    const group = cloneDeep(current) as GroupDoc;
+    const present = new Set(group.memberIds ?? []);
+    let added = false;
+    for (const record of incoming) {
+      if (present.has(record.individualGuid)) continue;
+      present.add(record.individualGuid);
+      group.membershipRecords = [...(group.membershipRecords ?? []), record];
+      added = true;
+    }
+    if (!added) return null;
+
+    group.memberIds = [...present];
+    group.version += 1;
+    group.lastUpdated = current.lastUpdated;
+    const pair = await this.entityStore.getEntity(group.guid);
+    const settled = pair?.initial?.version === pair?.modified.version;
+    await this.entityStore.saveEntity(settled ? cloneDeep(group) : (pair?.initial ?? null), group);
+    await this.logAudit(formData.userId, formData.type, formData.guid, group.guid, {
+      membershipRecords: group.membershipRecords,
+    });
+    return group;
+  }
+
   private async applyMember(
     eventGuid: string,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
