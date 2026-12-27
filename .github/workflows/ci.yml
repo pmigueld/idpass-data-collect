@@ -100,6 +100,14 @@ jobs:
       - name: Install dependencies
         run: HUSKY=0 pnpm run ci:install
 
+      - name: Cache Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-
+
       - name: Install Playwright browsers
         run: pnpm --filter @idpass/data-collect-admin exec playwright install --with-deps chromium
 
@@ -121,10 +129,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Use Node.js 20.x
+      - name: Use Node.js 22.x
         uses: actions/setup-node@v7
         with:
-          node-version: 20.x
+          node-version: 22.x
 
       - uses: pnpm/action-setup@v6
         with:
@@ -155,10 +163,41 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build backend image
-        run: docker build -f docker/Dockerfile --target backend -t idpass-backend .
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
-      - name: Load bcrypt inside the image
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: backend
+          tags: idpass-backend
+          load: true
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Load bcrypt and verify OpenAPI spec inside the image
         run: >-
           docker run --rm --entrypoint node idpass-backend
-          -e "const {createRequire}=require('module');const req=createRequire('/app/packages/backend/package.json');const b=req('bcrypt');const h=b.hashSync('x',10);if(!b.compareSync('x',h))process.exit(1);console.log('bcrypt ok',req('bcrypt/package.json').version)"
+          -e "const fs=require('fs');const {createRequire}=require('module');if(!fs.existsSync('/app/dist/index.js')||!fs.existsSync('/app/openapi.yaml'))process.exit(1);const req=createRequire('/app/package.json');const b=req('bcrypt');const h=b.hashSync('x',10);if(!b.compareSync('x',h))process.exit(1);console.log('bcrypt ok',req('bcrypt/package.json').version)"
+
+      - name: Build admin-ui image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: admin-ui
+          push: false
+          cache-from: type=gha,scope=admin-ui
+          cache-to: type=gha,mode=max,scope=admin-ui
+
+      - name: Build web-ui image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: web-ui
+          push: false
+          cache-from: type=gha,scope=web-ui
+          cache-to: type=gha,mode=max,scope=web-ui

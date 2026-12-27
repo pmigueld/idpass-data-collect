@@ -24,6 +24,7 @@ import {
   DetailGroupDoc,
   EntityDoc,
   EntityPair,
+  EntityScopeFilter,
   EntityStore,
   EventStore,
   FormSubmission,
@@ -496,6 +497,43 @@ export class EntityDataManager {
     const modified = groupPair.modified as GroupDoc;
     const members = await Promise.all(modified.memberIds.map((id) => this.entityStore.getEntity(id)));
     return members.filter((pair): pair is NonNullable<typeof pair> => pair !== null && pair.modified !== null);
+  }
+
+  /**
+   * Return the set of entity GUIDs matching all active scope dimensions
+   * (areaIds, entityTypes, createdAfter) for the current tenant.
+   */
+  async getEntityGuidsByScope(filter: EntityScopeFilter): Promise<Set<string>> {
+    if (this.entityStore.getEntityGuidsByScope) {
+      return await this.entityStore.getEntityGuidsByScope(filter);
+    }
+    return new Set();
+  }
+
+  /**
+   * Return the subset of `candidateGuids` whose entity row has been deleted
+   * but whose retained event history still matches the scope filter.
+   */
+  async getDeletedEntityGuidsByScope(
+    filter: EntityScopeFilter,
+    candidateGuids: string[],
+  ): Promise<Set<string>> {
+    if (this.entityStore.getDeletedEntityGuidsByScope) {
+      return await this.entityStore.getDeletedEntityGuidsByScope(filter, candidateGuids);
+    }
+    return new Set();
+  }
+
+  /**
+   * Return the immutable creation timestamp (ISO string) for an entity,
+   * derived from `MIN(events.timestamp)` when backed by Postgres.
+   */
+  async getEntityCreatedAt(entityGuid: string): Promise<string | null> {
+    if (this.entityStore.getEntityCreatedAt) {
+      return await this.entityStore.getEntityCreatedAt(entityGuid);
+    }
+    const pair = await this.entityStore.getEntity(entityGuid);
+    return pair?.initial?.lastUpdated ?? pair?.modified.lastUpdated ?? null;
   }
 
   /**

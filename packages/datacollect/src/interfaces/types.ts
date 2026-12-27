@@ -403,6 +403,11 @@ export interface EventStore {
    * Used for namespaced scans (e.g. `cr:` change-request records).
    */
   listMetadataKeys(prefix: string): Promise<string[]>;
+  /**
+   * Optional single-query batch read of metadata `(key, value)` pairs matching
+   * `prefix` (tenant-scoped). Avoids N+1 lookups when reading many entries.
+   */
+  listMetadataEntries?(prefix: string): Promise<Array<{ key: string; value: string }>>;
 }
 
 /**
@@ -512,6 +517,11 @@ export interface EventStorageAdapter {
    * Used for namespaced scans (e.g. `cr:` change-request records).
    */
   listMetadataKeys(prefix: string): Promise<string[]>;
+  /**
+   * Optional single-query batch read of metadata `(key, value)` pairs matching
+   * `prefix` (tenant-scoped). Avoids N+1 lookups when reading many entries.
+   */
+  listMetadataEntries?(prefix: string): Promise<Array<{ key: string; value: string }>>;
 }
 
 /**
@@ -595,6 +605,16 @@ export type ImportResult = {
 export type SearchCriteria = Record<string, any>[];
 
 /**
+ * Multi-dimension filter used by server-side `/pull` scope enforcement.
+ * All active (non-null, non-undefined) dimensions are intersected.
+ */
+export interface EntityScopeFilter {
+  areaIds?: string[] | null;
+  entityTypes?: string[] | null;
+  createdAfter?: string | null;
+}
+
+/**
  * Entity store interface for managing current entity state.
  *
  * Stores the materialized view of entities derived from applying events.
@@ -611,6 +631,23 @@ export interface EntityStore {
   getEntityByExternalId(externalId: string): Promise<EntityPair | null>;
   /** Search entities using query criteria */
   searchEntities(criteria: SearchCriteria): Promise<EntityPair[]>;
+  /**
+   * Return the set of entity GUIDs matching all active scope dimensions
+   * (areaIds, entityTypes, createdAfter) for the current tenant.
+   */
+  getEntityGuidsByScope?(filter: EntityScopeFilter): Promise<Set<string>>;
+  /**
+   * Return the subset of `candidateGuids` whose entity projection row has been
+   * deleted but whose retained event history matches all active scope
+   * dimensions. Used by scoped `/pull` so `delete-entity` events survive after
+   * `cascadeDeleteEntity` removes the live row.
+   */
+  getDeletedEntityGuidsByScope?(filter: EntityScopeFilter, candidateGuids: string[]): Promise<Set<string>>;
+  /**
+   * Return the immutable creation timestamp (ISO string) for an entity,
+   * derived from `MIN(events.timestamp)` when available.
+   */
+  getEntityCreatedAt?(entityGuid: string): Promise<string | null>;
   /** Get all entities in the store */
   getAllEntities(): Promise<EntityPair[]>;
   /** Get entities modified since a timestamp (for sync) */
@@ -648,6 +685,23 @@ export interface EntityStorageAdapter {
   getEntityByExternalId(externalId: string): Promise<EntityPair | null>;
   /** Search entities using query criteria */
   searchEntities(criteria: SearchCriteria): Promise<EntityPair[]>;
+  /**
+   * Return the set of entity GUIDs matching all active scope dimensions
+   * (areaIds, entityTypes, createdAfter) for the current tenant.
+   */
+  getEntityGuidsByScope?(filter: EntityScopeFilter): Promise<Set<string>>;
+  /**
+   * Return the subset of `candidateGuids` whose entity projection row has been
+   * deleted but whose retained event history matches all active scope
+   * dimensions. Used by scoped `/pull` so `delete-entity` events survive after
+   * `cascadeDeleteEntity` removes the live row.
+   */
+  getDeletedEntityGuidsByScope?(filter: EntityScopeFilter, candidateGuids: string[]): Promise<Set<string>>;
+  /**
+   * Return the immutable creation timestamp (ISO string) for an entity,
+   * derived from `MIN(events.timestamp)` when available.
+   */
+  getEntityCreatedAt?(entityGuid: string): Promise<string | null>;
   /** Get all entities from storage */
   getAllEntities(): Promise<EntityPair[]>;
   /** Get entities modified since a timestamp (for sync) */

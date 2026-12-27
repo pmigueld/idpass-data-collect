@@ -6,7 +6,7 @@ sidebar_position: 2
 
 # ID PASS DataCollect Packages
 
-ID PASS DataCollect is organized into three main packages, each serving a specific role in the offline-first data management ecosystem:
+ID PASS DataCollect is organized into core application packages and external sync adapter packages:
 
 ## Package Architecture
 
@@ -57,26 +57,45 @@ graph TB
 ---
 
 ### [Mobile](/packages/mobile)
-**Vue.js Administration Interface**
+**Offline-First Mobile Application (`@idpass/data-collect-mobile`)**
 
-- **User Management**: Create and manage user accounts and permissions
-- **Configuration**: Set up multi-tenant configurations and forms
-- **Data Visualization**: View and analyze collected data
-- **Customizable**: Theming and branding options
+- **Offline Data Collection**: Vue 3, Vuetify 4, and Capacitor 8 app backed by IndexedDB via `@idpass/data-collect-core`
+- **QR Onboarding**: Load multi-tenant program configurations by scanning a QR code or entering a URL
+- **Biometric App Lock**: XState-driven inactivity lock with device biometric authentication
+- **Credential Verification**: Claim-169 QR verification and Inji Wallet per-field Verifiable Credential verification
 
-**Use Cases**: Administrative oversight, user onboarding, data analysis
+**Use Cases**: Field enumeration, offline household/individual registration, credential verification
+
+---
+
+### Web (`@idpass/data-collect-web`)
+**Online Agent & Citizen Self-Service Portal**
+
+- **Agent Portal**: Browser-based online form submission and server-backed entity search
+- **Citizen Self-Service**: OTP, National ID, and OIDC login flows with EN/FR localization
+
+**Use Cases**: Browser-based registration, citizen self-service portals
 
 ---
 
 ### [Admin](/packages/admin)
-**Vue.js Administration Interface**
+**Vue.js Administration Interface (`@idpass/data-collect-admin`)**
 
 - **User Management**: Create and manage user accounts and permissions
-- **Configuration**: Set up multi-tenant configurations and forms
-- **Data Visualization**: View and analyze collected data
+- **Configuration**: Multi-tenant program wizard, Form.io form builder, and OpenSPP field mapping
+- **Data Management**: View collected entities, resolve duplicates and sync conflicts, monitor sync status
 - **Customizable**: Theming and branding options
 
-**Use Cases**: Administrative oversight, user onboarding, data analysis
+**Use Cases**: Administrative oversight, user onboarding, program configuration
+
+---
+
+### External Sync Adapters (`@idpass/adapter-*`)
+**Pluggable External System Integrations**
+
+- **`@idpass/adapter-openspp`**: OpenSPP V1 (Odoo JSON-RPC) and V2 (`spp_api_v2` REST + OAuth2, direct & Change Request modes)
+- **`@idpass/adapter-openfn`**: OpenFn workflow integration
+- **`@idpass/adapter-mock`**: Reference V2 OAuth2 adapter for the local mock registry server
 
 ## Package Relationships
 

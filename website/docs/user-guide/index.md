@@ -14,6 +14,14 @@ Whether you are an administrator managing configurations or a field agent collec
     <div className="guide-card__title">Admin UI Dashboard</div>
     <p className="guide-card__desc">Manage application configurations, users, and monitor data through the web-based admin interface.</p>
   </a>
+  <a href="/user-guide/import-openspp-fields" className="guide-card">
+    <div className="guide-card__title">Import OpenSPP Fields</div>
+    <p className="guide-card__desc">Fetch OpenSPP V1 or V2 fields and map them to your collection forms in the Admin wizard.</p>
+  </a>
+  <a href="/user-guide/data-export" className="guide-card">
+    <div className="guide-card__title">Data Export</div>
+    <p className="guide-card__desc">Export collected entities and event history via ExportImportManager or PostgreSQL.</p>
+  </a>
   <a href="/user-guide/mobile-app" className="guide-card">
     <div className="guide-card__title">Mobile App Guide</div>
     <p className="guide-card__desc">Use the mobile application for offline data collection and synchronization in the field.</p>

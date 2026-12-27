@@ -18,25 +18,25 @@ import { ExportImportManager } from '@idpass/data-collect-core'
 
 // Export as JSON
 const jsonBuffer = await exportImportManager.exportData('json')
-
-// Export as binary
-const binaryBuffer = await exportImportManager.exportData('binary')
 ```
 
 **Formats:**
-- `json` — human-readable JSON; suitable for interoperability with other systems
-- `binary` — compact binary format; suitable for backups and full data transfers
+- `json` — human-readable JSON; suitable for interoperability with other systems and backups
+
+:::note Binary format
+`'binary'` is accepted by the type signature but is not currently implemented and throws `Binary format not implemented`.
+:::
 
 ### Direct Database Export
 
 For server-side deployments, data can be exported using standard PostgreSQL tools:
 
 ```bash
-# Export all entities for a specific program
+# Export all entities and events across all programs
 pg_dump -t entities -t events --data-only your_database > export.sql
 
-# Export as CSV
-psql your_database -c "COPY (SELECT * FROM entities WHERE config_id = 'your-program-id') TO STDOUT WITH CSV HEADER" > entities.csv
+# Export entities for a specific program as CSV
+psql your_database -c "COPY (SELECT * FROM entities WHERE tenant_id = 'your-program-id') TO STDOUT WITH CSV HEADER" > entities.csv
 ```
 
 ## Data Format
@@ -47,11 +47,10 @@ Exported JSON contains:
 
 - **entities** — current state of all groups and individuals
 - **events** — complete event history (audit trail)
-- **metadata** — export timestamp, program ID, version
 
 ### Importing Exported Data
 
-Data exported in JSON or binary format can be imported into another DataCollect instance:
+Data exported in JSON format can be imported into another DataCollect instance:
 
 ```typescript
 const importResult = await exportImportManager.importData(buffer)

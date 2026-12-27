@@ -220,6 +220,12 @@ Odoo field types are mapped to ParsedOpenSppField types as follows:
   "error": "URL, database, username, and password are required"
 }
 ```
+or, when the target URL resolves to a blocked private/internal address:
+```json
+{
+  "error": "URLs targeting private or internal networks are not allowed"
+}
+```
 
 **500 Internal Server Error**:
 ```json
@@ -228,24 +234,127 @@ Odoo field types are mapped to ParsedOpenSppField types as follows:
 }
 ```
 
+### Test OpenSPP V2 Connection
+
+**POST** `/api/openspp-fields/v2/test-connection`
+
+Verify OAuth2 client credentials and connectivity against an OpenSPP V2 (`spp_api_v2`) instance.
+
+**Authentication**: Required (JWT)
+
+**Request**:
+- Content-Type: `application/json`
+- Body:
+
+```json
+{
+  "baseUrl": "https://openspp.example.com",
+  "clientId": "your-client-id",
+  "clientSecret": "your-client-secret"
+}
+```
+
+**Response (success — HTTP 200)**:
+```json
+{
+  "success": true,
+  "scopes": ["individual:read", "individual:create", "group:read", "group:create", "studio:read"]
+}
+```
+
+**Response (upstream auth/connection error — HTTP 200)**:
+```json
+{
+  "success": false,
+  "error": "Invalid client credentials"
+}
+```
+
+### Fetch OpenSPP V2 Studio Fields
+
+**POST** `/api/openspp-fields/v2/fields`
+
+Fetch `api_exposed_only=true` Studio custom fields from `/api/v2/spp/Studio/fields` using OAuth2 client credentials.
+
+**Authentication**: Required (JWT)
+
+**Request**:
+- Content-Type: `application/json`
+- Body:
+
+```json
+{
+  "baseUrl": "https://openspp.example.com",
+  "clientId": "your-client-id",
+  "clientSecret": "your-client-secret"
+}
+```
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `baseUrl` | string | Yes | Base URL of the OpenSPP V2 instance |
+| `clientId` | string | Yes | OAuth2 client ID |
+| `clientSecret` | string | Yes | OAuth2 client secret |
+
+**Response**:
+```json
+{
+  "fields": [
+    {
+      "name": "extension.household_income",
+      "label": "Household Income",
+      "type": "number",
+      "targetType": "group",
+      "required": false,
+      "source": "studio",
+      "selectionOptions": []
+    }
+  ]
+}
+```
+
+## Security & Rate Limiting
+
+- **SSRF Protection (`isBlockedExternalUrl`)**: Validates `url` on `/fetch` and `baseUrl` on `/v2/test-connection` and `/v2/fields`, rejecting `localhost`, `*.localhost`, loopback, RFC1918 private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), and link-local addresses with HTTP `400`.
+- **Rate Limiting (`openSppLimiter`)**: `/parse-file` and `/fetch` are rate-limited to protect upstream instances and server resources.
+
 ## Use Cases
 
 ### Admin UI Integration
 
-These endpoints are primarily used by the Admin UI's field mapping interface:
+In the Admin UI program wizard:
 
-1. **Import Fields**: Users can upload a sample JSON file or paste JSON payload to extract field definitions
-2. **Fetch from API**: Users can directly connect to their OpenSPP instance to fetch complete field metadata
-3. **Field Mapping**: The parsed fields are used to populate the field mapping dialog
+1. **Integration step**: Uses `POST /api/openspp-fields/v2/test-connection` to verify V2 OAuth2 credentials.
+2. **Field Mapping step (`MappingStep.vue`)**:
+   - For **OpenSPP V1**, calls `POST /api/openspp-fields/fetch` to retrieve Odoo `fields_get` metadata.
+   - For **OpenSPP V2**, loads 27 static core fields in the browser and calls `POST /api/openspp-fields/v2/fields` to fetch exposed Studio custom fields.
+3. `/parse` and `/parse-file` remain available as backend API endpoints for programmatic use, though they are not wired to the Admin UI wizard.
 
 ### Field Mapping Configuration
 
-The parsed fields help configure field mappings in the app configuration:
+Field mappings are stored at the top level of `externalSync.fieldMappings`:
 
 ```json
 {
-  "name": "fieldMappings",
-  "value": "[{\"formField\":\"first_name\",\"opensppField\":\"firstname\",\"transformer\":{\"type\":\"text\"}},{\"formField\":\"birth_date\",\"opensppField\":\"birthdate\",\"transformer\":{\"type\":\"date\",\"options\":{\"inputFormat\":\"auto\",\"outputFormat\":\"YYYY-MM-DD\"}}}]"
+  "externalSync": {
+    "type": "openspp-v1-adapter",
+    "url": "https://openspp.example.com",
+    "fieldMappings": [
+      {
+        "formField": "first_name",
+        "opensppField": "firstname",
+        "transformer": { "type": "text" }
+      },
+      {
+        "formField": "birth_date",
+        "opensppField": "birthdate",
+        "transformer": {
+          "type": "date",
+          "options": { "inputFormat": "auto", "outputFormat": "YYYY-MM-DD" }
+        }
+      }
+    ]
+  }
 }
 ```
 
@@ -253,7 +362,7 @@ The parsed fields help configure field mappings in the app configuration:
 
 A Postman collection for testing OpenSPP JSON-RPC API endpoints is available at:
 
-`packages/backend/api/openspp-jsonrpc.postman_collection.json`
+`website/static/api/openspp-jsonrpc.postman_collection.json`
 
 This collection includes examples for:
 - Authentication with OpenSPP/Odoo
@@ -262,9 +371,10 @@ This collection includes examples for:
 
 ## Related Documentation
 
-- [OpenSPP Adapter Guide](../../adapters/openspp-adapter.md)
+- [OpenSPP Adapter (V1) Guide](../../adapters/openspp-adapter.md)
+- [OpenSPP V2 Adapter Guide](../../adapters/openspp-v2-adapter.md)
 - [External Sync Configuration](../../configuration/external-sync.md)
-- [Admin UI Guide](../../user-guide/admin-ui-dashboard.md)
+- [Import OpenSPP Fields](../../user-guide/import-openspp-fields.md)
 
 
 

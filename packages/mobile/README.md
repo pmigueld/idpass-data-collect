@@ -83,13 +83,10 @@ This will build the app and open Xcode for further configuration and deployment.
 
 ## Accessing Configuration Forms
 
-1. Log in to the admin dashboard at your backend URL
-2. Navigate to Apps and select your application configuration
-3. Download the configuration JSON or scan the QR code
-4. In the mobile app, go to **Entities** and click **Create group**
-5. Either:
-   - Input the form URL directly (web)
-   - Scan the QR code with the form URL (mobile)
+1. Log in to the Admin UI and open your program's detail page
+2. Open **Deploy to Device** to view the program's QR code or copy its configuration URL
+3. In the mobile app, tap **`+`** on the Home screen and either scan the QR code or enter the configuration URL
+4. Open the loaded program to collect and sync data offline
 
 ## Features
 
@@ -140,8 +137,9 @@ pnpm test:coverage
 ## Technology Stack
 
 - Vue 3 with Composition API
-- Capacitor for native mobile features
-- Vuetify 3 (Material Design 3) for UI components
+- Capacitor 8 for native mobile features
+- Vuetify 4 (Material Design 3) for UI components
+- Claim-169 QR verification and Inji Wallet per-field Verifiable Credential verification
 - Form.io for dynamic forms
 - Pinia for state management
 - Vue Router for navigation

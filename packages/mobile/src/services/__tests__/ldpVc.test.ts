@@ -5,7 +5,7 @@
 // JSON object), and drives it through the real verify() orchestrator so the
 // object-routing path (normalizeScanned → isLdpVc → verifyLdp) is exercised
 // end-to-end, with a fail-closed context loader (zero network).
-import { describe, it, expect, beforeAll } from 'vitest'
+import { describe, it, expect, beforeAll, vi } from 'vitest'
 import { exportJWK } from 'jose'
 import * as jsonldMod from 'jsonld'
 import { generateQRData } from '@injistack/pixelpass'
@@ -187,5 +187,80 @@ describe('ldp_vc offline verification', () => {
     expect(extractClaim(res.vc!.claims, '$.credentialSubject.fullName')).toBe('Gorge Cooper')
     expect(extractClaim(res.vc!.claims, '$.credentialSubject.district')).toBe('Bangalore')
     expect(extractClaim(res.vc!.claims, '$.credentialSubject.farmerID')).toBe('987654321')
+  })
+
+  describe('libsodium-wrappers Ed25519 fallback', () => {
+    it('verifies a valid signature when crypto.subtle.importKey rejects with NotSupportedError', async () => {
+      const signed = await signLdp(baseVc(), keyPair.privateKey)
+      const importSpy = vi
+        .spyOn(globalThis.crypto.subtle, 'importKey')
+        .mockRejectedValueOnce(new DOMException('Ed25519 not supported', 'NotSupportedError'))
+      try {
+        const res = await verify(walletQr(signed), trust)
+        expect(importSpy).toHaveBeenCalled()
+        expect(res.ok).toBe(true)
+        expect(res.vc?.format).toBe('ldp_vc')
+        expect(extractClaim(res.vc!.claims, '$.credentialSubject.fullName')).toBe('Gorge Cooper')
+      } finally {
+        importSpy.mockRestore()
+      }
+    })
+
+    it('rejects a tampered signature via libsodium fallback when crypto.subtle.importKey rejects with NotSupportedError', async () => {
+      const signed = await signLdp(baseVc(), keyPair.privateKey)
+      signed.credentialSubject.fullName = 'Tampered Name'
+      const importSpy = vi
+        .spyOn(globalThis.crypto.subtle, 'importKey')
+        .mockRejectedValueOnce(new DOMException('Ed25519 not supported', 'NotSupportedError'))
+      try {
+        const res = await verify(walletQr(signed), trust)
+        expect(importSpy).toHaveBeenCalled()
+        expect(res.ok).toBe(false)
+        expect(res.reason).toBe(VcRejectReason.INVALID_SIGNATURE)
+      } finally {
+        importSpy.mockRestore()
+      }
+    })
+
+    it('rejects a non-32-byte public key with UNKNOWN_ISSUER', async () => {
+      const signed = await signLdp(baseVc(), keyPair.privateKey)
+      const shortKeyTrust = {
+        trustedIssuers: [{ issuerId: ISSUER, publicKey: { ed25519: 'AAAA' } }],
+      }
+      const res = await verify(walletQr(signed), shortKeyTrust)
+      expect(res.ok).toBe(false)
+      expect(res.reason).toBe(VcRejectReason.UNKNOWN_ISSUER)
+    })
+
+    it('does not fall back to libsodium on DataError and fails closed with INVALID_SIGNATURE', async () => {
+      const signed = await signLdp(baseVc(), keyPair.privateKey)
+      const importSpy = vi
+        .spyOn(globalThis.crypto.subtle, 'importKey')
+        .mockRejectedValueOnce(new DOMException('Invalid Ed25519 key', 'DataError'))
+      try {
+        const res = await verify(walletQr(signed), trust)
+        expect(importSpy).toHaveBeenCalled()
+        expect(res.ok).toBe(false)
+        expect(res.reason).toBe(VcRejectReason.INVALID_SIGNATURE)
+      } finally {
+        importSpy.mockRestore()
+      }
+    })
+
+    it('rejects a malformed/wrong-length signature under libsodium fallback with INVALID_SIGNATURE', async () => {
+      const signed = await signLdp(baseVc(), keyPair.privateKey)
+      signed.proof.proofValue = 'z' + b58encode(new Uint8Array(16))
+      const importSpy = vi
+        .spyOn(globalThis.crypto.subtle, 'importKey')
+        .mockRejectedValueOnce(new DOMException('Ed25519 not supported', 'NotSupportedError'))
+      try {
+        const res = await verify(walletQr(signed), trust)
+        expect(importSpy).toHaveBeenCalled()
+        expect(res.ok).toBe(false)
+        expect(res.reason).toBe(VcRejectReason.INVALID_SIGNATURE)
+      } finally {
+        importSpy.mockRestore()
+      }
+    })
   })
 })

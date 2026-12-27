@@ -46,19 +46,7 @@ The build process automatically:
 
 ## Deployment
 
-### Using SSH
-
-```bash
-USE_SSH=true pnpm deploy
-```
-
-### Not using SSH
-
-```bash
-GIT_USER=<Your GitHub username> pnpm deploy
-```
-
-If you are using GitHub pages for hosting, this command is a convenient way to build the website and push to the `gh-pages` branch.
+The documentation site is deployed automatically to **Cloudflare Pages** via `.github/workflows/deploy-website-cfpages.yml` on pushes to the configured release branch.
 
 ## Scripts
 
@@ -70,6 +58,5 @@ If you are using GitHub pages for hosting, this command is a convenient way to b
 ## Documentation Structure
 
 - `docs/` - Markdown documentation files
-- `content/docs/` - Additional documentation content
 - `static/api/` - Generated API documentation and Postman collections
 - `scripts/` - Documentation generation scripts

@@ -38,6 +38,42 @@
       showError('Unhandled Promise Rejection', msg);
     };
     window.__showError = showError;
+
+    function showWebViewBanner() {
+      if (document.getElementById('__webview_compat_banner')) return;
+      var banner = document.createElement('div');
+      banner.id = '__webview_compat_banner';
+      banner.setAttribute('role', 'alert');
+      banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:100000;background:#b45309;color:#ffffff;padding:12px 16px;font-family:sans-serif;font-size:14px;line-height:1.4;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;box-shadow:0 2px 8px rgba(0,0,0,0.3);';
+      var text = document.createElement('div');
+      text.textContent = 'Your device is running an older Android System WebView that may not display this app properly. Please update Android System WebView from Google Play.';
+      var closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.textContent = 'Dismiss';
+      closeBtn.setAttribute('aria-label', 'Dismiss WebView compatibility notice');
+      closeBtn.style.cssText = 'background:rgba(255,255,255,0.2);color:#ffffff;border:1px solid rgba(255,255,255,0.5);border-radius:4px;padding:4px 10px;font-size:13px;cursor:pointer;flex-shrink:0;margin-left:12px;';
+      closeBtn.onclick = function() {
+        if (banner.parentNode) banner.parentNode.removeChild(banner);
+      };
+      banner.appendChild(text);
+      banner.appendChild(closeBtn);
+      if (document.body) {
+        document.body.insertBefore(banner, document.body.firstChild);
+      }
+    }
+
+    function checkWebViewCompatibility() {
+      var supported = !!(window.CSS && typeof window.CSS.supports === 'function' && window.CSS.supports('color', 'color-mix(in srgb, red, blue)'));
+      if (!supported) {
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', showWebViewBanner);
+        } else {
+          showWebViewBanner();
+        }
+      }
+    }
+
+    checkWebViewCompatibility();
   })();
   </script>
   <link rel="preload" href="/node_modules/font-awesome/fonts/fontawesome-webfont.woff2?v=4.7.0" as="font"

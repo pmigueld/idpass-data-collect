@@ -1075,4 +1075,36 @@ export class IndexedDbEventStorageAdapter implements EventStorageAdapter {
       tx.onabort = () => reject(tx.error);
     });
   }
+
+  /**
+   * List metadata `(key, value)` entries whose key starts with `prefix` in a
+   * single `openCursor` transaction, resolving on `tx.oncomplete`.
+   */
+  async listMetadataEntries(prefix: string): Promise<Array<{ key: string; value: string }>> {
+    if (!this.db) {
+      throw new Error("IndexedDB is not initialized");
+    }
+    const db = this.db;
+    return new Promise<Array<{ key: string; value: string }>>((resolve, reject) => {
+      const tx = db.transaction("syncTimestamp", "readonly");
+      const store = tx.objectStore("syncTimestamp");
+      const range = IDBKeyRange.bound(prefix, prefix + "\uFFFF", false, false);
+      const req = store.openCursor(range);
+      const entries: Array<{ key: string; value: string }> = [];
+      req.onsuccess = (event) => {
+        const cursor = (event.target as IDBRequest<IDBCursorWithValue | null>).result;
+        if (cursor) {
+          const row = cursor.value as { id?: unknown; value?: unknown } | undefined;
+          if (typeof cursor.key === "string" && typeof row?.value === "string") {
+            entries.push({ key: cursor.key, value: row.value });
+          }
+          cursor.continue();
+        }
+      };
+      req.onerror = () => reject(req.error);
+      tx.oncomplete = () => resolve(entries);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
 }

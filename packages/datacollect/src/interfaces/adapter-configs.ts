@@ -165,6 +165,18 @@ export const OpenSppV2AdapterConfig: AdapterConfigSchema = {
       helpText: "Whether to include Studio custom fields in sync operations",
     },
     {
+      name: "submitVia",
+      label: "Submission Mode",
+      type: "select",
+      required: false,
+      options: [
+        { value: "direct", label: "Direct API" },
+        { value: "change-request", label: "Change Request (approval workflow)" },
+      ],
+      default: "direct",
+      helpText: "Push changes directly to OpenSPP or submit as approval-gated Change Requests",
+    },
+    {
       name: "batchDelayMs",
       label: "Batch Delay (ms)",
       type: "number",

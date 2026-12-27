@@ -70,6 +70,18 @@ const formatDate = (dateString: string): string => {
   }
 }
 
+const getChangeRequestStatusColor = (status: string): string => {
+  const map: Record<string, string> = {
+    draft: 'grey',
+    pending: 'info',
+    approved: 'primary',
+    applied: 'success',
+    revision: 'warning',
+    rejected: 'error',
+  }
+  return map[status] || 'grey'
+}
+
 const getEventTypeColor = (type: string): string => {
   if (type === 'add-member') return 'deep-purple'
   if (type === 'remove-member') return 'warning'
@@ -241,6 +253,54 @@ watch(entityGuid, loadEntity)
               </div>
 
               <v-divider class="my-6" />
+
+              <!-- Change Request Status Section (read-only metadata) -->
+              <template v-if="entity.changeRequest">
+                <div data-testid="entity-change-request-section" class="mb-6">
+                  <div class="d-flex align-center justify-space-between mb-3">
+                    <h2 class="section-title">Change Request</h2>
+                    <v-chip
+                      data-testid="entity-cr-status"
+                      :color="getChangeRequestStatusColor(entity.changeRequest.status)"
+                      size="small"
+                      variant="tonal"
+                    >
+                      {{ entity.changeRequest.status }}
+                    </v-chip>
+                  </div>
+                  <div class="entity-info-grid">
+                    <div class="info-item">
+                      <span class="info-label">Reference</span>
+                      <span class="info-value" data-testid="entity-cr-reference">
+                        {{ entity.changeRequest.reference }}
+                      </span>
+                    </div>
+                    <div v-if="entity.changeRequest.submittedAt" class="info-item">
+                      <span class="info-label">Submitted At</span>
+                      <span class="info-value">{{ formatDate(entity.changeRequest.submittedAt) }}</span>
+                    </div>
+                    <div v-if="entity.changeRequest.lastPolledAt" class="info-item">
+                      <span class="info-label">Last Polled</span>
+                      <span class="info-value">{{ formatDate(entity.changeRequest.lastPolledAt) }}</span>
+                    </div>
+                    <div v-if="entity.changeRequest.appliedDate" class="info-item">
+                      <span class="info-label">Applied Date</span>
+                      <span class="info-value">{{ formatDate(entity.changeRequest.appliedDate) }}</span>
+                    </div>
+                  </div>
+                  <v-alert
+                    v-if="entity.changeRequest.rejectionReason"
+                    data-testid="entity-cr-rejection-reason"
+                    type="error"
+                    variant="tonal"
+                    density="compact"
+                    class="mt-3"
+                  >
+                    {{ entity.changeRequest.rejectionReason }}
+                  </v-alert>
+                </div>
+                <v-divider class="my-6" />
+              </template>
 
               <h2 class="section-title mb-4">Entity Data</h2>
               <v-sheet class="data-sheet pa-4" color="surface-variant">

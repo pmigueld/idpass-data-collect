@@ -74,7 +74,7 @@ The **New entry** sheet lists only top-level forms. A form that depends on anoth
 
 ## 6. Viewing a Record
 
-Opening a record shows a header card with its name, an **Updated** timestamp, a **Version** chip, and — for records verified from a credential — a **Verified by ISSUER** chip. Two icon buttons sit alongside: a pencil to edit, and an eye to open a **View Entity** dialog.
+Opening a record shows a header card with its name, an **Updated** timestamp, a **Version** chip, and — when applicable — a **Verified by ISSUER** chip (for Claim-169) and/or an **N field(s) verified** chip (for Inji Wallet per-field verification; tapping it opens a **Credential-verified fields** provenance dialog showing Field, Issuer, Claim, Verified date, and VC expiry). Two icon buttons sit alongside: a pencil to edit, and an eye to open a **View Entity** dialog.
 
 The rest of the page holds:
 
@@ -139,10 +139,25 @@ Inside a program whose configuration enables Claim-169, a QR icon next to the se
 
 Records created or matched this way carry a **Verified by ISSUER** chip; tapping it shows the issuer DID, subject ID, scan time, and credential validity dates.
 
-## 10. App Lock
+## 10. Inji Wallet Per-Field Verification
+
+When a program configures **Inji Verify** trusted issuers and credential templates, form fields bound to a template display a **Verify** button when creating or editing a record.
+
+1. Tap **Verify** on a bound field to open the verification overlay.
+2. Scan a PixelPass QR code (on native devices) or paste a credential payload (in browser preview). Supported formats are **SD-JWT**, **JWT-VC**, and **JSON-LD (`ldp_vc`)**.
+3. The app verifies the signature and validity dates **fully offline** against the program's trusted issuers and matches the credential to the field's declared template.
+4. Review the decoded issuer and claim value before confirming. If the credential also maps to other bound fields on the same form, those claims fan out to populate them as well.
+5. If a field already has a manually entered value that differs from the credential claim, an overwrite-diff guard displays both values so you can confirm before replacing.
+6. Once verified, the field is locked read-only to preserve provenance. Use the remove-verification action if you need to clear verification and edit the field manually.
+
+On the record detail screen, records with verified fields show an **N field(s) verified** chip that opens the **Credential-verified fields** provenance dialog.
+
+## 11. App Lock
 
 On native devices the app locks itself on launch, when it is sent to the background, and after five minutes of inactivity. The lock screen asks you to **Unlock** using biometrics or your device credential — the app has no PIN of its own. A device with neither biometrics nor a screen lock cannot unlock the app. The lock does not apply to the browser preview.
 
-## 11. Settings
+## 12. Settings
 
-The **Settings** tab reports the app version and network state, and a **Sync Queue** section showing sync status, pending event count, total entities, last sync time, and the last error if there was one — with actions to copy the error or re-login.
+The **Settings** tab reports the app version and network state, a **Sync Queue** section showing sync status, pending event count, total entities, last sync time, and the last error if there was one (with actions to copy the error or re-login), and a **Sync History** section listing past sync attempts with timestamps, **OK** / **Failed** status, and error details (plus request/response debug info when `VITE_DEVELOP=true` is set in development builds).
+
+When `VITE_DEVELOP=true` is set in development builds, a **Developer** section also provides a **Clear all data** action to wipe all local programs, records, and storage.
