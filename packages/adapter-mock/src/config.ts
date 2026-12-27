@@ -31,9 +31,20 @@ export const DEFAULT_IDENTIFIER_SCHEME = "urn:mock:vocab:id-type";
 
 /**
  * Default identifier type used for DC-pushed entities when no
- * real-world identifier exists.
+ * real-world identifier exists (legacy alias; prefer `DEFAULT_DC_IDENTIFIER_TYPE`).
  */
 export const DEFAULT_IDENTIFIER_TYPE = "system_id";
+
+/**
+ * Default identifier type used to store DataCollect's entity GUID on remote
+ * resources without colliding with the server-reserved `system_id` type.
+ */
+export const DEFAULT_DC_IDENTIFIER_TYPE = "dc_guid";
+
+/** `system_id` belongs to the server, so a configuration that asks for it gets the default. */
+export function safeDcIdentifierType(type: string | undefined): string {
+  return type && type !== "system_id" ? type : DEFAULT_DC_IDENTIFIER_TYPE;
+}
 
 /**
  * Zod schema for the Mock Registry adapter configuration.
@@ -49,6 +60,10 @@ export const mockConfigSchema = z.object({
   clientSecret: z.string().min(1),
   identifierScheme: z.string().min(1).default(DEFAULT_IDENTIFIER_SCHEME),
   identifierType: z.string().min(1).default(DEFAULT_IDENTIFIER_TYPE),
+  dcIdentifierType: z.string().min(1).default(DEFAULT_DC_IDENTIFIER_TYPE),
+  // The admin UI stores the choice of a select field as text.
+  useJsonLd: z.union([z.boolean(), z.enum(["true", "false"]).transform((value) => value === "true")]).optional(),
+  fieldMappings: z.record(z.string(), z.string()).optional(),
   timeout: z.number().positive().optional(),
 });
 

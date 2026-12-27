@@ -214,5 +214,65 @@ describe("ProjectionRebuildService", () => {
       expect(entity).not.toBeNull();
       expect(entity?.modified.data.name).toBe("Updated Name");
     });
+
+    it("carries external id, sync state and lastUpdated across a rebuild", async () => {
+      const settledGuid = uuidv4();
+      const unsettledGuid = uuidv4();
+      const editedAt = "2024-06-01T00:00:00.000Z";
+
+      await eventApplierService.submitForm(
+        makeForm({
+          entityGuid: settledGuid,
+          data: { name: "Settled", externalId: "ext-settled" },
+          syncLevel: SyncLevel.EXTERNAL,
+          timestamp: editedAt,
+        }),
+      );
+      const settled = (await entityStore.getEntity(settledGuid))!;
+      await entityStore.saveEntity(settled.modified, {
+        ...settled.modified,
+        externalId: "ext-settled",
+        lastUpdated: editedAt,
+        externalSync: { version: settled.modified.version, revision: editedAt, pulledRevision: editedAt },
+      });
+
+      await eventApplierService.submitForm(
+        makeForm({
+          entityGuid: unsettledGuid,
+          data: { name: "Edited", phone: "1", externalId: "ext-open" },
+          syncLevel: SyncLevel.EXTERNAL,
+        }),
+      );
+      const open = (await entityStore.getEntity(unsettledGuid))!;
+      await entityStore.saveEntity(
+        { ...open.modified, version: Math.max(0, open.modified.version - 1), data: { ...open.modified.data, phone: "0" } },
+        {
+          ...open.modified,
+          externalId: "ext-open",
+          lastUpdated: editedAt,
+          externalSync: { version: 0, revision: editedAt },
+        },
+      );
+
+      const result = await service.rebuild();
+      expect(result.failedEvents).toBe(0);
+
+      const settledAfter = (await entityStore.getEntity(settledGuid))!;
+      expect(settledAfter.modified.externalId).toBe("ext-settled");
+      expect(settledAfter.modified.data.externalId).toBe("ext-settled");
+      expect(settledAfter.modified.lastUpdated).toBe(editedAt);
+      expect(settledAfter.modified.externalSync).toMatchObject({
+        version: settledAfter.modified.version,
+        revision: editedAt,
+      });
+      expect(settledAfter.initial?.version).toBe(settledAfter.modified.version);
+
+      const openAfter = (await entityStore.getEntity(unsettledGuid))!;
+      expect(openAfter.modified.externalId).toBe("ext-open");
+      expect(openAfter.modified.lastUpdated).toBe(editedAt);
+      expect(openAfter.modified.externalSync?.version).toBe(0);
+      expect(openAfter.initial?.version).not.toBe(openAfter.modified.version);
+      expect(openAfter.modified.data.phone).toBe("1");
+    });
   });
 });

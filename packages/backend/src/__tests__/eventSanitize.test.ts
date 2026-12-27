@@ -67,4 +67,17 @@ describe("stripServerManagedEventFields", () => {
       members: [{ name: "child" }, { name: "spouse" }],
     });
   });
+
+  it("only external sync may set group membership records", () => {
+    const out = stripServerManagedEventFields(
+      event({
+        name: "Home",
+        membershipRecords: [{ individualGuid: "stranger" }],
+        externalSync: { version: 1 },
+      }),
+    );
+    expect(out.data.membershipRecords).toBeUndefined();
+    expect(out.data.externalSync).toBeUndefined();
+    expect(out.data.name).toBe("Home");
+  });
 });

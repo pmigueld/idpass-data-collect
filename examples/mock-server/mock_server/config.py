@@ -59,6 +59,10 @@ class Settings(BaseSettings):
 
     identifier_scheme: str = Field(default="urn:mock:vocab:id-type")
     identifier_scheme_name: str = Field(default="Mock ID Type")
+    publicschema_context_url: str = Field(
+        default="https://publicschema.org/ctx/draft.jsonld",
+        description="JSON-LD @context URL emitted for application/ld+json responses.",
+    )
 
     log_level: str = Field(default="INFO")
 

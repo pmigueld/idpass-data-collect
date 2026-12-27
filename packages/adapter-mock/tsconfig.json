@@ -17,5 +17,5 @@
     "resolveJsonModule": true
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["node_modules", "**/*.spec.ts", "**/*.test.ts", "dist"]
+  "exclude": ["node_modules", "src/__tests__", "**/*.spec.ts", "**/*.test.ts", "dist"]
 }

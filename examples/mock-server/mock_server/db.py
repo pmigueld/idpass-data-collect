@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, MetaData
+from sqlalchemy import DateTime, MetaData, TypeDecorator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -20,6 +20,30 @@ from mock_server.config import get_settings
 def utc_now() -> datetime:
     """Return a timezone-aware UTC datetime (SQLAlchemy default factory)."""
     return datetime.now(UTC)
+
+
+def as_utc(value: datetime) -> datetime:
+    """Return ``value`` as an aware UTC datetime, reading a missing zone as UTC."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+class UtcDateTime(TypeDecorator[datetime]):
+    """Datetime column that is UTC on both sides of the database.
+
+    SQLite stores no offset, so a bound value has to be converted before the
+    offset is dropped, and a loaded value has to get its zone back.
+    """
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: object) -> datetime | None:
+        return None if value is None else as_utc(value)
+
+    def process_result_value(self, value: datetime | None, dialect: object) -> datetime | None:
+        return None if value is None else as_utc(value)
 
 
 # Shared naming convention keeps migrations predictable even without Alembic.
@@ -37,10 +61,8 @@ class Base(DeclarativeBase):
 
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
-    # SQLite stores naive datetimes; ``timezone=True`` keeps Python-side
-    # handling consistent so incoming tz-aware values round-trip as UTC.
     type_annotation_map = {
-        datetime: DateTime(timezone=True),
+        datetime: UtcDateTime,
     }
 
 
