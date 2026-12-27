@@ -182,7 +182,7 @@ const log = createLogger("ExternalSyncManager");
 export class ExternalSyncManager {
   private adapter: ExternalSyncAdapter | null = null;
   private v2Adapter: ExternalSyncAdapterV2 | null = null;
-  private _isSyncing = false;
+  private currentSync: Promise<SyncResult> | null = null;
 
   /**
    * Creates a new ExternalSyncManager instance.
@@ -327,14 +327,15 @@ export class ExternalSyncManager {
    * ```
    */
   async synchronize(credentials?: ExternalSyncCredentials, options?: SyncOptions): Promise<SyncResult> {
-    if (this._isSyncing) {
+    if (this.currentSync) {
       throw new SyncAlreadyInProgressError();
     }
-    this._isSyncing = true;
+    const sync = this.performSync(credentials, options);
+    this.currentSync = sync;
     try {
-      return await this.performSync(credentials, options);
+      return await sync;
     } finally {
-      this._isSyncing = false;
+      this.currentSync = null;
     }
   }
 
@@ -342,7 +343,15 @@ export class ExternalSyncManager {
    * Whether an external sync is currently in progress.
    */
   get isSyncing(): boolean {
-    return this._isSyncing;
+    return this.currentSync !== null;
+  }
+
+  /**
+   * Resolves when the sync that is in progress ends, whether it succeeds or fails.
+   * Resolves right away when there is none.
+   */
+  async waitForSync(): Promise<void> {
+    await this.currentSync?.catch(() => undefined);
   }
 
   /**

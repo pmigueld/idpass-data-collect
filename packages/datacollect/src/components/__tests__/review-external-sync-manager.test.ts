@@ -275,4 +275,38 @@ describe("ExternalSyncManager", () => {
       expect(health.healthy).toBe(false);
     });
   });
+
+  describe("waitForSync()", () => {
+    test.each(["succeeds", "fails"])("resolves once the running sync %s", async (outcome) => {
+      const done = { success: true, pushed: 0, pulled: 0, failed: 0, skipped: 0, errors: [], duration: 0 };
+      let settle = () => {};
+      const push = new Promise<typeof done>((resolve, reject) => {
+        settle = () => (outcome === "succeeds" ? resolve(done) : reject(new Error("no connection")));
+      });
+      const type = `slow-adapter-${outcome}`;
+      adapterRegistry.register(type, () => ({
+        descriptor: jest.fn().mockReturnValue({ type, version: "1.0.0", capabilities: ["push", "pull"] }),
+        initialize: jest.fn().mockResolvedValue(undefined),
+        healthCheck: jest.fn().mockResolvedValue({ healthy: true }),
+        push: jest.fn().mockReturnValue(push),
+        pull: jest.fn().mockResolvedValue(done),
+        disconnect: jest.fn(),
+      }));
+      const manager = new ExternalSyncManager(mockEventStore, mockEventApplierService, { type, url: "http://test.example.com" });
+      await manager.initialize();
+      await manager.waitForSync();
+
+      const sync = manager.synchronize().catch((error: Error) => error.message);
+      let waited = false;
+      const wait = manager.waitForSync().then(() => (waited = true));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect([manager.isSyncing, waited]).toEqual([true, false]);
+      await expect(manager.synchronize()).rejects.toThrow("already in progress");
+
+      settle();
+      await wait;
+      expect(await sync).toEqual(outcome === "succeeds" ? expect.objectContaining({ success: true }) : "no connection");
+      expect(manager.isSyncing).toBe(false);
+    });
+  });
 });
