@@ -68,7 +68,13 @@ export async function getReviewService(
         // Review submissions are client-originated; strip server-managed
         // identifier fields before applying on approval so an approved review
         // can't re-inject a confused-deputy externalId (#41).
-        return appInstance.edm.submitForm(stripServerManagedEventFields(formData));
+        const stripped = stripServerManagedEventFields(formData);
+        if (!stripped.data || Object.keys(stripped.data).length === 0) {
+          const error = new Error("Form submission has no data") as Error & { statusCode?: number };
+          error.statusCode = 400;
+          throw error;
+        }
+        return appInstance.edm.submitForm(stripped);
       },
     } as InstanceType<typeof EventApplierService>,
   );

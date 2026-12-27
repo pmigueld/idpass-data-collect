@@ -590,6 +590,9 @@ export function createSelfServiceRouter(
         userId: `self-service:${identifier}`,
         syncLevel: 0, // LOCAL
       });
+      if (isEntityUpdate && (!submission.data || Object.keys(submission.data).length === 0)) {
+        return res.status(400).json({ error: "Form submission has no data" });
+      }
 
       // Standalone forms (life_event, grievance, etc.) are stored as review
       // records but never applied as entity events.
@@ -623,19 +626,21 @@ export function createSelfServiceRouter(
       // brand-new member (guid that resolves to no existing entity) is allowed.
       // This check runs BEFORE both the review pipeline and direct-apply so a
       // malicious submission never reaches either path.
-      const members = submission.data?.members;
-      let authorizedMemberGuids: string[] | undefined;
-      if (Array.isArray(members)) {
-        authorizedMemberGuids = [entityGuid];
-        try {
-          const boundPair = await appInstance.edm.getEntity(entityGuid);
-          const boundMemberIds = (boundPair.modified as { memberIds?: string[] }).memberIds;
-          if (Array.isArray(boundMemberIds)) {
-            authorizedMemberGuids.push(...boundMemberIds);
-          }
-        } catch {
-          // Bound entity not found — no pre-existing members to authorize.
+      // Always pass the household scope. Only external sync may set group
+      // membership records; this scope is the other control, and either one
+      // is enough on its own.
+      const authorizedMemberGuids = [entityGuid];
+      try {
+        const boundPair = await appInstance.edm.getEntity(entityGuid);
+        const boundMemberIds = (boundPair.modified as { memberIds?: string[] }).memberIds;
+        if (Array.isArray(boundMemberIds)) {
+          authorizedMemberGuids.push(...boundMemberIds);
         }
+      } catch {
+        // Bound entity not found — no pre-existing members to authorize.
+      }
+      const members = submission.data?.members;
+      if (Array.isArray(members)) {
         const authorizedSet = new Set(authorizedMemberGuids);
         for (const member of members as Array<Record<string, unknown>>) {
           const memberGuid = typeof member?.guid === "string" ? member.guid : undefined;
@@ -682,10 +687,7 @@ export function createSelfServiceRouter(
       // authorized member scope as defense-in-depth so the apply-path guard
       // rejects any out-of-scope member write even if the door check
       // above is ever bypassed.
-      await appInstance.edm.submitForm(
-        submission,
-        authorizedMemberGuids ? { authorizedMemberGuids } : undefined,
-      );
+      await appInstance.edm.submitForm(submission, { authorizedMemberGuids });
 
       log.info({ entityGuid, tenantId, formType }, "Self-service form submitted");
 
