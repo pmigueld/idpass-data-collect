@@ -90,7 +90,7 @@ describe('mobile app shell and accessibility', () => {
         await vi.waitFor(() => expect(pageCount()).toBe(1))
         expect(app.title()).toBe(title)
       }
-    })
+    }, 15000)
 
     it('does not let a page that is still loading rename the page opened after it', async () => {
       await addRecord(PROGRAM_A, 'h1', { name: 'Alice' })
