@@ -203,11 +203,20 @@ export function requireAction(action: RbacAction) {
  * rather than trusting the JWT claim alone. Use on sensitive endpoints
  * where a stale JWT could grant elevated privileges (e.g., after a user
  * has been demoted but their token has not yet expired).
+ *
+ * Role assignments count only for programs the user is a member of.
+ *
+ * Requests signed in through a program's own auth provider have no user record.
+ * They pass through here, and `validateTenantAccess` holds them to that program.
  */
 export function verifyRoleFromDatabase(userStore: UserStore) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    const user = (req as AuthenticatedRequest).user;
+    const { user, basicAuthValidated } = req as Partial<AuthenticatedRequest> & { basicAuthValidated?: boolean };
     if (!user) {
+      if (basicAuthValidated) {
+        next();
+        return;
+      }
       res.status(401).json({ error: "Authentication required" });
       return;
     }
@@ -224,7 +233,10 @@ export function verifyRoleFromDatabase(userStore: UserStore) {
         ...user,
         role: dbUser.role,
         tenantIds: dbUser.tenantIds,
-        roleAssignments: dbUser.roleAssignments,
+        roleAssignments:
+          dbUser.role === Role.ADMIN
+            ? dbUser.roleAssignments
+            : dbUser.roleAssignments?.filter(({ tenantId }) => dbUser.tenantIds?.includes(tenantId)),
       };
 
       next();

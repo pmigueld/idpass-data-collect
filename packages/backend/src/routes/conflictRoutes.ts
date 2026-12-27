@@ -23,7 +23,8 @@ import { ConflictService } from "@idpass/data-collect-core";
 import {
   AuthenticatedRequest,
   createDynamicAuthMiddleware,
-  getAuthorizedConfigId, validateTenantAccess,
+  getAuthorizedConfigId,
+  validateTenantAccess,
 } from "../middlewares/authentication";
 import { asyncHandler } from "../middlewares/errorHandlers";
 import { verifyRoleFromDatabase } from "../middlewares/rbac";

@@ -222,7 +222,7 @@ function resolveConfigId(req: Request): string | null {
  *
  * The program is resolved once. Query and body must name the same program when
  * both are present. Non-admin users must be a member of that program, and of
- * tenantId when the request also names one.
+ * every tenantId the request names in its query, body or path.
  */
 export function validateTenantAccess(req: Request, res: Response, next: NextFunction): void {
   const user = (req as AuthenticatedRequest).user;
@@ -246,12 +246,15 @@ export function validateTenantAccess(req: Request, res: Response, next: NextFunc
     }
     log.debug("validateTenantAccess: no JWT user, request authenticated via basic auth");
   } else if (user.role !== Role.ADMIN) {
-    const tenantId = (req.query.tenantId as string)
-      || ((req.body as Record<string, unknown>)?.tenantId as string)
-      || (req.params?.tenantId as string);
-    const tenantIds = user.tenantIds ?? [];
+    const memberships: unknown[] = user.tenantIds ?? [];
+    const named = [
+      configId,
+      req.query.tenantId,
+      (req.body as Record<string, unknown> | undefined)?.tenantId,
+      req.params?.tenantId,
+    ].filter((value) => value !== undefined && value !== null && value !== "");
 
-    if (!tenantIds.includes(configId) || (tenantId && !tenantIds.includes(tenantId))) {
+    if (!named.every((value) => memberships.includes(value))) {
       res.status(403).json({ error: "Forbidden: No access to this tenant" });
       return;
     }

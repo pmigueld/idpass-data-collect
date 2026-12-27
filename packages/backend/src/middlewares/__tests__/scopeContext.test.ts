@@ -20,6 +20,7 @@
 import { jsonBody } from "../jsonBody";
 import express from "express";
 import request from "supertest";
+import { validateTenantAccess } from "../authentication";
 import { createScopeContextMiddleware } from "../scopeContext";
 import type { AppInstanceStore, AppInstance, AppConfig, RoleAssignment } from "../../types";
 
@@ -39,14 +40,15 @@ function appWithScope(store: AppInstanceStore, assignmentsByUser: Record<string,
   const app = express();
   app.use((req, _res, next) => {
     const userEmail = req.header("X-Test-User") || "alice@example.com";
-    (req as unknown as { user?: { id: string; email: string; roleAssignments?: RoleAssignment[] } }).user = {
+    (req as unknown as { user?: { id: string; email: string; tenantIds?: string[]; roleAssignments?: RoleAssignment[] } }).user = {
       id: userEmail,
       email: userEmail,
+      tenantIds: ["t1", "default"],
       roleAssignments: assignmentsByUser[userEmail] ?? [],
     };
     next();
   });
-  app.use(createScopeContextMiddleware(store));
+  app.use(validateTenantAccess, createScopeContextMiddleware(store));
   app.get("/", (req, res) => {
     res.json((req as unknown as { scope?: unknown }).scope ?? null);
   });
@@ -56,27 +58,20 @@ function appWithScope(store: AppInstanceStore, assignmentsByUser: Record<string,
 function appWithBodyScope(
   store: AppInstanceStore,
   assignmentsByUser: Record<string, RoleAssignment[]>,
-  defaultConfigId?: string,
 ) {
   const app = express();
   app.use(jsonBody());
   app.use((req, _res, next) => {
     const userEmail = req.header("X-Test-User") || "alice@example.com";
-    (req as unknown as { user?: { id: string; email: string; roleAssignments?: RoleAssignment[] } }).user = {
+    (req as unknown as { user?: { id: string; email: string; tenantIds?: string[]; roleAssignments?: RoleAssignment[] } }).user = {
       id: userEmail,
       email: userEmail,
+      tenantIds: ["t1", "default"],
       roleAssignments: assignmentsByUser[userEmail] ?? [],
     };
     next();
   });
-  app.use(
-    createScopeContextMiddleware(
-      store,
-      defaultConfigId !== undefined
-        ? { source: "body", defaultConfigId }
-        : { source: "body" },
-    ),
-  );
+  app.use(validateTenantAccess, createScopeContextMiddleware(store));
   app.post("/", (req, res) => {
     res.json((req as unknown as { scope?: unknown }).scope ?? null);
   });
@@ -135,16 +130,7 @@ describe("scopeContext middleware", () => {
     expect(res.body.effective.areaIds).toEqual(["A1"]);
   });
 
-  test("400 when configId missing", async () => {
-    const config: AppConfig = { id: "t1", name: "T1", entityForms: [] };
-    const store = makeFakeAppInstanceStore(config);
-    const app = appWithScope(store, {});
-
-    const res = await request(app).get("/");
-    expect(res.status).toBe(400);
-  });
-
-  describe("source: body", () => {
+  describe("configId in the body", () => {
     test("returns unbounded scope when configId is in body and tenant has no syncScope", async () => {
       const config: AppConfig = { id: "t1", name: "T1", entityForms: [] };
       const store = makeFakeAppInstanceStore(config);
@@ -156,16 +142,6 @@ describe("scopeContext middleware", () => {
       expect(res.body.effective.entityTypes).toBeNull();
       expect(res.body.effective.timeWindow).toBeNull();
       expect(res.body.tenantId).toBe("t1");
-    });
-
-    test("400 when body has no configId", async () => {
-      const config: AppConfig = { id: "t1", name: "T1", entityForms: [] };
-      const store = makeFakeAppInstanceStore(config);
-      const app = appWithBodyScope(store, {});
-
-      const res = await request(app).post("/").send({});
-      expect(res.status).toBe(400);
-      expect(res.body).toEqual({ status: "error", message: "configId is required" });
     });
 
     test("applies RoleAssignment.syncScopeOverride from body source", async () => {
@@ -186,25 +162,27 @@ describe("scopeContext middleware", () => {
       expect(res.body.effective.areaIds).toEqual(["A1"]);
     });
 
-    test("falls back to defaultConfigId when body has no configId (pre-Phase-3 client)", async () => {
+    test("uses the authorized configId when only the query names it", async () => {
+      const store = makeFakeAppInstanceStore({ id: "t1", name: "T1", entityForms: [] });
+      const app = appWithBodyScope(store, {
+        "alice@example.com": [{ tenantId: "t1", role: "FIELD_AGENT", areaId: "A1" }],
+      });
+
+      const res = await request(app).post("/?configId=t1").send({});
+      expect(res.status).toBe(200);
+      expect(res.body.tenantId).toBe("t1");
+      expect(res.body.effective.areaIds).toEqual(["A1"]);
+    });
+
+    test("uses the default program when the request names none", async () => {
       const config: AppConfig = { id: "default", name: "Default", entityForms: [] };
       const store = makeFakeAppInstanceStore(config);
-      const app = appWithBodyScope(store, {}, "default");
+      const app = appWithBodyScope(store, {});
 
       const res = await request(app).post("/").send({});
       expect(res.status).toBe(200);
       expect(res.body.tenantId).toBe("default");
       expect(res.body.effective.areaIds).toBeNull();
-    });
-
-    test("400 when body has no configId and no defaultConfigId is configured (regression guard)", async () => {
-      const config: AppConfig = { id: "t1", name: "T1", entityForms: [] };
-      const store = makeFakeAppInstanceStore(config);
-      const app = appWithBodyScope(store, {});
-
-      const res = await request(app).post("/").send({});
-      expect(res.status).toBe(400);
-      expect(res.body).toEqual({ status: "error", message: "configId is required" });
     });
   });
 });

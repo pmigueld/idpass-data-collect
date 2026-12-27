@@ -256,7 +256,7 @@ describe("Change Request backend API & sanitization", () => {
       } as unknown as AppInstanceStore;
 
       const app = express();
-      app.use("/api/sync", createSyncRouter(appInstanceStore, undefined, undefined, currentMembership));
+      app.use("/api/sync", createSyncRouter(appInstanceStore, currentMembership));
       const token = makeAdminToken(["tenant-a", "tenant-b"]);
 
       const resA = await request(app)

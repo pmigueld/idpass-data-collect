@@ -36,7 +36,7 @@ import { AuthenticatedRequest, authenticateJWT, createDynamicAuthMiddleware, get
 import { verifyRoleFromDatabase } from "../middlewares/rbac";
 import { asyncHandler } from "../middlewares/errorHandlers";
 import { createScopeContextMiddleware, type ScopeAwareRequest } from "../middlewares/scopeContext";
-import { AppInstanceStore, Role } from "../types";
+import { AppInstanceStore, Role, UserStore } from "../types";
 import { createLogger } from "../utils/logger";
 import { processTransactionalBatch } from "../utils/transactionalEdm";
 import { stripServerManagedEventFields } from "../utils/eventSanitize";
@@ -136,9 +136,9 @@ const ExternalSyncCredentialsSchema = z.object({
 
 export function createSyncRouter(
   appInstanceStore: AppInstanceStore,
+  userStore: UserStore,
   postgresUrl?: string,
   telemetryStore?: SyncTelemetryStore,
-  userStore?: import("../types").UserStore,
 ): Router {
   const router = Router();
   const syncLimiter = createIpRateLimiter(RATE_LIMITS.sync);
@@ -242,7 +242,15 @@ export function createSyncRouter(
     "/pull",
     syncLimiter,
     createDynamicAuthMiddleware(appInstanceStore),
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
+    (req, res, next) => {
+      if (!req.query.configId) {
+        res.status(400).json({ status: "error", message: "configId is required" });
+        return;
+      }
+      next();
+    },
     createScopeContextMiddleware(appInstanceStore),
     asyncHandler(async (req, res) => {
       // get param timestamp
@@ -399,6 +407,7 @@ export function createSyncRouter(
     "/pull/callback",
     syncLimiter,
     createDynamicAuthMiddleware(appInstanceStore),
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
       const configId = getAuthorizedConfigId(req);
@@ -416,8 +425,9 @@ export function createSyncRouter(
     "/push",
     syncLimiter,
     createDynamicAuthMiddleware(appInstanceStore),
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
-    createScopeContextMiddleware(appInstanceStore, { source: "body", defaultConfigId: "default" }),
+    createScopeContextMiddleware(appInstanceStore),
     asyncHandler(async (req, res) => {
       const parseResult = SyncPushPayloadSchema.safeParse(req.body);
       if (!parseResult.success) {
@@ -667,7 +677,7 @@ export function createSyncRouter(
   router.post(
     "/push/audit-logs",
     authenticateJWT,
-    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
       const parseResult = AuditLogPushSchema.safeParse(req.body);
@@ -697,7 +707,7 @@ export function createSyncRouter(
   router.get(
     "/pull/audit-logs",
     authenticateJWT,
-    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
       // get param timestamp
@@ -717,7 +727,7 @@ export function createSyncRouter(
   router.get(
     "/status",
     authenticateJWT,
-    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
       if (!req.query.configId) {
@@ -771,7 +781,7 @@ export function createSyncRouter(
   router.get(
     "/events",
     authenticateJWT,
-    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
       if (!req.query.configId) {
@@ -788,7 +798,7 @@ export function createSyncRouter(
   router.post(
     "/external",
     authenticateJWT,
-    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
       const parseResult = ExternalSyncCredentialsSchema.safeParse(req.body);
@@ -842,7 +852,7 @@ export function createSyncRouter(
   router.get(
     "/external/:jobId",
     authenticateJWT,
-    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
+    verifyRoleFromDatabase(userStore),
     asyncHandler(async (req, res) => {
       const { jobId } = req.params;
       if (!syncEventStore) {
@@ -866,7 +876,7 @@ export function createSyncRouter(
   router.post(
     "/external/:jobId/cancel",
     authenticateJWT,
-    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
+    verifyRoleFromDatabase(userStore),
     asyncHandler(async (req, res) => {
       const { jobId } = req.params;
 
@@ -896,7 +906,7 @@ export function createSyncRouter(
   router.post(
     "/external/:jobId/retry",
     authenticateJWT,
-    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
+    verifyRoleFromDatabase(userStore),
     asyncHandler(async (req, res) => {
       if (!syncEventStore) {
         return res.status(503).json({ status: "error", message: "Sync event store not available" });

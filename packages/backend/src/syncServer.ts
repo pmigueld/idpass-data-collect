@@ -241,9 +241,9 @@ export async function run(config: SyncServerConfig): Promise<SyncServerInstance>
   app.use("/api/apps", createAppConfigRoutes(appConfigStore, appInstanceStore, userStore));
   app.use("/api/conflicts", createConflictRouter(appInstanceStore, userStore));
   app.use("/api/entities", createEntitiesRouter(appInstanceStore, userStore));
-  app.use("/api/sync", createSyncRouter(appInstanceStore, config.postgresUrl, telemetryStore, userStore));
+  app.use("/api/sync", createSyncRouter(appInstanceStore, userStore, config.postgresUrl, telemetryStore));
   app.use("/api/users", createUserRoutes(userStore));
-  app.use("/api/openspp-fields", createOpenSppFieldRoutes());
+  app.use("/api/openspp-fields", createOpenSppFieldRoutes(userStore));
   app.use("/api/potential-duplicates", createPotentialDuplicatesRoute(appInstanceStore, userStore));
   app.use("/api/auth", createSelfServiceRouter(otpStore, appInstanceStore, reviewStore));
   app.use("/api/reviews", createReviewRoutes(appInstanceStore, reviewStore, userStore));

@@ -20,6 +20,8 @@
 import { Router } from "express";
 import { URL } from "url";
 import { authenticateJWT } from "../middlewares/authentication";
+import { verifyRoleFromDatabase } from "../middlewares/rbac";
+import { UserStore } from "../types";
 import { AppError, asyncHandler } from "../middlewares/errorHandlers";
 import { createLogger } from "../utils/logger";
 import multer from "multer";
@@ -290,7 +292,7 @@ function extractRelationOptions(
   return undefined;
 }
 
-export function createOpenSppFieldRoutes(): Router {
+export function createOpenSppFieldRoutes(userStore: UserStore): Router {
   const router = Router();
   const openSppLimiter = createIpRateLimiter(RATE_LIMITS.openSpp);
 
@@ -321,6 +323,7 @@ export function createOpenSppFieldRoutes(): Router {
     "/parse-file",
     openSppLimiter,
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     (req, res, next) => {
       upload.single("payload")(req, res, (err) => {
         if (err) {
@@ -366,6 +369,7 @@ export function createOpenSppFieldRoutes(): Router {
   router.post(
     "/parse",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     asyncHandler(async (req, res) => {
       const payload = req.body;
 
@@ -446,6 +450,7 @@ export function createOpenSppFieldRoutes(): Router {
     "/fetch",
     openSppLimiter,
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     asyncHandler(async (req, res) => {
       const { url, database, username, password, model = "res.partner", fields, attributes } = req.body;
 
@@ -495,6 +500,7 @@ export function createOpenSppFieldRoutes(): Router {
   router.post(
     "/v2/test-connection",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     asyncHandler(async (req, res) => {
       const { baseUrl, clientId, clientSecret } = req.body;
 
@@ -554,6 +560,7 @@ export function createOpenSppFieldRoutes(): Router {
   router.post(
     "/v2/fields",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     asyncHandler(async (req, res) => {
       const { baseUrl, clientId, clientSecret } = req.body;
 

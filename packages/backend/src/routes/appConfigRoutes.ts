@@ -23,6 +23,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { AuthenticatedRequest, authenticateJWT, createAuthAdminMiddleware } from "../middlewares/authentication";
 import { AppError, asyncHandler } from "../middlewares/errorHandlers";
+import { verifyRoleFromDatabase } from "../middlewares/rbac";
 import { AppConfig, AppConfigStore, AppInstanceStore, Role, UserStore } from "../types";
 import multer from "multer";
 import fs from "fs/promises";
@@ -223,6 +224,7 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
   // Admin middleware for mutation routes; falls back to authenticateJWT when
   // userStore is not provided (e.g. in tests that predate the admin guard).
   const adminAuth = userStore ? createAuthAdminMiddleware(userStore) : authenticateJWT;
+  const memberAuth = userStore ? [authenticateJWT, verifyRoleFromDatabase(userStore)] : [authenticateJWT];
   const configWriteLimiter = createIpRateLimiter(RATE_LIMITS.appConfigWrite);
 
   const ensureValidConfigId = (id: unknown) => {
@@ -254,7 +256,7 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
 
   router.get(
     "/",
-    authenticateJWT,
+    memberAuth,
     asyncHandler(async (req, res) => {
       const {
         page = "1",
@@ -344,7 +346,7 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
 
   router.get(
     "/:id",
-    authenticateJWT,
+    memberAuth,
     asyncHandler(async (req, res) => {
       const { id } = req.params;
       const user = (req as AuthenticatedRequest).user;
