@@ -20,7 +20,7 @@
 import { fromPromise } from 'xstate'
 import { MobileAuthStorage } from '@/authentication/MobileAuthStorage'
 import { useTenantStore } from '@/store/tenant'
-import { initStore, store, saveRefreshTokenForReauth, clearRefreshTokenForReauth } from '@/store'
+import { initStore, saveRefreshTokenForReauth, clearRefreshTokenForReauth } from '@/store'
 import { getSyncServerUrlByAppId } from '@/utils/getSyncServerByAppId'
 import router from '@/router'
 import type { InitializeResult, LoginResult, CallbackResult, DefaultLoginResult, RefreshResult, AuthContext } from '../types'
@@ -38,11 +38,9 @@ export const initializeAuth = fromPromise<InitializeResult, { appId: string }>(a
 
   const authConfigs: AuthConfig[] = tenant._data.authConfigs || []
   const syncServerUrl = await getSyncServerUrlByAppId(appId || 'default')
-  await initStore(appId || 'default', syncServerUrl, authConfigs)
-
-  const authManager = store
+  const authManager = await initStore(appId || 'default', syncServerUrl, authConfigs)
   const availableProviders = authConfigs.map((config) => config.type)
-  const isAuthenticated = await store.isAuthenticated()
+  const isAuthenticated = await authManager.isAuthenticated()
   const currentProvider =
     (await mobileAuthStorage.getLastProvider(appId)) || availableProviders[0] || null
 

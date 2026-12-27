@@ -20,7 +20,7 @@
 <script setup lang="ts">
 import { useDatabase } from '@/database'
 import { TenantAppData } from '@/schemas/tenantApp.schema'
-import { initStore, closeStore, store } from '@/store'
+import { closeStore, readProgramCounts } from '@/store'
 import { useAuthManagerStore } from '@/store/authManager'
 import { usePlatform } from '@/platform'
 import { useBarcodeScan } from '@/composables/useBarcodeScan'
@@ -129,20 +129,16 @@ const loadStats = async (apps: TenantAppData[]) => {
 
   for (const app of apps) {
     try {
-      await initStore(app.id, app.syncServerUrl)
-      const entities = await store.getAllEntities()
-      const pendingCount = await store.getUnsyncedEventsCount()
+      const { total, pending } = await readProgramCounts(app.id)
       const stats: AppStats = {
-        totalRecords: entities.length,
-        pendingRecords: pendingCount,
-        syncedRecords: Math.max(entities.length - pendingCount, 0)
+        totalRecords: total,
+        pendingRecords: pending,
+        syncedRecords: Math.max(total - pending, 0)
       }
       entries.push([app.id, stats])
     } catch (error) {
       console.error('Failed to load stats for app', app.id, error)
       entries.push([app.id, { totalRecords: 0, pendingRecords: 0, syncedRecords: 0 }])
-    } finally {
-      await closeStore(app.id)
     }
   }
 

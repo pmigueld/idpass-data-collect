@@ -20,6 +20,7 @@
 import { extractParentUUIDInPath } from '@/utils/formIoUtils'
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '@/views/HomeView.vue'
+import { hasStore, selectStore } from '@/store'
 import { useAuthManagerStore } from '@/store/authManager'
 
 const router = createRouter({
@@ -140,7 +141,8 @@ const router = createRouter({
  */
 router.beforeEach(async (to, _from, next) => {
   const authManagerStore = useAuthManagerStore()
-  // Force reinitialization for login routes or when app ID changes
+  // Initialize for login routes, when the app ID changes, or when the program
+  // has no store yet
   const appId = to.params.id as string
   const isLoginRoute =
     to.name === 'app-login' ||
@@ -148,7 +150,7 @@ router.beforeEach(async (to, _from, next) => {
     to.name === 'login' ||
     to.name === 'callback'
 
-  if (appId && (isLoginRoute || authManagerStore.appId !== appId)) {
+  if (appId && (isLoginRoute || authManagerStore.appId !== appId || !hasStore(appId))) {
     // Reset the store to ensure clean state
 
     try {
@@ -196,6 +198,13 @@ router.beforeEach(async (to, _from, next) => {
     // Route doesn't require auth
     next()
   }
+})
+
+// The active store follows the confirmed route, whether or not the program was
+// already open before.
+router.afterEach((to, _from, failure) => {
+  const appId = to.params.id
+  if (!failure && typeof appId === 'string') selectStore(appId)
 })
 
 export default router

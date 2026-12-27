@@ -78,7 +78,6 @@ vi.mock('@/store/index', () => {
   const mockLogout = vi.fn().mockResolvedValue(undefined)
   const mockIsAuthenticated = vi.fn().mockResolvedValue(false)
   const mockHandleCallback = vi.fn().mockResolvedValue(undefined)
-  const mockInitStore = vi.fn().mockResolvedValue(undefined)
   const mockCloseStore = vi.fn().mockResolvedValue(undefined)
 
   // Create the mock store object
@@ -90,7 +89,7 @@ vi.mock('@/store/index', () => {
   }
 
   return {
-    initStore: mockInitStore,
+    initStore: vi.fn().mockResolvedValue(mockStoreObject),
     store: mockStoreObject,
     closeStore: mockCloseStore,
     saveRefreshTokenForReauth: vi.fn().mockResolvedValue(undefined),
