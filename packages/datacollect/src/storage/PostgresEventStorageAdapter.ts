@@ -96,6 +96,8 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
   private db: DrizzleDatabase;
   private tenantId: string;
   private ownsPool: boolean;
+  private initialization: Promise<void> | null = null;
+  private dbInjected = false;
 
   constructor(connectionString: string, tenantId?: string);
   /**
@@ -132,6 +134,7 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
    */
   setDrizzleInstance(db: DrizzleDatabase): void {
     this.db = db;
+    this.dbInjected = true;
   }
 
   /**
@@ -161,8 +164,18 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
    * @throws {Error} When database connection fails or table creation fails.
    */
   async initialize() {
-    await withClient(this.pool, async (client) => {
-      await client.query(`
+    if (!this.initialization) {
+      this.initialization = this.createSchema().catch((error) => {
+        this.initialization = null;
+        throw error;
+      });
+    }
+    await this.initialization;
+  }
+
+  private async createSchema(): Promise<void> {
+    const statements = [
+      `
         CREATE TABLE IF NOT EXISTS events (
           guid TEXT PRIMARY KEY,
           tenant_id TEXT NOT NULL DEFAULT 'default',
@@ -175,17 +188,17 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
           form_version TEXT,
           seq SERIAL
         )
-      `);
+      `,
       // Add the seq column to existing tables that were created without it.
-      await client.query(`
+      `
         DO $$ BEGIN
           ALTER TABLE events ADD COLUMN IF NOT EXISTS seq SERIAL;
         EXCEPTION WHEN others THEN NULL;
         END $$
-      `);
+      `,
       // Add the form_version column as a standalone migration so failures are not swallowed.
-      await client.query(`ALTER TABLE events ADD COLUMN IF NOT EXISTS form_version TEXT`);
-      await client.query(`
+      `ALTER TABLE events ADD COLUMN IF NOT EXISTS form_version TEXT`,
+      `
         CREATE TABLE IF NOT EXISTS audit_log (
           id SERIAL PRIMARY KEY,
           tenant_id TEXT NOT NULL DEFAULT 'default',
@@ -198,8 +211,8 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
           user_id TEXT,
           timestamp TIMESTAMPTZ
         )
-      `);
-      await client.query(`
+      `,
+      `
         CREATE TABLE IF NOT EXISTS sync_metadata (
           tenant_id TEXT NOT NULL DEFAULT 'default',
           key TEXT NOT NULL,
@@ -207,19 +220,28 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
           updated_at TIMESTAMPTZ DEFAULT NOW(),
           PRIMARY KEY (tenant_id, key)
         )
-      `);
-
+      `,
       // Add indexes for tenant_id
-      await client.query("CREATE INDEX IF NOT EXISTS idx_events_tenant_id ON events(tenant_id)");
-      await client.query("CREATE INDEX IF NOT EXISTS idx_audit_log_tenant_id ON audit_log(tenant_id)");
-
+      "CREATE INDEX IF NOT EXISTS idx_events_tenant_id ON events(tenant_id)",
+      "CREATE INDEX IF NOT EXISTS idx_audit_log_tenant_id ON audit_log(tenant_id)",
       // Performance indexes for common query patterns
-      await client.query("CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events(timestamp)");
-      await client.query("CREATE INDEX IF NOT EXISTS idx_events_entity_guid ON events(entity_guid)");
-      await client.query("CREATE INDEX IF NOT EXISTS idx_events_tenant_timestamp ON events(tenant_id, timestamp)");
-      await client.query("CREATE INDEX IF NOT EXISTS idx_events_sync_level ON events(sync_level)");
-      await client.query("CREATE INDEX IF NOT EXISTS idx_audit_log_entity_guid ON audit_log(entity_guid)");
-      await client.query("CREATE INDEX IF NOT EXISTS idx_audit_log_timestamp ON audit_log(timestamp)");
+      "CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events(timestamp)",
+      "CREATE INDEX IF NOT EXISTS idx_events_entity_guid ON events(entity_guid)",
+      "CREATE INDEX IF NOT EXISTS idx_events_tenant_timestamp ON events(tenant_id, timestamp)",
+      "CREATE INDEX IF NOT EXISTS idx_events_sync_level ON events(sync_level)",
+      "CREATE INDEX IF NOT EXISTS idx_audit_log_entity_guid ON audit_log(entity_guid)",
+      "CREATE INDEX IF NOT EXISTS idx_audit_log_timestamp ON audit_log(timestamp)",
+    ];
+    if (this.dbInjected) {
+      for (const statement of statements) {
+        await this.db.execute(sql.raw(statement));
+      }
+      return;
+    }
+    await withClient(this.pool, async (client) => {
+      for (const statement of statements) {
+        await client.query(statement);
+      }
     });
   }
 

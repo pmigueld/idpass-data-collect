@@ -171,6 +171,8 @@ export class PostgresEntityStorageAdapter implements EntityStorageAdapter {
   private db: DrizzleDatabase;
   private tenantId: string;
   private ownsPool: boolean;
+  private initialization: Promise<void> | null = null;
+  private dbInjected = false;
 
   /**
    * Creates a new PostgresEntityStorageAdapter instance.
@@ -230,6 +232,7 @@ export class PostgresEntityStorageAdapter implements EntityStorageAdapter {
    */
   setDrizzleInstance(db: DrizzleDatabase): void {
     this.db = db;
+    this.dbInjected = true;
   }
 
   /**
@@ -270,8 +273,18 @@ export class PostgresEntityStorageAdapter implements EntityStorageAdapter {
    * ```
    */
   async initialize() {
-    await withClient(this.pool, async (client) => {
-      await client.query(`
+    if (!this.initialization) {
+      this.initialization = this.createSchema().catch((error) => {
+        this.initialization = null;
+        throw error;
+      });
+    }
+    await this.initialization;
+  }
+
+  private async createSchema(): Promise<void> {
+    const statements = [
+      `
         CREATE TABLE IF NOT EXISTS entities (
           id TEXT,
           guid TEXT,
@@ -283,16 +296,27 @@ export class PostgresEntityStorageAdapter implements EntityStorageAdapter {
           PRIMARY KEY (id, tenant_id),
           UNIQUE (guid, tenant_id)
         )
-      `);
-      await client.query(`
+      `,
+      `
         CREATE TABLE IF NOT EXISTS potential_duplicates (
           entity_guid TEXT,
           duplicate_guid TEXT,
           tenant_id TEXT NOT NULL DEFAULT 'default',
           PRIMARY KEY (entity_guid, duplicate_guid, tenant_id)
         )
-      `);
-      await client.query(`CREATE INDEX IF NOT EXISTS idx_entities_external_id ON entities ((modified->>'externalId'), tenant_id)`);
+      `,
+      `CREATE INDEX IF NOT EXISTS idx_entities_external_id ON entities ((modified->>'externalId'), tenant_id)`,
+    ];
+    if (this.dbInjected) {
+      for (const statement of statements) {
+        await this.db.execute(sql.raw(statement));
+      }
+      return;
+    }
+    await withClient(this.pool, async (client) => {
+      for (const statement of statements) {
+        await client.query(statement);
+      }
     });
   }
 
