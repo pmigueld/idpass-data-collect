@@ -196,6 +196,44 @@ describe("EventApplierService – external sync", () => {
       expect((await group(guid)).membershipRecords).toEqual([record(b)]);
     });
 
+    it("only external sync may set group membership records", async () => {
+      const guid = uuidv4();
+      const member = uuidv4();
+      const payload = {
+        entityGuid: guid,
+        type: "create-group" as const,
+        data: { name: "Home", membershipRecords: [record(member)] },
+      };
+
+      await expect(submit({ ...payload, syncLevel: SyncLevel.REMOTE })).rejects.toMatchObject({
+        code: "UNAUTHORIZED_MEMBER",
+      });
+      await expect(submit({ ...payload, syncLevel: SyncLevel.LOCAL })).rejects.toMatchObject({
+        code: "UNAUTHORIZED_MEMBER",
+      });
+      expect(await entityStore.getEntity(guid)).toBeNull();
+
+      await submit(payload);
+      expect((await group(guid)).memberIds).toEqual([member]);
+    });
+
+    it("replays group membership records that were already accepted", async () => {
+      const [guid, member] = [uuidv4(), uuidv4()];
+      await service.replayEvent(
+        {
+          guid: uuidv4(),
+          entityGuid: guid,
+          type: "create-group",
+          data: { name: "Home", membershipRecords: [record(member)] },
+          timestamp: PAST,
+          userId: "user",
+          syncLevel: SyncLevel.REMOTE,
+        },
+        { replay: true },
+      );
+      expect((await group(guid)).memberIds).toEqual([member]);
+    });
+
     it("applies the caller's scope to the records", async () => {
       const [guid, inside, outside] = [uuidv4(), uuidv4(), uuidv4()];
       await submit({ entityGuid: inside, data: { name: "In" } });
@@ -259,6 +297,38 @@ describe("EventApplierService – external sync", () => {
 
       expect((await entityStore.getEntity(guid))!.modified.name).toBe("Ada King");
       expect(((await entityStore.getEntity(groupGuid))!.modified as GroupDoc).memberIds).toEqual([guid]);
+    });
+
+    it("keeps a member edit inside a device group event unsettled", async () => {
+      const guid = uuidv4();
+      await submit({ entityGuid: guid, data: { name: "Ada", phone: "1" }, syncLevel: SyncLevel.EXTERNAL });
+      const before = (await entityStore.getEntity(guid))!;
+      expect(before.initial!.version).toBe(before.modified.version);
+
+      await submit({
+        type: "create-group",
+        data: { name: "Home", members: [{ guid, type: "individual", name: "Ada", phone: "2" }] },
+        syncLevel: SyncLevel.REMOTE,
+      });
+
+      const edited = (await entityStore.getEntity(guid))!;
+      expect(edited.modified.data.phone).toBe("2");
+      expect(edited.initial!.version).toBe(before.modified.version);
+      expect(edited.initial!.version).not.toBe(edited.modified.version);
+      expect(edited.initial!.data.phone).toBe("2");
+    });
+
+    it("settles a member edit that comes from external sync", async () => {
+      const guid = uuidv4();
+      await submit({ entityGuid: guid, data: { name: "Ada", phone: "1" }, syncLevel: SyncLevel.EXTERNAL });
+      await submit({
+        type: "create-group",
+        data: { name: "Home", members: [{ guid, type: "individual", name: "Ada", phone: "2" }] },
+        syncLevel: SyncLevel.EXTERNAL,
+      });
+      const edited = (await entityStore.getEntity(guid))!;
+      expect(edited.modified.data.phone).toBe("2");
+      expect(edited.initial!.version).toBe(edited.modified.version);
     });
 
     it("leaves the version of a member that is only referred to", async () => {

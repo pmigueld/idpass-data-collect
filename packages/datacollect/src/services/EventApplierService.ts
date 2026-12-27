@@ -91,6 +91,14 @@ export interface SubmitFormOptions {
    * RESTRICTED mode. Omit both for unbounded callers.
    */
   isMemberGuidAuthorized?(guid: string): Promise<boolean>;
+
+  /**
+   * Set when the event was accepted before and is applied again, by a client
+   * that pulled it or by a projection rebuild. Everything it changes, group
+   * members included, then becomes the new baseline. The sync level cannot say
+   * this, because a device push arrives with the same level.
+   */
+  replay?: boolean;
 }
 
 /**
@@ -412,10 +420,11 @@ export class EventApplierService {
    * projections from the event log.
    *
    * @param formDataParam The event (FormSubmission) to replay.
+   * @param options Passed on to the apply path.
    * @returns The resulting entity after applying the event, or null if deletion occurred.
    * @throws {AppError} When validation fails or required data is missing.
    */
-  async replayEvent(formDataParam: FormSubmission): Promise<EntityDoc | null> {
+  async replayEvent(formDataParam: FormSubmission, options?: SubmitFormOptions): Promise<EntityDoc | null> {
     try {
       const formData = cloneDeep(formDataParam);
       validateFormSubmission(formData);
@@ -433,7 +442,7 @@ export class EventApplierService {
       const entityPair = await this.entityStore.getEntity(entityGuid);
       const eventGuid = formData.guid;
 
-      return await this.applyEventToEntity(formData, eventGuid, entityPair);
+      return await this.applyEventToEntity(formData, eventGuid, entityPair, options);
     } catch (error) {
       log.error({ err: error }, "Error in replayEvent");
       throw error;
@@ -539,7 +548,7 @@ export class EventApplierService {
 
     // After applying a remote event, reset the baseline so subsequent remote
     // events don't see stale differences and trigger false conflicts.
-    if (updatedEntity && this.isRemoteEvent(formData)) {
+    if (updatedEntity && (this.isRemoteEvent(formData) || options?.replay)) {
       if (formData.syncLevel === SyncLevel.EXTERNAL && updatedEntity.externalSync) {
         updatedEntity.externalSync = { ...updatedEntity.externalSync, version: updatedEntity.version };
       }
@@ -649,10 +658,17 @@ export class EventApplierService {
     if (formData.syncLevel === SyncLevel.EXTERNAL && externalSync) {
       return externalSync.version !== entityPair.modified.version;
     }
-    if (entityPair.initial === null) {
+    const { initial, modified } = entityPair;
+    if (initial === null) {
       return true;
     }
-    return entityPair.initial.version !== entityPair.modified.version;
+    if (initial.version === modified.version) {
+      return false;
+    }
+    // A baseline that differs in version only has nothing to protect from other
+    // devices. See `applyMember`.
+    const content = ({ version: _version, lastUpdated: _lastUpdated, externalSync: _externalSync, ...rest }: EntityDoc) => rest;
+    return formData.syncLevel === SyncLevel.EXTERNAL || !isEqual(content(initial), content(modified));
   }
 
   private parseTimestamp(value?: string): number {
@@ -791,7 +807,8 @@ export class EventApplierService {
    * - Maintains referential integrity in member relationships.
    * - Replaces the whole membership when `data.membershipRecords` is present, so
    *   one event carries a group together with its members and replays in any
-   *   order relative to the events that create those members.
+   *   order relative to the events that create those members. Only external sync
+   *   may set it.
    *
    * @param eventGuid GUID of the event triggering this operation.
    * @param existingGroup Current group entity, if any.
@@ -842,6 +859,9 @@ export class EventApplierService {
       ownGuids.has(memberGuid) || (await this.isGuidAuthorized(memberGuid, options));
 
     if (Array.isArray(formData.data?.membershipRecords)) {
+      if (formData.syncLevel !== SyncLevel.EXTERNAL && !options?.replay) {
+        throw new AppError("UNAUTHORIZED_MEMBER", "Only external sync may set group membership records");
+      }
       const records = (formData.data.membershipRecords as MembershipRecord[]).filter(
         (record) => typeof record?.individualGuid === "string" && record.individualGuid !== group.guid,
       );
@@ -887,7 +907,7 @@ export class EventApplierService {
               "Member references an entity outside the caller's authorization scope",
             );
           }
-          await this.applyMember(eventGuid, member, existingPair, formData);
+          await this.applyMember(eventGuid, member, existingPair, formData, options);
           return member.guid as string;
         }),
       );
@@ -924,6 +944,7 @@ export class EventApplierService {
     { guid, ...data }: Record<string, any>,
     existingPair: EntityPair | null,
     groupForm: FormSubmission,
+    options?: SubmitFormOptions,
   ): Promise<void> {
     const existing = existingPair?.modified;
     const isReference = Object.entries(data).every(
@@ -942,13 +963,21 @@ export class EventApplierService {
     };
     const member =
       data.type === "group"
-        ? await this.createOrUpdateGroup(eventGuid, existing as GroupDoc | undefined, memberForm)
+        ? await this.createOrUpdateGroup(eventGuid, existing as GroupDoc | undefined, memberForm, {
+            replay: options?.replay,
+          })
         : await this.createOrUpdateIndividual(eventGuid, existing as IndividualDoc | undefined, memberForm);
 
     // As for the group itself, a remote change becomes the new baseline, unless
     // the member still holds local changes.
-    if (existingPair?.initial?.version === existing?.version && this.isRemoteEvent(groupForm)) {
-      await this.entityStore.saveEntity(cloneDeep(member), member);
+    if (existingPair?.initial?.version === existing?.version && (this.isRemoteEvent(groupForm) || options?.replay)) {
+      const baseline = cloneDeep(member);
+      if (existing && groupForm.syncLevel !== SyncLevel.EXTERNAL && !options?.replay) {
+        // A device's edit still has to reach the external system, and adapters
+        // find it by the version of the baseline.
+        baseline.version = existing.version;
+      }
+      await this.entityStore.saveEntity(baseline, member);
     }
   }
 
