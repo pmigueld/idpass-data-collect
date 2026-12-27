@@ -18,10 +18,11 @@ from mock_server.config import get_settings
 from mock_server.db import create_all, drop_all, get_sessionmaker
 from mock_server.models import Person
 from mock_server.models.api_client import ApiClient
+from mock_server.schemas.enrollment import CreateEnrollment, CreateProgram
 from mock_server.schemas.group import CreateGroup
 from mock_server.schemas.identity_document import CreateIdentityDocument
 from mock_server.schemas.person import CreatePerson
-from mock_server.services import GroupService, PersonService
+from mock_server.services import EnrollmentService, GroupService, PersonService, ProgramService
 
 logger = logging.getLogger(__name__)
 
@@ -89,18 +90,38 @@ async def seed(*, reset: bool = False) -> None:
     async with sm() as session:
         ps = PersonService(session, settings)
         gs = GroupService(session, settings)
+        progs = ProgramService(session, settings)
+        enrolls = EnrollmentService(session, settings)
 
         # Groups -------------------------------------------------------------
-        lovelace_hh = await gs.create(CreateGroup(name="Lovelace Household", group_type="household"))
-        turing_hh = await gs.create(CreateGroup(name="Turing Household", group_type="household"))
+        lovelace_hh = await gs.create(
+            CreateGroup(
+                name="Lovelace Household",
+                group_type="household",
+                formation_date=date(1835, 7, 8),
+                address={"locality": "London", "country": "GB"},
+            )
+        )
+        turing_hh = await gs.create(
+            CreateGroup(
+                name="Turing Household",
+                group_type="household",
+                formation_date=date(1938, 1, 15),
+                address={"locality": "Bletchley", "country": "GB"},
+            )
+        )
 
         # Persons with real identifiers --------------------------------------
         ada = await ps.create(
             CreatePerson(
                 given_name="Ada",
                 family_name="Lovelace",
+                preferred_name="Augusta Ada",
                 date_of_birth=date(1815, 12, 10),
                 gender="2",
+                nationality="GB",
+                marital_status="married",
+                address={"locality": "London", "country": "GB"},
             )
         )
         await ps.identifiers.add_person_identifier(
@@ -114,8 +135,12 @@ async def seed(*, reset: bool = False) -> None:
             CreatePerson(
                 given_name="Alan",
                 family_name="Turing",
+                preferred_name="Alan M. Turing",
                 date_of_birth=date(1912, 6, 23),
                 gender="1",
+                nationality="GB",
+                marital_status="single",
+                address={"locality": "Bletchley", "country": "GB"},
             )
         )
         # Alan gets a passport document (auto-creates the passport_number identifier).
@@ -137,8 +162,12 @@ async def seed(*, reset: bool = False) -> None:
             CreatePerson(
                 given_name="Grace",
                 family_name="Hopper",
+                preferred_name="Amazing Grace",
                 date_of_birth=date(1906, 12, 9),
                 gender="2",
+                nationality="US",
+                marital_status="divorced",
+                address={"locality": "New York", "country": "US"},
             )
         )
         await ps.identifiers.add_person_identifier(
@@ -149,8 +178,20 @@ async def seed(*, reset: bool = False) -> None:
         )
 
         # Persons with only system_id (no real identifiers) ------------------
-        anon1 = await ps.create(CreatePerson(given_name="Byron", family_name="Lovelace"))
-        anon2 = await ps.create(CreatePerson(given_name="Joan", family_name="Clarke"))
+        anon1 = await ps.create(
+            CreatePerson(
+                given_name="Byron",
+                family_name="Lovelace",
+                nationality="GB",
+            )
+        )
+        anon2 = await ps.create(
+            CreatePerson(
+                given_name="Joan",
+                family_name="Clarke",
+                nationality="GB",
+            )
+        )
 
         # Memberships --------------------------------------------------------
         await gs.add_member(lovelace_hh.uuid, ada.uuid, role="head")
@@ -160,6 +201,40 @@ async def seed(*, reset: bool = False) -> None:
         await gs.add_member(turing_hh.uuid, grace.uuid, role="member")
         await gs.add_member(turing_hh.uuid, anon2.uuid, role="member")
 
+        # Program & Enrollments ----------------------------------------------
+        cash_transfer = await progs.create(
+            CreateProgram(
+                name="Cash Transfer Demo",
+                program_uri="urn:mock:program:cash-transfer-demo",
+                description="Demo unconditional cash transfer program for PublicSchema sync.",
+            )
+        )
+        await enrolls.create(
+            CreateEnrollment(
+                beneficiary_uuid=lovelace_hh.uuid,
+                beneficiary_type="group",
+                program_uuid=cash_transfer.uuid,
+                program_uri=cash_transfer.program_uri,
+                enrollment_status="active",
+                enrollment_date=date(2025, 1, 15),
+            )
+        )
+        await enrolls.create(
+            CreateEnrollment(
+                beneficiary_uuid=grace.uuid,
+                beneficiary_type="person",
+                program_uuid=cash_transfer.uuid,
+                program_uri=cash_transfer.program_uri,
+                enrollment_status="exited",
+                enrollment_date=date(2024, 3, 1),
+                exit_date=date(2025, 2, 1),
+                exit_reason="graduated",
+            )
+        )
+
         await session.commit()
 
-    logger.info("seed complete: 2 groups, 5 persons (3 with real identifiers, 2 system_id-only), 1 passport document")
+    logger.info(
+        "seed complete: 2 groups, 5 persons (3 with real identifiers, 2 system_id-only), "
+        "1 passport document, 1 program, 2 enrollments"
+    )

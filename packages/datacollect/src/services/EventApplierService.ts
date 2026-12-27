@@ -18,6 +18,7 @@
  */
 
 import cloneDeep from "lodash/cloneDeep.js";
+import isEqual from "lodash/isEqual.js";
 import { v4 as uuidv4 } from "uuid";
 import {
   AuditLogEntry,
@@ -30,6 +31,7 @@ import {
   FormSubmission,
   GroupDoc,
   IndividualDoc,
+  MembershipRecord,
   RecordDoc,
   SearchCriteria,
   SyncLevel,
@@ -89,6 +91,14 @@ export interface SubmitFormOptions {
    * RESTRICTED mode. Omit both for unbounded callers.
    */
   isMemberGuidAuthorized?(guid: string): Promise<boolean>;
+
+  /**
+   * Set when the event was accepted before and is applied again, by a client
+   * that pulled it or by a projection rebuild. Everything it changes, group
+   * members included, then becomes the new baseline. The sync level cannot say
+   * this, because a device push arrives with the same level.
+   */
+  replay?: boolean;
 }
 
 /**
@@ -410,10 +420,11 @@ export class EventApplierService {
    * projections from the event log.
    *
    * @param formDataParam The event (FormSubmission) to replay.
+   * @param options Passed on to the apply path.
    * @returns The resulting entity after applying the event, or null if deletion occurred.
    * @throws {AppError} When validation fails or required data is missing.
    */
-  async replayEvent(formDataParam: FormSubmission): Promise<EntityDoc | null> {
+  async replayEvent(formDataParam: FormSubmission, options?: SubmitFormOptions): Promise<EntityDoc | null> {
     try {
       const formData = cloneDeep(formDataParam);
       validateFormSubmission(formData);
@@ -431,7 +442,7 @@ export class EventApplierService {
       const entityPair = await this.entityStore.getEntity(entityGuid);
       const eventGuid = formData.guid;
 
-      return await this.applyEventToEntity(formData, eventGuid, entityPair);
+      return await this.applyEventToEntity(formData, eventGuid, entityPair, options);
     } catch (error) {
       log.error({ err: error }, "Error in replayEvent");
       throw error;
@@ -451,7 +462,7 @@ export class EventApplierService {
     const conflictResult = await this.handleIncomingConflict(entityPair, formData, eventGuid);
 
     if (conflictResult.resolution === "local-wins") {
-      return conflictResult.entity;
+      return (await this.addExternalMembers(conflictResult.entity, formData, options)) ?? conflictResult.entity;
     }
 
     const baseEntity = conflictResult.baseEntity ?? entityPair?.modified;
@@ -478,6 +489,7 @@ export class EventApplierService {
         eventGuid,
         baseEntity as RecordDoc | undefined,
         formData,
+        options,
       );
     } else if (formData.type === "add-member") {
       // log.debug(`Adding member: ${JSON.stringify(formData)}`);
@@ -536,7 +548,10 @@ export class EventApplierService {
 
     // After applying a remote event, reset the baseline so subsequent remote
     // events don't see stale differences and trigger false conflicts.
-    if (updatedEntity && this.isRemoteEvent(formData)) {
+    if (updatedEntity && (this.isRemoteEvent(formData) || options?.replay)) {
+      if (formData.syncLevel === SyncLevel.EXTERNAL && updatedEntity.externalSync) {
+        updatedEntity.externalSync = { ...updatedEntity.externalSync, version: updatedEntity.version };
+      }
       await this.entityStore.saveEntity(cloneDeep(updatedEntity), updatedEntity);
     }
 
@@ -558,7 +573,7 @@ export class EventApplierService {
       return { resolution: "no-conflict", baseEntity: entityPair.modified };
     }
 
-    if (!this.hasLocalChanges(entityPair)) {
+    if (!this.hasLocalChanges(entityPair, formData)) {
       return { resolution: "no-conflict", baseEntity: entityPair.modified };
     }
 
@@ -602,19 +617,58 @@ export class EventApplierService {
       });
     }
 
-    const baseline = entityPair.initial ? cloneDeep(entityPair.initial) : cloneDeep(entityPair.modified);
+    // Restart from the baseline content but keep counting versions from the
+    // current entity. A result that repeats an older version would look
+    // unchanged to the push delta and be refused by the Postgres upsert.
+    const { modified } = entityPair;
+    const baseline = cloneDeep(entityPair.initial ?? modified);
+    baseline.version = Math.max(baseline.version, modified.version);
+    baseline.externalId = modified.externalId ?? baseline.externalId;
+    baseline.externalSync = modified.externalSync;
     return { resolution: "remote-wins", baseEntity: baseline };
+  }
+
+  /** Whether the caller supplied an authorization scope. */
+  private isRestricted(options?: SubmitFormOptions): boolean {
+    return options?.authorizedMemberGuids !== undefined || options?.isMemberGuidAuthorized !== undefined;
+  }
+
+  /**
+   * Whether a pre-existing entity is inside the caller's scope. Scope is
+   * expressed two ways and both are honoured:
+   *   - `authorizedMemberGuids` — a finite GUID set (self-service).
+   *   - `isMemberGuidAuthorized` — an async predicate over the entity, for
+   *     scopes that are area/type membership rather than a list (sync-push).
+   */
+  private async isGuidAuthorized(guid: string, options?: SubmitFormOptions): Promise<boolean> {
+    if (options?.authorizedMemberGuids?.includes(guid)) {
+      return true;
+    }
+    return (await options?.isMemberGuidAuthorized?.(guid)) ?? false;
   }
 
   private isRemoteEvent(formData: FormSubmission): boolean {
     return formData.syncLevel === SyncLevel.REMOTE || formData.syncLevel === SyncLevel.EXTERNAL;
   }
 
-  private hasLocalChanges(entityPair: EntityPair): boolean {
-    if (entityPair.initial === null) {
+  private hasLocalChanges(entityPair: EntityPair, formData: FormSubmission): boolean {
+    // `initial` is reset when a device edit reaches the server, so it cannot
+    // tell whether that edit has also reached the external system.
+    const { externalSync } = entityPair.modified;
+    if (formData.syncLevel === SyncLevel.EXTERNAL && externalSync) {
+      return externalSync.version !== entityPair.modified.version;
+    }
+    const { initial, modified } = entityPair;
+    if (initial === null) {
       return true;
     }
-    return entityPair.initial.version !== entityPair.modified.version;
+    if (initial.version === modified.version) {
+      return false;
+    }
+    // A baseline that differs in version only has nothing to protect from other
+    // devices. See `applyMember`.
+    const content = ({ version: _version, lastUpdated: _lastUpdated, externalSync: _externalSync, ...rest }: EntityDoc) => rest;
+    return formData.syncLevel === SyncLevel.EXTERNAL || !isEqual(content(initial), content(modified));
   }
 
   private parseTimestamp(value?: string): number {
@@ -690,7 +744,10 @@ export class EventApplierService {
    *
    * @param eventGuid GUID of the event triggering this operation.
    * @param existingRecord Current record entity, if any.
-   * @param formData Form submission containing the changes.
+   * @param formData Form submission containing the changes. The parent entity
+   *   is read from `data.parentId` or `data.parentGuid`.
+   * @param options Caller scope. A bounded caller cannot attach the record to an
+   *   existing entity outside its scope.
    * @returns The updated record entity.
    *
    * @private
@@ -699,8 +756,19 @@ export class EventApplierService {
     eventGuid: string,
     existingRecord: RecordDoc | undefined,
     formData: FormSubmission,
+    options?: SubmitFormOptions,
   ): Promise<RecordDoc> {
     validateFormSubmission(formData);
+    const parentGuid: string | undefined = formData.data.parentId || formData.data.parentGuid || undefined;
+    if (
+      parentGuid &&
+      parentGuid !== existingRecord?.parentEntityGuid &&
+      this.isRestricted(options) &&
+      (await this.entityStore.getEntity(parentGuid)) &&
+      !(await this.isGuidAuthorized(parentGuid, options))
+    ) {
+      throw new AppError("UNAUTHORIZED_PARENT", "Parent references an entity outside the caller's authorization scope");
+    }
     const record: RecordDoc = existingRecord
       ? cloneDeep(existingRecord)
       : {
@@ -711,12 +779,15 @@ export class EventApplierService {
           version: 0,
           data: { name: "Unnamed Record" },
           lastUpdated: new Date().toISOString(),
-          parentEntityGuid: formData.data.parentId,
+          parentEntityGuid: parentGuid,
         };
     record.data = { ...record.data, ...formData.data };
     record.name = record.data.name || record.name;
-    if (formData.data.parentId) {
-      record.parentEntityGuid = formData.data.parentId;
+    if (parentGuid) {
+      record.parentEntityGuid = parentGuid;
+    }
+    if (formData.data.externalId) {
+      record.externalId = formData.data.externalId;
     }
 
     record.version += 1;
@@ -734,6 +805,10 @@ export class EventApplierService {
    * This method handles complex group operations:
    * - Processes nested member creation (both individuals and subgroups).
    * - Maintains referential integrity in member relationships.
+   * - Replaces the whole membership when `data.membershipRecords` is present, so
+   *   one event carries a group together with its members and replays in any
+   *   order relative to the events that create those members. Only external sync
+   *   may set it.
    *
    * @param eventGuid GUID of the event triggering this operation.
    * @param existingGroup Current group entity, if any.
@@ -771,91 +846,69 @@ export class EventApplierService {
     group.name = formData.data._displayName || formData.data.name || group.name;
     group.data.name = group.name || "Unnamed Group";
 
+    // Horizontal authorization guard: when the caller supplies an
+    // authorization scope (RESTRICTED mode — least-trusted callers such as
+    // self-service, or bounded field-worker `/api/sync/push`), a member entry
+    // may only write to a PRE-EXISTING entity if that entity is inside the
+    // caller's scope. The group's own guid and its current members are always
+    // in scope. Unknown guids (new members) are always allowed in `members`,
+    // which creates them.
+    const restrictMembers = this.isRestricted(options);
+    const ownGuids = new Set([group.guid, ...(group.memberIds ?? [])]);
+    const isMemberAuthorized = async (memberGuid: string): Promise<boolean> =>
+      ownGuids.has(memberGuid) || (await this.isGuidAuthorized(memberGuid, options));
+
+    if (Array.isArray(formData.data?.membershipRecords)) {
+      if (formData.syncLevel !== SyncLevel.EXTERNAL && !options?.replay) {
+        throw new AppError("UNAUTHORIZED_MEMBER", "Only external sync may set group membership records");
+      }
+      const records = (formData.data.membershipRecords as MembershipRecord[]).filter(
+        (record) => typeof record?.individualGuid === "string" && record.individualGuid !== group.guid,
+      );
+      if (restrictMembers) {
+        // These records only refer to members, so an unknown guid is not a new
+        // member here and gets no exemption.
+        for (const { individualGuid } of records) {
+          const known = ownGuids.has(individualGuid) || (await this.entityStore.getEntity(individualGuid)) !== null;
+          if (!known || !(await isMemberAuthorized(individualGuid))) {
+            throw new AppError(
+              "UNAUTHORIZED_MEMBER",
+              "Member references an entity outside the caller's authorization scope",
+            );
+          }
+        }
+      }
+      // Membership records describe individuals. Nested groups are not part of
+      // them and stay.
+      const listed = new Set(records.map((record) => record.individualGuid));
+      const nestedGroups: string[] = [];
+      for (const memberId of group.memberIds ?? []) {
+        if (!listed.has(memberId) && (await this.entityStore.getEntity(memberId))?.modified.type === EntityType.Group) {
+          nestedGroups.push(memberId);
+        }
+      }
+      const active = records.filter((record) => !record.endDate).map((record) => record.individualGuid);
+      group.membershipRecords = records;
+      group.memberIds = [...new Set([...nestedGroups, ...active])];
+    }
+
     if (Array.isArray(formData.data?.members)) {
       // log.debug(`Processing members: ${JSON.stringify(formData.data.members)}`);
-      // Horizontal authorization guard: when the caller supplies an
-      // authorization scope (RESTRICTED mode — least-trusted callers such as
-      // self-service, or bounded field-worker `/api/sync/push`), a member entry
-      // may only write to a PRE-EXISTING entity if that entity is inside the
-      // caller's scope. The group's own guid and its current members are always
-      // in scope. Unknown guids (new members) are always allowed.
-      //
-      // Scope is expressed two ways, both handled by `isMemberAuthorized`:
-      //   - `authorizedMemberGuids` — a finite GUID set (self-service).
-      //   - `isMemberGuidAuthorized` — an async predicate over the member
-      //     entity, for scopes that are area/type membership rather than a
-      //     finite list (sync-push).
-      const restrictMembers =
-        options?.authorizedMemberGuids !== undefined || options?.isMemberGuidAuthorized !== undefined;
-      const authorizedMemberGuids = new Set<string>(options?.authorizedMemberGuids ?? []);
-      authorizedMemberGuids.add(group.guid);
-      for (const existingMemberId of group.memberIds) {
-        authorizedMemberGuids.add(existingMemberId);
-      }
-      // Resolves true iff a PRE-EXISTING member guid is inside scope. The set
-      // (own guid + current members + explicit allow-list) is checked first;
-      // otherwise the async predicate decides. Callers pass at most one of the
-      // two mechanisms, but both are honoured so the guard stays single-sourced.
-      const isMemberAuthorized = async (memberGuid: string): Promise<boolean> => {
-        if (authorizedMemberGuids.has(memberGuid)) {
-          return true;
-        }
-        if (options?.isMemberGuidAuthorized) {
-          return await options.isMemberGuidAuthorized(memberGuid);
-        }
-        return false;
-      };
-
       const newMemberIds = await Promise.all(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         formData.data.members.map(async (member: Record<string, any>) => {
           if (!member.guid) {
             throw new Error("Member GUID is required");
           }
-
-          const { guid: memberGuid, ...memberData } = member;
-
-          if (memberData && memberData.type === "group") {
-            const existingPair = await this.entityStore.getEntity(memberGuid);
-            if (restrictMembers && existingPair && !(await isMemberAuthorized(memberGuid))) {
-              throw new AppError(
-                "UNAUTHORIZED_MEMBER",
-                "Member references an entity outside the caller's authorization scope",
-              );
-            }
-            const existingGroup = existingPair?.modified as GroupDoc | undefined;
-            const subGroup = await this.createOrUpdateGroup(eventGuid, existingGroup, {
-              guid: uuidv4(),
-              entityGuid: memberGuid,
-              data: memberData,
-              type: "create-group",
-              timestamp: new Date().toISOString(),
-              userId: formData.userId,
-              syncLevel: SyncLevel.LOCAL,
-            });
-            return subGroup.guid;
-          } else if (memberData) {
-            const existingPair = await this.entityStore.getEntity(memberGuid);
-            if (restrictMembers && existingPair && !(await isMemberAuthorized(memberGuid))) {
-              throw new AppError(
-                "UNAUTHORIZED_MEMBER",
-                "Member references an entity outside the caller's authorization scope",
-              );
-            }
-            const existingIndividual = existingPair?.modified as IndividualDoc | undefined;
-            const individualDoc = await this.createOrUpdateIndividual(eventGuid, existingIndividual, {
-              guid: uuidv4(),
-              entityGuid: memberGuid,
-              data: memberData,
-              type: "create-individual",
-              timestamp: new Date().toISOString(),
-              userId: formData.userId,
-              syncLevel: SyncLevel.LOCAL,
-            });
-            return individualDoc.guid;
-          } else {
-            throw new Error("Invalid member data");
+          const existingPair = await this.entityStore.getEntity(member.guid);
+          if (restrictMembers && existingPair && !(await isMemberAuthorized(member.guid))) {
+            throw new AppError(
+              "UNAUTHORIZED_MEMBER",
+              "Member references an entity outside the caller's authorization scope",
+            );
           }
+          await this.applyMember(eventGuid, member, existingPair, formData, options);
+          return member.guid as string;
         }),
       );
       group.memberIds = [...new Set([...group.memberIds, ...newMemberIds])];
@@ -869,12 +922,105 @@ export class EventApplierService {
     group.version += 1;
     group.lastUpdated = new Date().toISOString();
     delete group.data.members;
+    delete group.data.membershipRecords;
 
     log.debug(`Saving group: ${JSON.stringify(group)}`);
     await this.entityStore.saveEntity(existingGroup ?? cloneDeep(group), group);
     await this.logAudit(formData.userId, formData.type, eventGuid, group.guid, formData.data);
 
     return group;
+  }
+
+  /**
+   * Apply what a group event says about one of its members.
+   *
+   * A member that already exists and is only referred to stays as it is.
+   * Rewriting it would make it look edited, and a later update to the member
+   * would then lose the conflict check against a change nobody made.
+   */
+  /**
+   * Add members from an external group event that lost a field conflict.
+   *
+   * The local fields stay. Members the registry has and this group does not
+   * are new and are kept. Members this group already dropped are not put back,
+   * because the event's membership records are the reconciled set.
+   */
+  private async addExternalMembers(
+    current: EntityDoc,
+    formData: FormSubmission,
+    options?: SubmitFormOptions,
+  ): Promise<EntityDoc | null> {
+    if (current.type !== EntityType.Group) return null;
+    if (formData.syncLevel !== SyncLevel.EXTERNAL && !options?.replay) return null;
+    if (!Array.isArray(formData.data?.membershipRecords)) return null;
+
+    const incoming = (formData.data.membershipRecords as MembershipRecord[]).filter(
+      (record) => typeof record?.individualGuid === "string" && !record.endDate,
+    );
+    const group = cloneDeep(current) as GroupDoc;
+    const present = new Set(group.memberIds ?? []);
+    let added = false;
+    for (const record of incoming) {
+      if (present.has(record.individualGuid)) continue;
+      present.add(record.individualGuid);
+      group.membershipRecords = [...(group.membershipRecords ?? []), record];
+      added = true;
+    }
+    if (!added) return null;
+
+    group.memberIds = [...present];
+    group.version += 1;
+    group.lastUpdated = current.lastUpdated;
+    const pair = await this.entityStore.getEntity(group.guid);
+    const settled = pair?.initial?.version === pair?.modified.version;
+    await this.entityStore.saveEntity(settled ? cloneDeep(group) : (pair?.initial ?? null), group);
+    await this.logAudit(formData.userId, formData.type, formData.guid, group.guid, {
+      membershipRecords: group.membershipRecords,
+    });
+    return group;
+  }
+
+  private async applyMember(
+    eventGuid: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    { guid, ...data }: Record<string, any>,
+    existingPair: EntityPair | null,
+    groupForm: FormSubmission,
+    options?: SubmitFormOptions,
+  ): Promise<void> {
+    const existing = existingPair?.modified;
+    const isReference = Object.entries(data).every(
+      ([key, value]) => key === "type" || isEqual(existing?.data?.[key], value),
+    );
+    if (existing && isReference) return;
+
+    const memberForm: FormSubmission = {
+      guid: uuidv4(),
+      entityGuid: guid,
+      data,
+      type: data.type === "group" ? "create-group" : "create-individual",
+      timestamp: new Date().toISOString(),
+      userId: groupForm.userId,
+      syncLevel: SyncLevel.LOCAL,
+    };
+    const member =
+      data.type === "group"
+        ? await this.createOrUpdateGroup(eventGuid, existing as GroupDoc | undefined, memberForm, {
+            replay: options?.replay,
+          })
+        : await this.createOrUpdateIndividual(eventGuid, existing as IndividualDoc | undefined, memberForm);
+
+    // As for the group itself, a remote change becomes the new baseline, unless
+    // the member still holds local changes.
+    if (existingPair?.initial?.version === existing?.version && (this.isRemoteEvent(groupForm) || options?.replay)) {
+      const baseline = cloneDeep(member);
+      if (existing && groupForm.syncLevel !== SyncLevel.EXTERNAL && !options?.replay) {
+        // A device's edit still has to reach the external system, and adapters
+        // find it by the version of the baseline.
+        baseline.version = existing.version;
+      }
+      await this.entityStore.saveEntity(baseline, member);
+    }
   }
 
   private createNewEntity(entityGuid: string, formData: FormSubmission): EntityDoc {
@@ -900,6 +1046,9 @@ export class EventApplierService {
     return {
       ...group,
       memberIds: updatedMemberIds,
+      ...(group.membershipRecords && {
+        membershipRecords: group.membershipRecords.filter((record) => record.individualGuid !== memberId),
+      }),
       version: group.version + 1,
       lastUpdated: new Date().toISOString(),
     };

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from mock_server.db import Base
 
 if TYPE_CHECKING:
+    from mock_server.models.enrollment import Enrollment
     from mock_server.models.group import Group
     from mock_server.models.identity_document import IdentityDocument
     from mock_server.models.person import Person
@@ -34,6 +35,9 @@ class Identifier(Base):
     group_uuid: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("group.uuid", ondelete="CASCADE"), nullable=True
     )
+    enrollment_uuid: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("enrollment.uuid", ondelete="CASCADE"), nullable=True
+    )
     identifier_type: Mapped[str] = mapped_column(String(64), nullable=False)
     identifier_value: Mapped[str] = mapped_column(String(255), nullable=False)
     identifier_scheme_id: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -41,6 +45,7 @@ class Identifier(Base):
 
     person: Mapped[Person | None] = relationship(back_populates="identifiers")
     group: Mapped[Group | None] = relationship(back_populates="identifiers")
+    enrollment: Mapped[Enrollment | None] = relationship(back_populates="identifiers")
     identity_documents: Mapped[list[IdentityDocument]] = relationship(
         back_populates="identifier",
         cascade="all, delete-orphan",

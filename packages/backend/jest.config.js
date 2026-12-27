@@ -15,6 +15,8 @@ module.exports = {
     "^@idpass/adapter-openspp$": "<rootDir>/../adapter-openspp/src",
     "^@idpass/adapter-openfn$": "<rootDir>/../adapter-openfn/src",
     "^@idpass/adapter-mock$": "<rootDir>/../adapter-mock/src",
+    // NodeNext imports name the compiled file; the source next to it is TypeScript.
+    "^(\\.{1,2}/.*)\\.js$": ["$1", "$1.js"],
   },
   testPathIgnorePatterns: ["/node_modules/", "/dist/", "/__tests__/helpers/", "/__tests__/e2e/setup\\.ts$"],
   // Run tests sequentially to avoid race conditions: multiple test suites

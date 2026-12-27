@@ -69,16 +69,20 @@ docker compose --profile mock -f packages/backend/docker-compose.yml up mock-reg
 
 ## Data model
 
-Follows [PublicSchema](https://publicschema.org) concepts with flat JSON
-serialization (no JSON-LD machinery):
+Follows [PublicSchema](https://publicschema.org) concepts with flat JSON by
+default (`Accept: application/json`) and optional JSON-LD content negotiation
+(`Accept: application/ld+json` or `?format=jsonld`, with a local offline context
+served at `GET /v1/context.jsonld`):
 
 | Concept            | Notes                                                           |
 |--------------------|------------------------------------------------------------------|
-| `Person`           | Natural person. `given_name`, `family_name`, `date_of_birth`, `gender` (ISO 5218). |
-| `Group`            | Collection of persons. `group_type` defaults to `household`.     |
-| `Identifier`       | Pure identifier (no lifecycle). Belongs to a Person *or* a Group. |
+| `Person`           | Natural person. `given_name`, `family_name`, `preferred_name`, `date_of_birth`, `gender` (ISO 5218), `nationality`, `marital_status`, `address`. |
+| `Group` / `Household` | Collection of persons. `group_type` defaults to `household` (`formation_date`, `address`, `member_count`). |
+| `Identifier`       | Pure identifier (no lifecycle). Belongs to a Person, Group, or Enrollment. |
 | `IdentityDocument` | Passport/ID card etc. Carries one `Identifier` plus lifecycle data. |
-| `GroupMembership`  | Person ↔ Group link with optional `role` (`head`, `member`).    |
+| `GroupMembership`  | Person ↔ Group link with optional `role` (`head`, `member`) and `start_date`/`end_date` (`joined_at`/`ended_at`). |
+| `Program`          | Social protection program (`GET/POST /v1/programs`).             |
+| `Enrollment`       | Beneficiary enrollment in a program (`GET/POST/PATCH/DELETE /v1/enrollments` with `updated_since` and `If-Match`). |
 
 ### The `system_id` convention
 
@@ -191,6 +195,15 @@ DELETE /v1/groups/{uuid}
 POST   /v1/groups/{uuid}/members
 DELETE /v1/groups/{uuid}/members/{person_uuid}
 
+GET    /v1/programs?limit=&offset=
+POST   /v1/programs
+
+GET    /v1/enrollments?updated_since=&limit=&offset=
+GET    /v1/enrollments/{uuid}
+POST   /v1/enrollments
+PATCH  /v1/enrollments/{uuid}           (honours If-Match)
+DELETE /v1/enrollments/{uuid}
+
 GET    /v1/api-clients?active_only=&limit=&offset=
 GET    /v1/api-clients/{uuid}
 POST   /v1/api-clients                  (returns one-time plaintext secret)
@@ -198,10 +211,32 @@ POST   /v1/api-clients/{uuid}/rotate    (returns one-time plaintext secret)
 POST   /v1/api-clients/{uuid}/revoke
 DELETE /v1/api-clients/{uuid}
 
+GET    /v1/context.jsonld  (no auth, local JSON-LD context)
 GET    /health           (no auth)
 GET    /schema           (OpenAPI)
 GET    /docs             (Swagger UI)
 ```
+
+### JSON-LD
+
+Person, Group, Program and Enrollment responses are flat JSON. Send
+`Accept: application/ld+json`, or add `?format=jsonld`, to get the same fields
+with `@context`, `@id` and `@type`:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -H "Accept: application/ld+json" \
+     http://localhost:9999/v1/groups
+```
+
+A group of type `household` has `@type: Household`. `/v1/context.jsonld` serves
+a local copy of the context for offline use.
+
+### Programs and enrollments
+
+An enrollment links a beneficiary (`beneficiary_type` is `person` or `group`)
+to a program. Set `program_uuid`, `program_uri`, or both. When only
+`program_uuid` is sent, the server takes the URI from that program, also when a
+`PATCH` moves the enrollment to another program.
 
 ### Error envelope
 
@@ -217,10 +252,16 @@ When implementing a DataCollect V2 external sync adapter against this server
 (see `packages/adapter-mock` in the monorepo for the TypeScript reference):
 
 1. **Pull**: `GET /v1/persons?updated_since=<watermark>`, paginate via
-   `next_offset`, advance the watermark to the max `updated_at` of the page.
+   `next_offset`, advance the watermark to the max `updated_at` received. Keep
+   one watermark for each of persons, groups and enrollments: the feeds are read
+   one after another, so a shared watermark can pass a write that landed in
+   between. Timestamps are UTC. An offset in `updated_since` is converted, and a
+   missing offset is read as UTC.
 2. **Push**: issue `PATCH` requests with `If-Match: <updated_at>` to detect
    concurrent edits. `412 PRECONDITION_FAILED` → map to a non-retryable
-   `ConflictError`.
+   `ConflictError`. Repeating an identifier or identity document `POST` for the
+   same person changes nothing. An identifier that belongs to someone else, or a
+   member who is already active in the group, returns `409 CONFLICT`.
 3. **Identifier resolution**: when no real-world identifier is present, use the
    record's `system_id` as the external key. The adapter can push its own DC
    entity `guid` as a different identifier (e.g. type `dc_guid`) to round-trip.
@@ -297,7 +338,7 @@ This is a reference example. Production features intentionally omitted:
 - Multi-tenant isolation
 - Audit log
 - Alembic migrations (uses `Base.metadata.create_all` for SQLite simplicity)
-- PublicSchema strict JSON-LD (`@context`, `@type`) — flat JSON is used
-- Program / Enrollment / VitalEvent concepts
+- PublicSchema VitalEvent concepts
+- Program updates and deletion (programs can be listed and created)
 
 For a full DataCollect backend see `packages/backend`.

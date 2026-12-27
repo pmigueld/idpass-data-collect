@@ -15,6 +15,8 @@ from litestar import Controller, Request, get, post
 from litestar.enums import RequestEncodingType
 from litestar.params import Body
 from litestar.response import Redirect, Template
+from litestar.status_codes import HTTP_422_UNPROCESSABLE_ENTITY
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mock_server.auth.guards import ui_session_guard
@@ -25,6 +27,7 @@ from mock_server.schemas.group import CreateGroup, MemberAdd, UpdateGroup
 from mock_server.schemas.identifier import CreateIdentifier
 from mock_server.schemas.person import CreatePerson, UpdatePerson
 from mock_server.services import ApiClientService, GroupService, PersonService
+from mock_server.vocabularies import GROUP_TYPES
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +42,18 @@ def _parse_optional_date(value: str | None) -> date | None:
     if value is None or value == "":
         return None
     return date.fromisoformat(value)
+
+
+def _rejected_form(template_name: str, exc: ValueError, form: dict[str, Any], **context: Any) -> Template:
+    """Show the form again with the submitted values and what is wrong with them."""
+    error = str(exc)
+    if isinstance(exc, ValidationError):
+        error = " ".join(f"{e['loc'][-1]}: {e['msg'].removeprefix('Value error, ')}." for e in exc.errors())
+    return Template(
+        template_name=template_name,
+        context={**context, "form": form, "error": error},
+        status_code=HTTP_422_UNPROCESSABLE_ENTITY,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -157,15 +172,20 @@ class PersonsUIController(Controller):
         self,
         db_session: AsyncSession,
         data: Annotated[dict[str, Any], Body(media_type=RequestEncodingType.URL_ENCODED)],
-    ) -> Redirect:
+    ) -> Redirect | Template:
         """Process new-person form."""
         svc = PersonService(db_session)
-        payload = CreatePerson(
-            given_name=data.get("given_name") or None,
-            family_name=data.get("family_name") or None,
-            date_of_birth=_parse_optional_date(data.get("date_of_birth")),
-            gender=data.get("gender") or None,
-        )
+        try:
+            payload = CreatePerson(
+                given_name=data.get("given_name") or None,
+                family_name=data.get("family_name") or None,
+                date_of_birth=_parse_optional_date(data.get("date_of_birth")),
+                gender=data.get("gender") or None,
+            )
+        except ValueError as exc:
+            return _rejected_form(
+                "persons/form.html", exc, data, person=None, action="/ui/persons/new", title="New Person"
+            )
         person = await svc.create(payload)
         return Redirect(path=f"/ui/persons/{person.uuid}", status_code=303)
 
@@ -202,15 +222,26 @@ class PersonsUIController(Controller):
         uuid: str,
         db_session: AsyncSession,
         data: Annotated[dict[str, Any], Body(media_type=RequestEncodingType.URL_ENCODED)],
-    ) -> Redirect:
+    ) -> Redirect | Template:
         """Process edit form submission."""
         svc = PersonService(db_session)
-        payload = UpdatePerson(
-            given_name=data.get("given_name") or None,
-            family_name=data.get("family_name") or None,
-            date_of_birth=_parse_optional_date(data.get("date_of_birth")),
-            gender=data.get("gender") or None,
-        )
+        try:
+            payload = UpdatePerson(
+                given_name=data.get("given_name") or None,
+                family_name=data.get("family_name") or None,
+                date_of_birth=_parse_optional_date(data.get("date_of_birth")),
+                gender=data.get("gender") or None,
+            )
+        except ValueError as exc:
+            person = await svc.get(uuid)
+            return _rejected_form(
+                "persons/form.html",
+                exc,
+                data,
+                person=person,
+                action=f"/ui/persons/{uuid}/edit",
+                title="Edit Person",
+            )
         await svc.update(uuid, payload)
         return Redirect(path=f"/ui/persons/{uuid}", status_code=303)
 
@@ -230,15 +261,18 @@ class PersonsUIController(Controller):
         uuid: str,
         db_session: AsyncSession,
         data: Annotated[dict[str, Any], Body(media_type=RequestEncodingType.URL_ENCODED)],
-    ) -> Redirect:
+    ) -> Redirect | Template:
         """Process add-identifier form."""
         svc = PersonService(db_session)
-        payload = CreateIdentifier(
-            identifier_type=data.get("identifier_type", ""),
-            identifier_value=data.get("identifier_value", ""),
-            identifier_scheme_id=data.get("identifier_scheme_id") or None,
-            identifier_scheme_name=data.get("identifier_scheme_name") or None,
-        )
+        try:
+            payload = CreateIdentifier(
+                identifier_type=data.get("identifier_type", ""),
+                identifier_value=data.get("identifier_value", ""),
+                identifier_scheme_id=data.get("identifier_scheme_id") or None,
+                identifier_scheme_name=data.get("identifier_scheme_name") or None,
+            )
+        except ValueError as exc:
+            return _rejected_form("persons/identifier_form.html", exc, data, person=await svc.get(uuid))
         await svc.identifiers.add_person_identifier(
             uuid,
             identifier_type=payload.identifier_type,
@@ -281,7 +315,12 @@ class GroupsUIController(Controller):
         """Render blank create form."""
         return Template(
             template_name="groups/form.html",
-            context={"group": None, "action": "/ui/groups/new", "title": "New Group"},
+            context={
+                "group": None,
+                "action": "/ui/groups/new",
+                "title": "New Group",
+                "group_types": sorted(GROUP_TYPES),
+            },
         )
 
     @post("/new")
@@ -289,13 +328,24 @@ class GroupsUIController(Controller):
         self,
         db_session: AsyncSession,
         data: Annotated[dict[str, Any], Body(media_type=RequestEncodingType.URL_ENCODED)],
-    ) -> Redirect:
+    ) -> Redirect | Template:
         """Process new-group form."""
         svc = GroupService(db_session)
-        payload = CreateGroup(
-            name=data.get("name", "").strip() or "Unnamed Group",
-            group_type=data.get("group_type", "household") or "household",
-        )
+        try:
+            payload = CreateGroup(
+                name=data.get("name", "").strip() or "Unnamed Group",
+                group_type=data.get("group_type", "household") or "household",
+            )
+        except ValueError as exc:
+            return _rejected_form(
+                "groups/form.html",
+                exc,
+                data,
+                group=None,
+                action="/ui/groups/new",
+                title="New Group",
+                group_types=sorted(GROUP_TYPES),
+            )
         group = await svc.create(payload)
         return Redirect(path=f"/ui/groups/{group.uuid}", status_code=303)
 
@@ -328,7 +378,12 @@ class GroupsUIController(Controller):
         group = await svc.get(uuid)
         return Template(
             template_name="groups/form.html",
-            context={"group": group, "action": f"/ui/groups/{uuid}/edit", "title": "Edit Group"},
+            context={
+                "group": group,
+                "action": f"/ui/groups/{uuid}/edit",
+                "title": "Edit Group",
+                "group_types": sorted(GROUP_TYPES),
+            },
         )
 
     @post("/{uuid:str}/edit")
@@ -337,13 +392,22 @@ class GroupsUIController(Controller):
         uuid: str,
         db_session: AsyncSession,
         data: Annotated[dict[str, Any], Body(media_type=RequestEncodingType.URL_ENCODED)],
-    ) -> Redirect:
+    ) -> Redirect | Template:
         """Process group edit form."""
         svc = GroupService(db_session)
-        payload = UpdateGroup(
-            name=data.get("name") or None,
-            group_type=data.get("group_type") or None,
-        )
+        try:
+            # Both columns are required, so a blank input is an error, not a clear.
+            payload = UpdateGroup(name=data.get("name", ""), group_type=data.get("group_type", ""))
+        except ValueError as exc:
+            return _rejected_form(
+                "groups/form.html",
+                exc,
+                data,
+                group=await svc.get(uuid),
+                action=f"/ui/groups/{uuid}/edit",
+                title="Edit Group",
+                group_types=sorted(GROUP_TYPES),
+            )
         await svc.update(uuid, payload)
         return Redirect(path=f"/ui/groups/{uuid}", status_code=303)
 

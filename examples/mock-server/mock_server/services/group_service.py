@@ -62,10 +62,23 @@ class GroupService:
 
     async def create(self, payload: CreateGroup) -> Group:
         """Create a Group and auto-assign a system_id identifier."""
-        group = Group(name=payload.name, group_type=payload.group_type)
+        group = Group(
+            name=payload.name,
+            group_type=payload.group_type,
+            formation_date=payload.formation_date,
+            address=payload.address,
+        )
         self.session.add(group)
         await self.session.flush()
         await self.identifiers.auto_assign_system_id(group=group)
+        for ident in payload.identifiers:
+            await self.identifiers.add_group_identifier(
+                group.uuid,
+                identifier_type=ident.identifier_type,
+                identifier_value=ident.identifier_value,
+                identifier_scheme_id=ident.identifier_scheme_id,
+                identifier_scheme_name=ident.identifier_scheme_name,
+            )
         await self.session.refresh(group)
         return group
 
@@ -89,13 +102,22 @@ class GroupService:
     # ----- membership --------------------------------------------------------
 
     async def add_member(self, group_uuid: str, person_uuid: str, role: str | None = "member") -> GroupMembership:
-        """Add a Person to a Group. Idempotent on (group, person) pair."""
+        """Add a Person to a Group, or bring back a membership that has ended.
+
+        An active membership is a conflict.
+        """
         group = await self.get(group_uuid)
         person = await self.session.get(Person, person_uuid)
         if person is None:
             raise NotFoundError(f"Person {person_uuid} not found")
-        membership = GroupMembership(group_uuid=group.uuid, person_uuid=person.uuid, role=role)
-        self.session.add(membership)
+        membership = next((m for m in group.memberships if m.person_uuid == person_uuid and m.ended_at), None)
+        if membership is None:
+            membership = GroupMembership(group_uuid=group.uuid, person_uuid=person.uuid, role=role)
+            self.session.add(membership)
+        else:
+            membership.role = role
+            membership.joined_at = utc_now()
+            membership.ended_at = None
         try:
             await self.session.flush()
         except IntegrityError as exc:
@@ -103,6 +125,7 @@ class GroupService:
         # Bump group.updated_at so sync notices the membership change.
         group.updated_at = utc_now()
         await self.session.flush()
+        await self.session.refresh(group)
         return membership
 
     async def remove_member(self, group_uuid: str, person_uuid: str) -> None:

@@ -38,7 +38,7 @@ import {
   NotFoundError,
   PreconditionFailedError,
   RetryableError,
-} from "../MockRegistryClient";
+} from "../MockRegistryClient.js";
 
 jest.mock("axios");
 const mockedAxios = axios as jest.Mocked<typeof axios>;

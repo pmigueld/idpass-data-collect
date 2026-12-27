@@ -267,13 +267,25 @@ export const MockRegistryAdapterConfig: AdapterConfigSchema = {
       helpText: "Identifier scheme URI used for DC-issued identifiers",
     },
     {
-      name: "identifierType",
-      label: "Default identifier type",
+      name: "dcIdentifierType",
+      label: "DataCollect Identifier Type",
       type: "text",
       required: false,
-      default: "system_id",
+      default: "dc_guid",
       helpText:
-        "Identifier type used for DC entities that have no real-world identifier",
+        "Identifier type that carries the DataCollect GUID on registry records. system_id is reserved for the registry.",
+    },
+    {
+      name: "useJsonLd",
+      label: "Request JSON-LD",
+      type: "select",
+      required: false,
+      options: [
+        { value: "true", label: "Yes" },
+        { value: "false", label: "No" },
+      ],
+      default: "false",
+      helpText: "Whether to ask the registry for JSON-LD responses (application/ld+json)",
     },
   ],
 };

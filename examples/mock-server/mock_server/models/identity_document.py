@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, ForeignKey, String
+from sqlalchemy import Date, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from mock_server.db import Base
@@ -36,3 +36,5 @@ class IdentityDocument(Base):
 
     person: Mapped[Person] = relationship(back_populates="identity_documents")
     identifier: Mapped[Identifier] = relationship(back_populates="identity_documents", lazy="joined")
+
+    __table_args__ = (UniqueConstraint("identifier_id", "document_type", name="uq_identity_document_identifier_type"),)
