@@ -127,7 +127,7 @@ const onSubmit = async (submission: FormSubmissionEvent) => {
   <v-container v-if="tenantapp && formio" fluid class="pa-2 pa-sm-4">
     <v-card elevation="0" class="form-shell">
       <v-card-text class="px-3 pt-3 pb-2 px-sm-5 pt-sm-4">
-        <div class="d-flex align-center justify-space-between ga-2">
+        <div class="d-flex flex-wrap align-center justify-space-between ga-2">
           <div class="form-title-block">
             <h2 class="form-title">{{ entityForm?.title }}</h2>
             <p class="form-subtitle">
@@ -138,9 +138,9 @@ const onSubmit = async (submission: FormSubmissionEvent) => {
             v-if="entityForm?.displayTemplate || entityTypeLabel"
             size="x-small"
             variant="flat"
-            class="form-type-chip flex-shrink-0"
+            class="form-type-chip chip-truncate"
           >
-            {{ entityForm?.displayTemplate || entityTypeLabel }}
+            <span class="text-truncate">{{ entityForm?.displayTemplate || entityTypeLabel }}</span>
           </v-chip>
         </div>
       </v-card-text>
@@ -162,7 +162,8 @@ const onSubmit = async (submission: FormSubmissionEvent) => {
 
 .form-title-block {
   min-width: 0;
-  flex: 1;
+  /* The basis reserves room for the title; a chip that no longer fits wraps below it. */
+  flex: 1 1 12rem;
 }
 
 .form-title {

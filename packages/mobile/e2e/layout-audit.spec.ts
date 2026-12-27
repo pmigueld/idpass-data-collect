@@ -20,8 +20,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import {
   clearAppState,
-  mockAuthApis,
-  mockSyncApis,
+  loginAndNavigateToApp,
   seedTenantConfig,
   TEST_APP_ID,
   TEST_TENANT_CONFIG,
@@ -42,7 +41,7 @@ const LONG_NAME_TENANT_CONFIG = {
       id: 'person',
       name: 'person',
       title: 'Household Head & Primary Beneficiary Registration',
-      displayTemplate: 'Individual Beneficiary',
+      displayTemplate: 'Individual Beneficiary Registration & Eligibility Review',
       formio: {
         display: 'form',
         components: [
@@ -117,17 +116,28 @@ async function assertContainedWithin(
   expect(childBox!.y + childBox!.height).toBeLessThanOrEqual(parentBox!.y + parentBox!.height + 1)
 }
 
-async function loginWithLongProgramName(page: Page) {
-  await page.goto('/')
-  await seedTenantConfig(page, LONG_NAME_TENANT_CONFIG)
-  await mockAuthApis(page)
-  await mockSyncApis(page)
+// Narrower than this and a long title degrades to a few characters per line
+const MIN_TITLE_WIDTH = 160
 
-  await page.goto(`/app/${TEST_APP_ID}/login`)
-  await page.fill('input[type="email"]', 'test@example.com')
-  await page.fill('input[type="password"]', 'password123')
-  await page.click('button[type="submit"]')
-  await page.locator('button:has-text("Sync")').waitFor({ state: 'visible', timeout: 15000 })
+async function assertUsableTitleWidth(page: Page, titleSelector: string) {
+  const title = page.locator(titleSelector).first()
+  await expect(title).toBeVisible({ timeout: 10000 })
+  await waitForRouteTransition(page)
+  const titleBox = await title.boundingBox()
+  expect(titleBox).not.toBeNull()
+  expect(titleBox!.width).toBeGreaterThanOrEqual(MIN_TITLE_WIDTH)
+}
+
+async function assertVisibleWithoutScrolling(page: Page, selector: string) {
+  const target = page.locator(selector)
+  await expect(target).toBeVisible({ timeout: 10000 })
+  await waitForRouteTransition(page)
+  const targetBox = await target.boundingBox()
+  const navBox = await page.locator('.v-bottom-navigation').boundingBox()
+  expect(targetBox).not.toBeNull()
+  expect(navBox).not.toBeNull()
+  expect(targetBox!.y).toBeGreaterThanOrEqual(0)
+  expect(targetBox!.y + targetBox!.height).toBeLessThanOrEqual(navBox!.y)
 }
 
 for (const profile of PHONE_PROFILES) {
@@ -160,10 +170,29 @@ for (const profile of PHONE_PROFILES) {
       await assertFabClearsBottomNav(page, '.fab')
     })
 
+    test('HomeView keeps the Add Program FAB when a search has no matches', async ({ page }) => {
+      await page.goto('/')
+      await seedTenantConfig(page, LONG_NAME_TENANT_CONFIG)
+      await seedTenantConfig(page, {
+        ...TEST_TENANT_CONFIG,
+        id: 'e2e-second-app',
+        name: 'Second Program',
+      })
+      await page.reload()
+
+      await expect(page.locator('.program-card')).toHaveCount(2, { timeout: 10000 })
+      await page.locator('.search-input').fill('no such program')
+      await expect(page.locator('.program-card')).toHaveCount(0)
+      await expect(page.locator('.empty-state-title')).toHaveText('No matches')
+
+      await assertFabClearsBottomNav(page, '.fab')
+      await expect(page.locator('.home')).toHaveCSS('padding-bottom', '80px')
+    })
+
     test('AppView has compact header, contained actions, no overflow, and FAB clears bottom nav', async ({
       page,
     }) => {
-      await loginWithLongProgramName(page)
+      await loginAndNavigateToApp(page, LONG_NAME_TENANT_CONFIG)
 
       await expect(page.locator('[data-testid="app-metric-strip"]')).toBeVisible({
         timeout: 10000,
@@ -180,15 +209,18 @@ for (const profile of PHONE_PROFILES) {
       expect(headerBox!.height).toBeLessThan(240)
     })
 
-    test('EntityView and DetailView keep header actions contained with no horizontal overflow', async ({
+    test('EntityView, NewView, DetailView, and EditView keep headers usable with no horizontal overflow', async ({
       page,
     }) => {
-      await loginWithLongProgramName(page)
+      await loginAndNavigateToApp(page, LONG_NAME_TENANT_CONFIG)
 
       await page.goto(`/app/${TEST_APP_ID}/person`)
       await expect(page.locator('button[aria-label="New entry"]')).toBeVisible({ timeout: 10000 })
       await assertNoHorizontalOverflow(page)
       await assertContainedWithin(page, 'button[aria-label="New entry"]', '.v-card')
+      await assertUsableTitleWidth(page, '.v-card .text-subtitle-1')
+      await assertContainedWithin(page, '.v-card .chip-truncate', '.v-card')
+      await assertContainedWithin(page, '.chip-truncate .text-truncate', '.chip-truncate')
 
       // Create a record to exercise DetailView layout and inline summary card
       await page.locator('button[aria-label="New entry"]').click()
@@ -196,7 +228,10 @@ for (const profile of PHONE_PROFILES) {
       await assertNoHorizontalOverflow(page)
 
       const nameInput = page.locator('input[name="data[name]"]')
-      await expect(nameInput).toBeVisible({ timeout: 10000 })
+      await assertUsableTitleWidth(page, '.form-title')
+      await assertContainedWithin(page, '.form-type-chip', '.form-shell')
+      await assertContainedWithin(page, '.form-type-chip .text-truncate', '.form-type-chip')
+      await assertVisibleWithoutScrolling(page, 'input[name="data[name]"]')
       await nameInput.fill('Maria Elena Santos-Villanueva')
       await page.locator('button[type="submit"]').click()
 
@@ -210,6 +245,14 @@ for (const profile of PHONE_PROFILES) {
       await assertNoHorizontalOverflow(page)
       await assertContainedWithin(page, 'button[aria-label="Edit"]', '.v-card')
       await assertContainedWithin(page, 'button[aria-label="View JSON"]', '.v-card')
+
+      await page.locator('button[aria-label="Edit"]').click()
+      await page.waitForURL(`**/app/${TEST_APP_ID}/person/*/edit`, { timeout: 10000 })
+      await assertUsableTitleWidth(page, '.form-title')
+      await assertContainedWithin(page, '.form-type-chip', '.form-shell')
+      await assertContainedWithin(page, '.form-type-chip .text-truncate', '.form-type-chip')
+      await assertVisibleWithoutScrolling(page, 'input[name="data[name]"]')
+      await assertNoHorizontalOverflow(page)
     })
 
     test('SettingsView and ToolsView have no horizontal overflow', async ({ page }) => {

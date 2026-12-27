@@ -343,7 +343,7 @@ const getCardAccentColor = (appId: string) => {
 </script>
 
 <template>
-  <div class="home" :class="{ 'home--has-fab': filteredApps.length > 0 }">
+  <div class="home" :class="{ 'home--has-fab': tenantapps.length > 0 }">
     <!-- Header -->
     <header class="home-header">
       <h1 class="home-title">Collection Programs</h1>
@@ -478,9 +478,9 @@ const getCardAccentColor = (appId: string) => {
       </article>
     </div>
 
-    <!-- FAB — only when scrolling through programs -->
+    <!-- FAB — whenever programs exist, including a search without matches -->
     <button
-      v-if="filteredApps.length"
+      v-if="tenantapps.length"
       class="fab"
       type="button"
       @click="showAddOptions = true"

@@ -144,10 +144,10 @@ const formatTimestamp = (timestamp: string) => {
     <v-card elevation="1" class="mb-3">
       <v-card-text class="pa-3 d-flex justify-space-between align-center ga-3">
         <div class="min-width-0 flex-grow-1">
-          <div class="d-flex align-center ga-2">
+          <div class="d-flex flex-wrap align-center ga-2">
             <div class="text-subtitle-1 font-weight-bold text-truncate">{{ entityForm?.title }}</div>
-            <v-chip size="x-small" color="info" variant="tonal" class="flex-shrink-0">
-              {{ entityForm?.displayTemplate || 'Form' }}
+            <v-chip size="x-small" color="info" variant="tonal" class="chip-truncate">
+              <span class="text-truncate">{{ entityForm?.displayTemplate || 'Form' }}</span>
             </v-chip>
           </div>
           <p class="text-caption text-medium-emphasis text-truncate mt-1 mb-0">

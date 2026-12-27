@@ -217,6 +217,11 @@ a:hover {
   min-width: 0;
 }
 
+/* Lets a .text-truncate child of a chip shrink, so long text ends in an ellipsis. */
+.chip-truncate > .v-chip__content {
+  min-width: 0;
+}
+
 /* Selection */
 ::selection {
   background-color: var(--brand-100);

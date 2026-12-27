@@ -144,7 +144,7 @@ const onFormError = (error: unknown) => {
   <v-container v-if="storedEntityData" fluid class="pa-2 pa-sm-4">
     <v-card elevation="0" class="form-shell">
       <v-card-text class="px-3 pt-3 pb-2 px-sm-5 pt-sm-4">
-        <div class="d-flex align-center justify-space-between ga-2">
+        <div class="d-flex flex-wrap align-center justify-space-between ga-2">
           <div class="form-title-block">
             <h2 class="form-title">Edit: {{ entityForm?.title }}</h2>
             <p class="form-subtitle">Update the information below.</p>
@@ -153,9 +153,9 @@ const onFormError = (error: unknown) => {
             v-if="entityForm?.displayTemplate"
             size="x-small"
             variant="flat"
-            class="form-type-chip flex-shrink-0"
+            class="form-type-chip chip-truncate"
           >
-            {{ entityForm?.displayTemplate }}
+            <span class="text-truncate">{{ entityForm?.displayTemplate }}</span>
           </v-chip>
         </div>
       </v-card-text>
@@ -182,7 +182,8 @@ const onFormError = (error: unknown) => {
 
 .form-title-block {
   min-width: 0;
-  flex: 1;
+  /* The basis reserves room for the title; a chip that no longer fits wraps below it. */
+  flex: 1 1 12rem;
 }
 
 .form-title {
