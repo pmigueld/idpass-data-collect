@@ -24,7 +24,7 @@ import { store } from '@/store'
 import { EntityForm } from '@/utils/formIoUtils'
 import { reverseTransformEntityData } from '@/utils/reverseTransformData'
 import FormioWrapper from '@/components/FormioWrapper.vue'
-import { SyncLevel, FormClassifier, resolveEntityForm } from '@idpass/data-collect-core'
+import { SyncLevel, resolveEntityForm, type EntityDoc } from '@idpass/data-collect-core'
 import { v4 as uuidv4 } from 'uuid'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -37,6 +37,7 @@ const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
 const latestForm = ref<EntityForm>()
 const storedEntityData = ref<unknown>()
+const entityType = ref<EntityDoc['type']>()
 const formio = ref<unknown>()
 const inji = useInjiVerification()
 
@@ -86,6 +87,7 @@ onMounted(async () => {
       return
     }
 
+    entityType.value = entityData[0].modified.type
     entityForm.value = resolveEntityForm(
       tenantapp.value.entityForms,
       tenantapp.value.entityFormHistory,
@@ -132,16 +134,12 @@ onMounted(async () => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const onSubmit = async (submission: any) => {
   const entityGuid = route.params.guid
-  const formDefs = tenantapp.value.entityForms.map((f: EntityForm) => ({
-    name: f.name,
-    dependsOn: f.dependsOn,
-  }))
-  const classification = FormClassifier.classifyForm(entityForm.value.name, formDefs)
 
   await store.submitForm({
     guid: uuidv4(),
     entityGuid: entityGuid as string,
-    type: classification.updateEventType,
+    // What the entity is, not what its form says: the form may have changed or been removed.
+    type: `update-${entityType.value}`,
     data: {
       ...submission.data,
       ...(inji.serializeForSave() ?? {}),

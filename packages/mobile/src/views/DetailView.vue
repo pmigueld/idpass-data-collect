@@ -273,7 +273,7 @@ const activeFormVersion = computed(() => {
   return active?.version
 })
 
-const isOlderFormVersion = computed(() => {
+const isDifferentFormVersion = computed(() => {
   const entityVer = storedEntityData.value?.[0]?.modified?.formVersion
   return Boolean(entityVer && activeFormVersion.value && entityVer !== activeFormVersion.value)
 })
@@ -304,13 +304,13 @@ const getEntityName = () => {
                 Version {{ storedEntityData && storedEntityData[0] ? storedEntityData[0].modified.version : '' }}
               </v-chip>
               <v-chip
-                v-if="isOlderFormVersion"
+                v-if="isDifferentFormVersion"
                 size="x-small"
                 color="warning"
                 variant="tonal"
-                data-testid="older-form-version-badge"
+                data-testid="different-form-version-badge"
               >
-                Form v{{ storedEntityData[0].modified.formVersion }}
+                Different form version: v{{ storedEntityData[0].modified.formVersion }}
               </v-chip>
               <v-chip
                 v-if="claim169Provenance"

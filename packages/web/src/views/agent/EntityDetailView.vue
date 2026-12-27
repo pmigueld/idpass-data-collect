@@ -61,7 +61,7 @@ const activeFormVersion = computed(() => {
   return tenantStore.currentConfig.entityForms.find((f) => f.name === entity.value!.entityName)?.version;
 });
 
-const isOlderFormVersion = computed(() => {
+const isDifferentFormVersion = computed(() => {
   return Boolean(
     entity.value?.formVersion &&
       activeFormVersion.value &&
@@ -180,13 +180,14 @@ function viewMember(memberGuid: string) {
         <v-card-subtitle>
           {{ entity.entityName || entity.type }} &middot; {{ entity.guid.substring(0, 8) }}
           <v-chip
-            v-if="isOlderFormVersion"
+            v-if="isDifferentFormVersion"
             size="x-small"
             color="warning"
             variant="tonal"
             class="ml-2"
+            data-testid="different-form-version-badge"
           >
-            Form v{{ entity.formVersion }}
+            Different form version: v{{ entity.formVersion }}
           </v-chip>
         </v-card-subtitle>
         <v-card-text>
