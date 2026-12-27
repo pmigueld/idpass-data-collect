@@ -23,13 +23,14 @@ import { Router } from "express";
 import { z } from "zod";
 import { AuthenticatedRequest, authenticateJWT, createAuthAdminMiddleware } from "../middlewares/authentication";
 import { AppError, asyncHandler } from "../middlewares/errorHandlers";
-import { AppConfig, AppConfigStore, AppInstanceStore, EntityForm, EntityFormHistoryEntry, Role, UserStore } from "../types";
+import { AppConfig, AppConfigStore, AppInstanceStore, Role, UserStore } from "../types";
 import multer from "multer";
 import fs from "fs/promises";
 import { generatePublicArtifacts, getPublicArtifactPaths, resolvePublicBaseUrl } from "../utils/publicArtifacts";
+import { FORM_VERSION_MAX_LENGTH, reconcileEntityForms } from "../utils/entityFormVersions";
 import rateLimit from "express-rate-limit";
 import { SYNC_SCOPE_SCHEMA } from "../middlewares/syncScopeSchema";
-import { bumpFormVersion, computeFormHash, validateExternalSyncConfig } from "@idpass/data-collect-core";
+import { validateExternalSyncConfig } from "@idpass/data-collect-core";
 import { createLogger } from "../utils/logger";
 import { createIpRateLimiter, RATE_LIMITS } from "../middlewares/rateLimit";
 
@@ -81,7 +82,7 @@ const AppConfigSchema = z.object({
     id: z.string(),
     name: z.string(),
     title: z.string(),
-    version: z.string().nullish(),
+    version: z.string().max(FORM_VERSION_MAX_LENGTH).nullish(),
     formHash: z.string().nullish(),
     dependsOn: z.string().nullish(),
     entityType: z.enum(["group", "individual", "record"]).optional(),
@@ -92,7 +93,7 @@ const AppConfigSchema = z.object({
     id: z.string(),
     name: z.string(),
     title: z.string(),
-    version: z.string(),
+    version: z.string().trim().min(1).max(FORM_VERSION_MAX_LENGTH),
     formHash: z.string(),
     archivedAt: z.string().nullish(),
     dependsOn: z.string().nullish(),
@@ -212,6 +213,16 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
   };
 
   const generateArtifactId = () => randomBytes(16).toString("hex");
+
+  /** The stored config, or null when the id is not in use yet. */
+  const findConfig = async (id: string): Promise<AppConfig | null> => {
+    try {
+      return await appConfigStore.getConfig(id);
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("not found")) return null;
+      throw error;
+    }
+  };
 
   // Configure multer for JSON file uploads
   const uploadDestination = path.resolve(__dirname, "../../uploads");
@@ -437,18 +448,17 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
           }
         }
 
-        const normalizedForms: EntityForm[] | undefined = appConfig.entityForms?.map((form) => {
-          const formHash = computeFormHash(form);
-          return {
-            ...form,
-            formHash,
-            version: form.version?.trim() ? form.version.trim() : bumpFormVersion(undefined, formHash),
-          };
-        });
+        // Uploading over an existing id updates that program in place, and its entities stay. Keep its
+        // form history, and give changed forms the next version (uploads usually carry none).
+        const reconciled = reconcileEntityForms(await findConfig(appConfig.id), appConfig, "assign");
+        if ("error" in reconciled) {
+          await fs.unlink(req.file.path).catch(() => {});
+          return res.status(400).json({ error: reconciled.error });
+        }
 
         const configToPersist: AppConfig = {
           ...appConfig,
-          ...(normalizedForms ? { entityForms: normalizedForms } : {}),
+          ...reconciled,
           artifactId: generateArtifactId(),
         };
 
@@ -522,73 +532,15 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
         }
 
         const existingConfig = await appConfigStore.getConfig(id);
-        const existingFormsByName = new Map<string, EntityForm>(
-          (existingConfig.entityForms ?? []).map((f) => [f.name, f]),
-        );
-
-        const newlyArchived: EntityFormHistoryEntry[] = [];
-        const normalizedForms: EntityForm[] = [];
-
-        for (const incomingForm of updatedAppConfig.entityForms ?? []) {
-          const incomingHash = computeFormHash(incomingForm);
-          const existingForm = existingFormsByName.get(incomingForm.name);
-
-          if (existingForm) {
-            const existingHash = existingForm.formHash || computeFormHash(existingForm);
-            const existingVersion = existingForm.version?.trim() || undefined;
-            const incomingVersion = incomingForm.version?.trim() || undefined;
-
-            if (incomingHash !== existingHash) {
-              if (!incomingVersion || incomingVersion === existingVersion) {
-                await fs.unlink(req.file.path).catch(() => {});
-                return res.status(400).json({
-                  error: `Form '${incomingForm.name}' changed without bumping version`,
-                });
-              }
-              newlyArchived.push({
-                ...existingForm,
-                version: existingVersion ?? bumpFormVersion(undefined, existingHash),
-                formHash: existingHash,
-                archivedAt: new Date().toISOString(),
-              });
-              normalizedForms.push({
-                ...incomingForm,
-                formHash: incomingHash,
-                version: incomingVersion,
-              });
-            } else {
-              normalizedForms.push({
-                ...incomingForm,
-                formHash: incomingHash,
-                version: incomingVersion ?? existingVersion ?? bumpFormVersion(undefined, incomingHash),
-              });
-            }
-          } else {
-            normalizedForms.push({
-              ...incomingForm,
-              formHash: incomingHash,
-              version: incomingForm.version?.trim() || bumpFormVersion(undefined, incomingHash),
-            });
-          }
+        const reconciled = reconcileEntityForms(existingConfig, updatedAppConfig, "reject");
+        if ("error" in reconciled) {
+          await fs.unlink(req.file.path).catch(() => {});
+          return res.status(400).json({ error: reconciled.error });
         }
-
-        const historyMap = new Map<string, EntityFormHistoryEntry>();
-        for (const entry of [
-          ...(existingConfig.entityFormHistory ?? []),
-          ...(updatedAppConfig.entityFormHistory ?? []),
-          ...newlyArchived,
-        ]) {
-          const key = `${entry.name}::${entry.version}`;
-          if (!historyMap.has(key)) {
-            historyMap.set(key, entry);
-          }
-        }
-        const mergedHistory = Array.from(historyMap.values());
 
         const configToPersist: AppConfig = {
           ...updatedAppConfig,
-          entityForms: normalizedForms,
-          ...(mergedHistory.length > 0 ? { entityFormHistory: mergedHistory } : {}),
+          ...reconciled,
           artifactId: existingConfig.artifactId ?? generateArtifactId(),
         };
         await appConfigStore.saveConfig(configToPersist);

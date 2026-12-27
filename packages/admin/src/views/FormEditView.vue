@@ -91,12 +91,15 @@ const hasSchemaChanged = computed(() => {
   return Boolean(baselineHash.value && currentHash.value && currentHash.value !== baselineHash.value)
 })
 
+/** Forms saved before versioning count as 1.0.0. */
+const currentFormVersion = computed(() => currentForm.value?.version || '1.0.0')
+
 const nextFormVersion = computed(() => {
   if (!currentForm.value) return ''
   if (!hasSchemaChanged.value) {
     return currentForm.value.version || ''
   }
-  return bumpFormVersion(currentForm.value.version, currentHash.value, bumpLevel.value)
+  return bumpFormVersion(currentFormVersion.value, currentHash.value, bumpLevel.value)
 })
 
 const formTitle = computed(() => currentForm.value?.title || currentForm.value?.name || 'Form')
@@ -119,14 +122,7 @@ onMounted(async () => {
     const loadedForm = forms[formIndex.value]
     const formio = loadedForm?.formio
     schema.value = formio ? JSON.parse(JSON.stringify(formio)) : {}
-    baselineHash.value =
-      (loadedForm?.formHash as string | undefined) ||
-      computeFormHash({
-        formio: schema.value,
-        entityType: loadedForm?.entityType,
-        dependsOn: loadedForm?.dependsOn,
-        nameField: loadedForm?.nameField,
-      })
+    baselineHash.value = computeFormHash(loadedForm)
   } catch {
     error.value = 'Failed to load the collection program configuration.'
   } finally {
@@ -188,7 +184,7 @@ const save = async () => {
       <div class="form-edit-view__actions">
         <template v-if="hasSchemaChanged">
           <v-chip color="info" size="small" variant="tonal" data-testid="version-bump-preview">
-            {{ currentForm?.version || 'initial' }} &rarr; {{ nextFormVersion }}
+            {{ currentFormVersion }} &rarr; {{ nextFormVersion }}
           </v-chip>
           <v-select
             v-model="bumpLevel"

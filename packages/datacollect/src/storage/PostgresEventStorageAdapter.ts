@@ -176,14 +176,15 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
           seq SERIAL
         )
       `);
-      // Add the seq and form_version columns to existing tables that were created without them.
+      // Add the seq column to existing tables that were created without it.
       await client.query(`
         DO $$ BEGIN
           ALTER TABLE events ADD COLUMN IF NOT EXISTS seq SERIAL;
-          ALTER TABLE events ADD COLUMN IF NOT EXISTS form_version TEXT;
         EXCEPTION WHEN others THEN NULL;
         END $$
       `);
+      // Add the form_version column as a standalone migration so failures are not swallowed.
+      await client.query(`ALTER TABLE events ADD COLUMN IF NOT EXISTS form_version TEXT`);
       await client.query(`
         CREATE TABLE IF NOT EXISTS audit_log (
           id SERIAL PRIMARY KEY,

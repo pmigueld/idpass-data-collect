@@ -51,6 +51,22 @@ describe('Mobile form config versioning', () => {
     expect(merged.map((f) => f.version)).toEqual(['1.0.0+11111111', '1.0.1+22222222'])
   })
 
+  it('mergeEntityFormHistory leaves out versions that are still active', () => {
+    const form = (name: string, version: string): EntityForm => ({
+      name,
+      title: name,
+      displayTemplate: name,
+      version,
+    })
+    const individual = form('individual', '1.0.0+11111111')
+    const visitV1 = form('visit', '1.0.0+22222222')
+    const visitV2 = form('visit', '1.0.1+33333333')
+
+    // Only the visit form changed; then the program goes back to its first version.
+    expect(mergeEntityFormHistory([individual, visitV1], [], [visitV1], [individual, visitV2])).toEqual([visitV1])
+    expect(mergeEntityFormHistory([individual, visitV2], [visitV1], [visitV2], [individual, visitV1])).toEqual([visitV2])
+  })
+
   it('resolves v1 vs v2 entities of the same form type', () => {
     const active: EntityForm[] = [
       {

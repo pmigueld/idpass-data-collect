@@ -24,9 +24,9 @@ export interface VersionableEntityForm {
   version?: string;
   formHash?: string;
   dependsOn?: string | null;
-  entityType?: "group" | "individual" | "record";
+  entityType?: "" | "group" | "individual" | "record" | null;
   nameField?: string | null;
-  formio: object;
+  formio?: unknown;
 }
 
 export interface ArchivedEntityForm extends VersionableEntityForm {
@@ -169,15 +169,43 @@ export function sha256Hex(input: string): string {
  * Produces deterministic JSON with object keys sorted lexicographically.
  */
 export function canonicalizeJson(value: unknown): string {
-  if (value === null || typeof value !== "object") {
+  if (value === null) {
+    return "null";
+  }
+  const valueType = typeof value;
+  if (valueType === "number") {
+    return Number.isFinite(value as number) ? JSON.stringify(value) : "null";
+  }
+  if (valueType === "boolean" || valueType === "string") {
     return JSON.stringify(value);
   }
+  if (valueType === "bigint") {
+    return JSON.stringify(String(value));
+  }
+  if (valueType !== "object") {
+    return "null";
+  }
+  if (typeof (value as { toJSON?: unknown }).toJSON === "function") {
+    return canonicalizeJson((value as { toJSON: () => unknown }).toJSON());
+  }
   if (Array.isArray(value)) {
-    return `[${value.map((item) => (item === undefined ? "null" : canonicalizeJson(item))).join(",")}]`;
+    return `[${value
+      .map((item) => {
+        const t = typeof item;
+        if (item === undefined || t === "function" || t === "symbol") {
+          return "null";
+        }
+        return canonicalizeJson(item);
+      })
+      .join(",")}]`;
   }
   const record = value as Record<string, unknown>;
   const keys = Object.keys(record)
-    .filter((k) => record[k] !== undefined)
+    .filter((k) => {
+      const v = record[k];
+      const t = typeof v;
+      return v !== undefined && t !== "function" && t !== "symbol";
+    })
     .sort();
   const entries = keys.map((k) => `${JSON.stringify(k)}:${canonicalizeJson(record[k])}`);
   return `{${entries.join(",")}}`;
@@ -190,10 +218,10 @@ export function computeFormHash(
   form: Pick<VersionableEntityForm, "formio" | "entityType" | "dependsOn" | "nameField">,
 ): string {
   const payload = {
-    formio: form.formio ?? {},
-    entityType: form.entityType ?? null,
-    dependsOn: form.dependsOn ?? null,
-    nameField: form.nameField ?? null,
+    formio: form.formio && typeof form.formio === "object" ? form.formio : {},
+    entityType: form.entityType || null,
+    dependsOn: form.dependsOn || null,
+    nameField: form.nameField || null,
   };
   return sha256Hex(canonicalizeJson(payload));
 }
@@ -208,7 +236,7 @@ export function bumpSemver(
   if (!currentVersion || !currentVersion.trim()) {
     return "1.0.0";
   }
-  const core = currentVersion.trim().split("+")[0].split("-")[0];
+  const core = currentVersion.trim().replace(/^v/i, "").split("+")[0].split("-")[0];
   const match = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(core);
   const major = match ? parseInt(match[1], 10) : 1;
   const minor = match && match[2] !== undefined ? parseInt(match[2], 10) : 0;
@@ -241,8 +269,12 @@ export function bumpFormVersion(
  * Resolves the form definition for a given `formName` and optional `formVersion`.
  * Checks active `entityForms` first, then `entityFormHistory`, falling back to the
  * latest active form for `formName` if the requested version is not found.
+ *
+ * A form that was removed from the program has no active definition, so it falls back to the
+ * newest archived one (history is kept in archival order). Entities saved before versions were
+ * stamped stay readable that way.
  */
-export function resolveEntityForm<T extends VersionableEntityForm>(
+export function resolveEntityForm<T extends { name: string; version?: string }>(
   entityForms: T[] | undefined | null,
   entityFormHistory: T[] | undefined | null,
   formName: string,
@@ -262,5 +294,7 @@ export function resolveEntityForm<T extends VersionableEntityForm>(
     }
   }
 
-  return activeForms.find((f) => f.name === formName);
+  return (
+    activeForms.find((f) => f.name === formName) ?? historyForms.filter((f) => f.name === formName).pop()
+  );
 }

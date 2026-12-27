@@ -119,6 +119,10 @@ function normalizeEventForHash(event: FormSubmission): FormSubmission {
   if (event.schemaVersion !== undefined) {
     normalized.schemaVersion = event.schemaVersion;
   }
+  // Only present when set, so events saved without a form version keep their hash.
+  if (event.formVersion) {
+    normalized.formVersion = event.formVersion;
+  }
   return normalized;
 }
 

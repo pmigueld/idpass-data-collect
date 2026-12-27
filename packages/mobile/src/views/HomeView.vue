@@ -220,7 +220,8 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
     const mergedHistory = mergeEntityFormHistory(
       existing.entityForms,
       existing.entityFormHistory,
-      config.entityFormHistory
+      config.entityFormHistory,
+      config.entityForms
     )
 
     await existing.patch({

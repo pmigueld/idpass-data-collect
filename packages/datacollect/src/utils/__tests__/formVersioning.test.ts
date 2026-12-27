@@ -19,6 +19,7 @@
 
 import {
   sha256Hex,
+  canonicalizeJson,
   computeFormHash,
   bumpFormVersion,
   bumpSemver,
@@ -108,6 +109,36 @@ describe("formVersioning utilities", () => {
     expect(bumpFormVersion(v1, hash2, "minor")).toBe("1.1.0+12345678");
     expect(bumpFormVersion(v1, hash2, "major")).toBe("2.0.0+12345678");
     expect(bumpSemver("1", "patch")).toBe("1.0.1");
+    expect(bumpSemver("v1.2.3", "patch")).toBe("1.2.4");
+    expect(bumpSemver("V2.0.0", "minor")).toBe("2.1.0");
+  });
+
+  test("computeFormHash normalizes empty strings to null for optional metadata", () => {
+    const hashEmpty = computeFormHash({
+      formio: { components: [{ key: "name" }] },
+      entityType: "",
+      dependsOn: "",
+      nameField: "",
+    });
+    const hashUndef = computeFormHash({
+      formio: { components: [{ key: "name" }] },
+      entityType: undefined,
+      dependsOn: undefined,
+      nameField: undefined,
+    });
+    expect(hashEmpty).toBe(hashUndef);
+  });
+
+  test("canonicalizeJson matches a JSON round trip, so a form hashes the same before and after it is stored", () => {
+    const inMemory = {
+      z: 1,
+      a: { d: new Date(0), dropped: undefined, fn: () => 1, sym: Symbol("s") },
+      list: [undefined, () => 1, Symbol("s"), NaN, Infinity, -0, null, "é\u2028", [], {}],
+    };
+    const stored = JSON.parse(JSON.stringify(inMemory));
+
+    expect(canonicalizeJson(inMemory)).toBe(canonicalizeJson(stored));
+    expect(JSON.parse(canonicalizeJson(inMemory))).toEqual(stored);
   });
 
   test("resolveEntityForm resolves active, archived, and fallback forms", () => {
@@ -123,6 +154,43 @@ describe("formVersioning utilities", () => {
     expect(resolveEntityForm(active, history, "individual", "0.9.0+00000000")).toBe(active[0]);
     expect(resolveEntityForm(active, history, "individual")).toBe(active[0]);
     expect(resolveEntityForm(active, history, "unknown")).toBeUndefined();
+  });
+
+  test("resolveEntityForm falls back to the newest archived version of a removed form", () => {
+    const history = [
+      { name: "visit", version: "1.0.0+11111111" },
+      { name: "visit", version: "1.0.1+22222222" },
+      { name: "other", version: "1.0.0+33333333" },
+    ];
+
+    expect(resolveEntityForm([], history, "visit", "1.0.0+11111111")).toBe(history[0]);
+    expect(resolveEntityForm([], history, "visit")).toBe(history[1]);
+  });
+
+  test("a member added to a group does not take over the form version of the group", async () => {
+    const { eventStore, entityStore } = createInMemoryStores();
+    const applier = new EventApplierService(eventStore, entityStore);
+    const base = { userId: "user-1", syncLevel: SyncLevel.LOCAL, formVersion: "1.0.0+aaaa1111" };
+    await applier.submitForm({
+      ...base,
+      guid: "evt-1",
+      entityGuid: "group-1",
+      type: "create-group",
+      data: { name: "Household", members: [{ guid: "inline", name: "Alice" }] },
+      timestamp: "2026-01-01T00:00:00.000Z",
+    });
+    await applier.submitForm({
+      ...base,
+      guid: "evt-2",
+      entityGuid: "group-1",
+      type: "add-member",
+      data: { members: [{ guid: "added", name: "Bob" }] },
+      timestamp: "2026-01-02T00:00:00.000Z",
+    });
+
+    expect((await entityStore.getEntity("group-1"))?.modified.formVersion).toBe("1.0.0+aaaa1111");
+    expect((await entityStore.getEntity("inline"))?.modified.formVersion).toBeUndefined();
+    expect((await entityStore.getEntity("added"))?.modified.formVersion).toBeUndefined();
   });
 
   test("EventApplierService preserves formVersion across create, partial update, and remote sync", async () => {

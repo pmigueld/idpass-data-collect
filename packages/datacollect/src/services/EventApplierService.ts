@@ -1011,6 +1011,8 @@ export class EventApplierService {
           entityGuid: guid,
           type: "create-individual",
           data: memberData,
+          // The event's form version describes the group's form, not the member's.
+          formVersion: undefined,
         });
       }
     }

@@ -1,0 +1,195 @@
+/*
+ * Licensed to the Association pour la cooperation numerique (ACN) under one
+ * or more contributor license agreements. See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership. The ACN licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { computeFormHash } from '@idpass/data-collect-core'
+import { createApp, getApp, updateApp } from '@/api'
+import { useProgramDraftStore, type EntityForm } from '../programDraft'
+
+vi.mock('@/api', () => ({
+  getApp: vi.fn(),
+  getApps: vi.fn(),
+  createApp: vi.fn(),
+  updateApp: vi.fn(),
+}))
+
+const V1 = '1.2.3+aaaa1111'
+
+const schema = (...keys: string[]) => ({
+  components: keys.map((key) => ({ key, type: 'textfield', input: true })),
+})
+
+/** A stored form the way the API returns it: optional metadata is missing, null or empty. */
+const storedForm = (overrides: Record<string, unknown> = {}) => ({
+  id: 'individual',
+  name: 'individual',
+  title: 'Individual',
+  entityType: 'individual',
+  formio: schema('firstName'),
+  version: V1,
+  ...overrides,
+})
+
+const storedConfig = (...entityForms: unknown[]) => ({
+  id: 'demo',
+  artifactId: 'artifact',
+  name: 'Demo',
+  description: 'A demo',
+  version: '2.0.0',
+  entityForms,
+  externalSync: { type: 'mock-sync-server', url: 'https://sync.example.org' },
+})
+
+const openEditor = async (...forms: unknown[]) => {
+  vi.mocked(getApp).mockResolvedValue(storedConfig(...forms))
+  const store = useProgramDraftStore()
+  await store.initEditDraft('demo')
+  await nextTick()
+  return store
+}
+
+/** What a reload does: a new store that reads the draft back from storage. */
+const recoverAfterReload = async () => {
+  setActivePinia(createPinia())
+  const store = useProgramDraftStore()
+  expect(store.loadDraftFromStorage()).toBe(true)
+  await nextTick()
+  return store
+}
+
+const sentConfig = async (api: typeof updateApp | typeof createApp) => {
+  const formData = vi.mocked(api).mock.lastCall!.find((arg) => (arg as unknown) instanceof FormData)
+  return JSON.parse(await ((formData as FormData).get('config') as Blob).text())
+}
+
+const versionAfterEdit = (semver: string, form: Partial<EntityForm>) =>
+  `${semver}+${computeFormHash({ entityType: 'individual', ...form }).slice(0, 8)}`
+
+describe('programDraft form versions', () => {
+  beforeEach(() => {
+    // Test workers can share one localStorage, so clearing the real one would disturb other specs.
+    const stored = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
+    })
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each([
+    ['missing', {}],
+    ['null', { dependsOn: null, nameField: null }],
+    ['empty', { dependsOn: '', nameField: '' }],
+    ['a stale hash', { formHash: 'written-by-something-else' }],
+  ])('does not count an untouched form as changed when its metadata is %s', async (_label, metadata) => {
+    const store = await openEditor(storedForm(metadata))
+
+    expect(store.changedFormVersions).toEqual([])
+    expect(await store.submit()).toBe(true)
+
+    const sent = await sentConfig(updateApp)
+    expect(sent.version).toBe('2.0.0')
+    expect(sent.entityForms[0].version).toBe(V1)
+    expect(sent.entityForms[0]).not.toHaveProperty('nameField')
+    expect(sent.entityForms[0]).not.toHaveProperty('dependsOn')
+  })
+
+  it('sends the version that the review step previews', async () => {
+    const store = await openEditor(storedForm(), storedForm({ id: 'visit', name: 'visit', title: 'Visit' }))
+    const formio = schema('firstName', 'lastName')
+    store.updateEntityForm(0, { formio })
+    store.versionBumpLevel = 'minor'
+
+    const newVersion = versionAfterEdit('1.3.0', { formio })
+    expect(store.changedFormVersions).toMatchObject([
+      { name: 'individual', title: 'Individual', oldVersion: V1, newVersion },
+    ])
+    await store.submit()
+
+    const sent = await sentConfig(updateApp)
+    expect(sent.version).toBe('2.1.0')
+    expect(sent.entityForms.map((form: EntityForm) => form.version)).toEqual([newVersion, V1])
+    expect(sent.entityForms[0].formHash).toBe(computeFormHash(sent.entityForms[0]))
+  })
+
+  it('bumps when only the metadata of a form changes', async () => {
+    const store = await openEditor(storedForm())
+    store.updateEntityForm(0, { nameField: 'firstName' })
+
+    expect(store.changedFormVersions).toHaveLength(1)
+  })
+
+  it('counts a form saved before versioning as 1.0.0', async () => {
+    const store = await openEditor(storedForm({ version: undefined }))
+    const formio = schema('lastName')
+    store.updateEntityForm(0, { formio })
+
+    expect(store.changedFormVersions).toMatchObject([
+      { oldVersion: '1.0.0', newVersion: versionAfterEdit('1.0.1', { formio }) },
+    ])
+  })
+
+  it('continues from the stored version when a form is imported again', async () => {
+    const store = await openEditor(storedForm())
+    const formio = schema('imported')
+    store.importFromOpenSppSpec({ entityForms: [{ name: 'individual', title: 'Individual', formio }] })
+    store.updateEntityForm(0, { entityType: 'individual' })
+
+    expect(store.changedFormVersions).toMatchObject([
+      { oldVersion: V1, newVersion: versionAfterEdit('1.2.4', { formio }) },
+    ])
+  })
+
+  it('still detects the change after the draft is recovered', async () => {
+    const store = await openEditor(storedForm())
+    const formio = schema('firstName', 'lastName')
+    store.updateEntityForm(0, { formio })
+    await nextTick()
+    store.versionBumpLevel = 'major'
+    await nextTick()
+
+    // Recovering saves the draft again, so a second reload has to work too.
+    await recoverAfterReload()
+    const recovered = await recoverAfterReload()
+
+    expect(recovered.versionBumpLevel).toBe('major')
+    expect(recovered.changedFormVersions).toMatchObject([
+      { oldVersion: V1, newVersion: versionAfterEdit('2.0.0', { formio }) },
+    ])
+    await recovered.submit()
+    expect((await sentConfig(updateApp)).version).toBe('3.0.0')
+  })
+
+  it('leaves versions to the server when a program is copied', async () => {
+    vi.mocked(getApp).mockResolvedValue(storedConfig(storedForm()))
+    const store = useProgramDraftStore()
+    await store.initCopyDraft('demo')
+    store.updateEntityForm(0, { formio: schema('lastName') })
+
+    expect(store.changedFormVersions).toEqual([])
+    expect(await store.submit()).toBe(true)
+    expect((await sentConfig(createApp)).version).toBe('2.0.0')
+  })
+})

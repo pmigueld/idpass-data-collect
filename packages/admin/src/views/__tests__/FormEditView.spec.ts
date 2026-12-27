@@ -198,6 +198,20 @@ describe('FormEditView', () => {
     expect(sent.version).toBe('2.0.1')
   })
 
+  it('bumps a form saved before versioning from 1.0.0, whatever hash is stored with it', async () => {
+    const config = baseConfig()
+    Object.assign(config.entityForms[1], { formHash: 'written-by-something-else' })
+    vi.mocked(getApp).mockResolvedValue(config)
+
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-testid="version-bump-preview"]').exists()).toBe(false)
+
+    wrapper.findComponent({ name: 'FormioBuilder' }).vm.$emit('update:modelValue', { components: [] })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="version-bump-preview"]').text()).toMatch(/^1\.0\.0 → 1\.0\.1\+[0-9a-f]{8}$/)
+  })
+
   it('does not bump version when form schema is unchanged', async () => {
     const config = baseConfig()
     config.entityForms[1] = {

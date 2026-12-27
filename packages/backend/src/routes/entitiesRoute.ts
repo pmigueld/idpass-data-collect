@@ -89,6 +89,7 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
             type: pair.modified.type,
             data: pair.modified.data,
             memberIds: pair.modified.type === "group" ? ((pair.modified as GroupDoc).memberIds ?? []) : undefined,
+            formVersion: pair.modified.formVersion,
             lastUpdated: pair.modified.lastUpdated,
           }))
           .sort((a, b) => new Date(b.lastUpdated).getTime() - new Date(a.lastUpdated).getTime())
@@ -144,6 +145,7 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
           type: pair.modified.type,
           data: pair.modified.data,
           memberIds: pair.modified.type === "group" ? ((pair.modified as GroupDoc).memberIds ?? []) : undefined,
+          formVersion: pair.modified.formVersion,
           lastUpdated: pair.modified.lastUpdated,
         }))
         .slice(0, limitNum);
@@ -173,6 +175,7 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
           entityName: pair.modified.data?.entityName,
           type: pair.modified.type,
           data: pair.modified.data,
+          formVersion: pair.modified.formVersion,
           lastUpdated: pair.modified.lastUpdated,
         }));
         res.json(memberList);
@@ -210,6 +213,7 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
           type: entity.type,
           data: entity.data,
           memberIds: entity.type === "group" ? ((entity as GroupDoc).memberIds ?? []) : undefined,
+          formVersion: entity.formVersion,
           lastUpdated: entity.lastUpdated,
         });
       } catch {

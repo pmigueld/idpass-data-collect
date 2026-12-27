@@ -136,11 +136,18 @@ export function mergeEntityFormHistory(
   existingForms: EntityForm[] | undefined,
   existingHistory: EntityForm[] | undefined,
   incomingHistory: EntityForm[] | undefined,
+  incomingActiveForms?: EntityForm[] | undefined,
 ): EntityForm[] {
+  const activeKeys = new Set<string>(
+    (incomingActiveForms ?? [])
+      .filter((f) => f?.name && f?.version)
+      .map((f) => `${f.name}::${f.version}`),
+  )
   const seen = new Map<string, EntityForm>()
   const add = (form: EntityForm) => {
     if (!form?.name || !form?.version) return
     const key = `${form.name}::${form.version}`
+    if (activeKeys.has(key)) return
     if (!seen.has(key)) {
       seen.set(key, form)
     }

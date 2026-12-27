@@ -115,10 +115,18 @@ export interface StepErrors {
 const STORAGE_KEY = 'program-draft'
 const DRAFT_META_KEY = 'program-draft-meta'
 
+/** What a form was when editing started. Changes and version bumps are measured against it. */
+interface FormBaseline {
+  version: string
+  formHash: string
+}
+
 interface DraftMeta {
   id: string | null
   mode: 'create' | 'edit' | 'copy'
   lastSaved: string
+  baselineForms?: Record<string, FormBaseline>
+  versionBumpLevel?: VersionBumpLevel
 }
 
 const getEmptyDraft = (): ProgramDraft => ({
@@ -166,31 +174,25 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
   const mode = ref<'create' | 'edit' | 'copy'>('create')
   const editingId = ref<string | null>(null)
   const pendingRecovery = ref(false)
-  const baselineFormHashes = ref<Record<string, string>>({})
+  /** Keyed by form name, so a form that is re-imported or re-added keeps its version line. */
+  const baselineForms = ref<Record<string, FormBaseline>>({})
   const versionBumpLevel = ref<VersionBumpLevel>('patch')
 
+  /** Edited forms with the version they will be saved under. `submit` sends exactly these. */
   const changedFormVersions = computed(() => {
     if (mode.value !== 'edit') return []
-    const changes: Array<{ name: string; title: string; oldVersion: string; newVersion: string }> = []
-    for (const form of draft.value.entityForms) {
-      const baseline = baselineFormHashes.value[form.name]
-      if (!baseline || !form.formio || typeof form.formio !== 'object') continue
-      const currentHash = computeFormHash({
-        formio: form.formio as object,
-        entityType: form.entityType || undefined,
-        dependsOn: form.dependsOn || undefined,
-        nameField: form.nameField || undefined,
-      })
-      if (currentHash !== baseline) {
-        changes.push({
-          name: form.name,
-          title: form.title || form.name,
-          oldVersion: form.version || 'initial',
-          newVersion: bumpFormVersion(form.version, currentHash, versionBumpLevel.value),
-        })
+    return draft.value.entityForms.flatMap((form) => {
+      const baseline = baselineForms.value[form.name]
+      const formHash = computeFormHash(form)
+      if (!baseline || formHash === baseline.formHash) return []
+      return {
+        name: form.name,
+        title: form.title || form.name,
+        oldVersion: baseline.version,
+        newVersion: bumpFormVersion(baseline.version, formHash, versionBumpLevel.value),
+        formHash,
       }
-    }
-    return changes
+    })
   })
 
   // Computed
@@ -223,7 +225,7 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
 
   // Watchers for auto-save
   watch(
-    draft,
+    [draft, versionBumpLevel],
     () => {
       isDirty.value = true
       if (pendingRecovery.value) return
@@ -240,6 +242,8 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
         id: editingId.value,
         mode: mode.value,
         lastSaved: new Date().toISOString(),
+        baselineForms: baselineForms.value,
+        versionBumpLevel: versionBumpLevel.value,
       }
       localStorage.setItem(DRAFT_META_KEY, JSON.stringify(meta))
       lastSavedAt.value = new Date()
@@ -258,6 +262,8 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
         editingId.value = meta.id
         mode.value = meta.mode
         lastSavedAt.value = new Date(meta.lastSaved)
+        baselineForms.value = meta.baselineForms ?? {}
+        versionBumpLevel.value = meta.versionBumpLevel ?? 'patch'
         isDirty.value = false
         pendingRecovery.value = false
         return true
@@ -287,7 +293,7 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
     errors.value = getEmptyErrors()
     mode.value = 'create'
     editingId.value = null
-    baselineFormHashes.value = {}
+    baselineForms.value = {}
     versionBumpLevel.value = 'patch'
     isDirty.value = false
     if (clearStorage) {
@@ -347,20 +353,14 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
       errors.value = getEmptyErrors()
       mode.value = 'edit'
       editingId.value = id
-      const hashes: Record<string, string> = {}
-      for (const f of draft.value.entityForms) {
-        if (f.name && f.formio && typeof f.formio === 'object') {
-          hashes[f.name] =
-            f.formHash ||
-            computeFormHash({
-              formio: f.formio as object,
-              entityType: f.entityType || undefined,
-              dependsOn: f.dependsOn || undefined,
-              nameField: f.nameField || undefined,
-            })
-        }
-      }
-      baselineFormHashes.value = hashes
+      // Hash the loaded definitions rather than trusting a stored hash, so an untouched form never
+      // counts as changed. Forms saved before versioning count as 1.0.0.
+      baselineForms.value = Object.fromEntries(
+        draft.value.entityForms.map((form) => [
+          form.name,
+          { version: form.version || '1.0.0', formHash: computeFormHash(form) },
+        ]),
+      )
       versionBumpLevel.value = 'patch'
       isDirty.value = false
       saveDraftToStorage()
@@ -408,7 +408,7 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
       errors.value = getEmptyErrors()
       mode.value = 'copy'
       editingId.value = null
-      baselineFormHashes.value = {}
+      baselineForms.value = {}
       versionBumpLevel.value = 'patch'
       isDirty.value = false
       saveDraftToStorage()
@@ -679,29 +679,23 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
 
     isSaving.value = true
     try {
-      let anyFormChanged = false
+      const changedForms = new Map(changedFormVersions.value.map((change) => [change.name, change]))
       const serializedForms = draft.value.entityForms.map((form) => {
-        const { nameField, ...rest } = form
+        const { nameField, dependsOn, ...rest } = form
         const withId: Record<string, unknown> = { id: form.name, ...rest }
-        if (mode.value === 'edit' && form.formio && typeof form.formio === 'object') {
-          const baseline = baselineFormHashes.value[form.name]
-          const currentHash = computeFormHash({
-            formio: form.formio as object,
-            entityType: form.entityType || undefined,
-            dependsOn: form.dependsOn || undefined,
-            nameField: form.nameField || undefined,
-          })
-          if (baseline && currentHash !== baseline) {
-            anyFormChanged = true
-            withId.version = bumpFormVersion(form.version, currentHash, versionBumpLevel.value)
-            withId.formHash = currentHash
-          }
+        if (dependsOn) {
+          withId.dependsOn = dependsOn
+        }
+        const change = changedForms.get(form.name)
+        if (change) {
+          withId.version = change.newVersion
+          withId.formHash = change.formHash
         }
         return nameField ? { ...withId, nameField } : withId
       })
 
       const nextVersion =
-        mode.value === 'edit' && anyFormChanged
+        changedForms.size > 0
           ? bumpSemver(draft.value.version, versionBumpLevel.value)
           : draft.value.version
 

@@ -23,9 +23,13 @@ import fs from "fs/promises";
 import jwt from "jsonwebtoken";
 import { createAppConfigRoutes } from "../appConfigRoutes";
 import { errorHandler } from "../../middlewares/errorHandlers";
-import { AppConfig, AppConfigStore, AppInstanceStore, Role } from "../../types";
+import { AppConfig, AppConfigStore, AppInstanceStore, EntityForm, Role } from "../../types";
+import { FORM_VERSION_MAX_LENGTH } from "../../utils/entityFormVersions";
 import { bumpFormVersion, computeFormHash } from "@idpass/data-collect-core";
 import { getPublicArtifactPaths } from "../../utils/publicArtifacts";
+
+// Every save also draws a QR image. That is slow, and these tests only read the published JSON.
+jest.mock("qrcode", () => ({ toFile: async () => undefined }));
 
 function makeAdminToken(): string {
   const secret = process.env.JWT_SECRET || "test-jwt-secret-for-unit-tests";
@@ -74,11 +78,50 @@ function createMockAppInstanceStore(): AppInstanceStore {
   };
 }
 
+const PROGRAM_ID = "prog";
+
+/** A form whose definition is identified by its field keys. */
+const makeForm = (name: string, fields: string[], extra: Partial<EntityForm> = {}): EntityForm => ({
+  id: name,
+  name,
+  title: name,
+  entityType: "individual",
+  formio: { components: fields.map((key) => ({ key, type: "textfield" })) },
+  ...extra,
+});
+
+/** The form saved under the next patch version of `previous`. */
+const bumpFrom = (previous: EntityForm, form: EntityForm): EntityForm => ({
+  ...form,
+  version: bumpFormVersion(previous.version, computeFormHash(form)),
+});
+
+const versionsOf = (forms: EntityForm[] | null | undefined) => (forms ?? []).map((form) => form.version);
+
 describe("Form config versioning routes", () => {
   const token = makeAdminToken();
   let store: AppConfigStore;
   let app: express.Express;
-  const createdArtifactIds: string[] = [];
+  const createdArtifactIds = new Set<string>();
+
+  const send = async (method: "post" | "put", config: Record<string, unknown>) => {
+    const agent = request(app);
+    const response = await (method === "post" ? agent.post("/api/apps") : agent.put(`/api/apps/${PROGRAM_ID}`))
+      .set("Authorization", `Bearer ${token}`)
+      .attach("config", Buffer.from(JSON.stringify({ id: PROGRAM_ID, name: "Program", ...config })), {
+        filename: "config.json",
+        contentType: "application/json",
+      });
+    if (response.body.artifactId) createdArtifactIds.add(response.body.artifactId);
+    return response;
+  };
+
+  /** Creates the program and returns its forms as stored. */
+  const createProgram = async (...forms: EntityForm[]): Promise<EntityForm[]> => {
+    const response = await send("post", { entityForms: forms });
+    expect(response.status).toBe(200);
+    return (await store.getConfig(PROGRAM_ID)).entityForms!;
+  };
 
   beforeEach(() => {
     store = createInMemoryAppConfigStore();
@@ -96,93 +139,182 @@ describe("Form config versioning routes", () => {
     }
   });
 
-  test("POST /api/apps initializes formHash and version, PUT rejects unbumped change and archives bumped change", async () => {
-    const v1Form = {
-      id: "individual",
-      name: "individual",
-      title: "Individual",
-      entityType: "individual" as const,
-      formio: { components: [{ key: "firstName", type: "textfield" }] },
-    };
+  describe("changing a form", () => {
+    test("a new program gets a version and a hash derived from each definition", async () => {
+      const form = makeForm("individual", ["firstName"]);
 
-    const initialConfig = {
-      id: "prog-v1",
-      name: "Program V1",
-      version: "1.0.0",
-      entityForms: [v1Form],
-    };
+      const [stored] = await createProgram({ ...form, formHash: "not-the-real-hash" });
 
-    const postRes = await request(app)
-      .post("/api/apps")
-      .set("Authorization", `Bearer ${token}`)
-      .attach("config", Buffer.from(JSON.stringify(initialConfig)), {
-        filename: "config.json",
-        contentType: "application/json",
+      expect(stored.formHash).toBe(computeFormHash(form));
+      expect(stored.version).toBe(`1.0.0+${computeFormHash(form).slice(0, 8)}`);
+    });
+
+    test.each([
+      ["keeps its version", (v1: EntityForm) => v1.version],
+      ["omits its version", () => undefined],
+    ])("PUT rejects a changed form that %s", async (_label, versionFor) => {
+      const [v1] = await createProgram(makeForm("individual", ["firstName"]));
+
+      const response = await send("put", {
+        entityForms: [makeForm("individual", ["firstName", "lastName"], { version: versionFor(v1) })],
       });
 
-    expect(postRes.status).toBe(200);
-    if (postRes.body.artifactId) createdArtifactIds.push(postRes.body.artifactId);
+      expect(response.status).toBe(400);
+      expect(response.body.error).toBe("Form 'individual' changed without bumping version");
+      expect((await store.getConfig(PROGRAM_ID)).entityForms).toEqual([v1]);
+    });
 
-    const savedV1 = await store.getConfig("prog-v1");
-    const expectedHash1 = computeFormHash(v1Form);
-    expect(savedV1.entityForms?.[0].formHash).toBe(expectedHash1);
-    expect(savedV1.entityForms?.[0].version).toBe(`1.0.0+${expectedHash1.slice(0, 8)}`);
+    test("PUT archives the version that a bumped form replaces and publishes it", async () => {
+      const [v1] = await createProgram(makeForm("individual", ["firstName"]));
+      const v2 = bumpFrom(v1, makeForm("individual", ["firstName", "lastName"]));
 
-    // Attempt PUT with modified form schema but SAME version -> 400
-    const v2FormUnbumped = {
-      ...savedV1.entityForms![0],
-      formio: {
-        components: [
-          { key: "firstName", type: "textfield" },
-          { key: "lastName", type: "textfield" },
-        ],
-      },
-    };
+      expect((await send("put", { entityForms: [v2] })).status).toBe(200);
 
-    const unbumpedRes = await request(app)
-      .put("/api/apps/prog-v1")
-      .set("Authorization", `Bearer ${token}`)
-      .attach("config", Buffer.from(JSON.stringify({ ...savedV1, entityForms: [v2FormUnbumped] })), {
-        filename: "config.json",
-        contentType: "application/json",
+      const saved = await store.getConfig(PROGRAM_ID);
+      expect(versionsOf(saved.entityForms)).toEqual([v2.version]);
+      expect(saved.entityFormHistory).toEqual([{ ...v1, archivedAt: expect.any(String) }]);
+
+      const { jsonPath } = getPublicArtifactPaths(saved.artifactId!);
+      const artifact = JSON.parse(await fs.readFile(jsonPath, "utf-8"));
+      expect(versionsOf(artifact.entityFormHistory)).toEqual([v1.version]);
+    });
+
+    test("PUT leaves an unchanged form alone, with or without its version", async () => {
+      const [v1] = await createProgram(makeForm("individual", ["firstName"]));
+
+      expect((await send("put", { entityForms: [v1] })).status).toBe(200);
+      expect((await send("put", { entityForms: [makeForm("individual", ["firstName"])] })).status).toBe(200);
+
+      const saved = await store.getConfig(PROGRAM_ID);
+      expect(versionsOf(saved.entityForms)).toEqual([v1.version]);
+      expect(saved.entityFormHistory).toBeUndefined();
+    });
+
+    test("PUT without forms keeps the stored forms and their history", async () => {
+      const [v1] = await createProgram(makeForm("individual", ["firstName"]));
+      const v2 = bumpFrom(v1, makeForm("individual", ["firstName", "lastName"]));
+      await send("put", { entityForms: [v2] });
+
+      expect((await send("put", { description: "Only the description changed" })).status).toBe(200);
+
+      const saved = await store.getConfig(PROGRAM_ID);
+      expect(versionsOf(saved.entityForms)).toEqual([v2.version]);
+      expect(versionsOf(saved.entityFormHistory)).toEqual([v1.version]);
+    });
+
+    test("a form stored before versioning is archived as 1.0.0", async () => {
+      const legacy = makeForm("individual", ["firstName"]);
+      await store.saveConfig({ id: PROGRAM_ID, name: "Program", entityForms: [legacy] } as AppConfig);
+      const edited = bumpFrom({ ...legacy, version: "1.0.0" }, makeForm("individual", ["lastName"]));
+
+      expect((await send("put", { entityForms: [edited] })).status).toBe(200);
+
+      const saved = await store.getConfig(PROGRAM_ID);
+      expect(edited.version).toMatch(/^1\.0\.1\+[0-9a-f]{8}$/);
+      expect(versionsOf(saved.entityForms)).toEqual([edited.version]);
+      expect(versionsOf(saved.entityFormHistory)).toEqual([`1.0.0+${computeFormHash(legacy).slice(0, 8)}`]);
+    });
+  });
+
+  describe("history integrity", () => {
+    test("PUT rejects an archived version for a different definition", async () => {
+      const [v1] = await createProgram(makeForm("individual", ["firstName"]));
+      const v2 = bumpFrom(v1, makeForm("individual", ["firstName", "lastName"]));
+      await send("put", { entityForms: [v2] });
+
+      const response = await send("put", {
+        entityForms: [makeForm("individual", ["somethingElse"], { version: v1.version })],
       });
 
-    expect(unbumpedRes.status).toBe(400);
-    expect(unbumpedRes.body.error).toContain("Form 'individual' changed without bumping version");
+      expect(response.status).toBe(400);
+      expect(response.body.error).toContain(`version '${v1.version}' already exists in history`);
+      expect(versionsOf((await store.getConfig(PROGRAM_ID)).entityForms)).toEqual([v2.version]);
+    });
 
-    // Now PUT with bumped version -> 200 and old form archived into entityFormHistory
-    const expectedHash2 = computeFormHash(v2FormUnbumped);
-    const v2Version = bumpFormVersion(savedV1.entityForms![0].version, expectedHash2, "patch");
-    const v2FormBumped = {
-      ...v2FormUnbumped,
-      version: v2Version,
-      formHash: expectedHash2,
-    };
+    test("PUT accepts going back to an archived version with its own definition", async () => {
+      const [v1] = await createProgram(makeForm("individual", ["firstName"]));
+      const v2 = bumpFrom(v1, makeForm("individual", ["firstName", "lastName"]));
+      await send("put", { entityForms: [v2] });
 
-    const bumpedRes = await request(app)
-      .put("/api/apps/prog-v1")
-      .set("Authorization", `Bearer ${token}`)
-      .attach(
-        "config",
-        Buffer.from(JSON.stringify({ ...savedV1, version: "1.0.1", entityForms: [v2FormBumped] })),
-        {
-          filename: "config.json",
-          contentType: "application/json",
-        },
+      expect((await send("put", { entityForms: [v1] })).status).toBe(200);
+
+      const saved = await store.getConfig(PROGRAM_ID);
+      expect(versionsOf(saved.entityForms)).toEqual([v1.version]);
+      expect(versionsOf(saved.entityFormHistory)).toEqual([v2.version]);
+    });
+
+    test("history sent by a client cannot replace what the server archives", async () => {
+      const [v1] = await createProgram(makeForm("individual", ["firstName"]));
+      const v2 = bumpFrom(v1, makeForm("individual", ["firstName", "lastName"]));
+      const forged = { ...makeForm("individual", ["forged"]), version: v1.version, formHash: v1.formHash };
+
+      expect((await send("put", { entityForms: [v2], entityFormHistory: [forged] })).status).toBe(200);
+
+      const saved = await store.getConfig(PROGRAM_ID);
+      expect(saved.entityFormHistory).toHaveLength(1);
+      expect(saved.entityFormHistory![0].formio).toEqual(v1.formio);
+    });
+
+    test("an imported program keeps the history it brings, with recomputed hashes", async () => {
+      const old = makeForm("individual", ["firstName"], { version: "1.0.0", formHash: "stale" });
+
+      const response = await send("post", {
+        entityForms: [makeForm("individual", ["lastName"], { version: "2.0.0" })],
+        entityFormHistory: [old],
+      });
+
+      expect(response.status).toBe(200);
+      const saved = await store.getConfig(PROGRAM_ID);
+      expect(versionsOf(saved.entityForms)).toEqual(["2.0.0"]);
+      expect(saved.entityFormHistory).toEqual([{ ...old, formHash: computeFormHash(old) }]);
+    });
+
+    test("a removed form is archived, and adding it back restores its version", async () => {
+      const [individual, visit] = await createProgram(
+        makeForm("individual", ["firstName"]),
+        makeForm("visit", ["date"]),
       );
 
-    expect(bumpedRes.status).toBe(200);
+      expect((await send("put", { entityForms: [individual] })).status).toBe(200);
+      const removed = await store.getConfig(PROGRAM_ID);
+      expect(versionsOf(removed.entityForms)).toEqual([individual.version]);
+      expect(removed.entityFormHistory!.map((form) => form.name)).toEqual(["visit"]);
 
-    const savedV2 = await store.getConfig("prog-v1");
-    expect(savedV2.entityForms?.[0].version).toBe(v2Version);
-    expect(savedV2.entityFormHistory).toHaveLength(1);
-    expect(savedV2.entityFormHistory?.[0].version).toBe(savedV1.entityForms?.[0].version);
-    expect(savedV2.entityFormHistory?.[0].formHash).toBe(expectedHash1);
+      expect((await send("put", { entityForms: [individual, visit] })).status).toBe(200);
+      const restored = await store.getConfig(PROGRAM_ID);
+      expect(versionsOf(restored.entityForms)).toEqual([individual.version, visit.version]);
+      expect(restored.entityFormHistory).toBeUndefined();
+    });
+  });
 
-    // Public artifact includes entityFormHistory
-    const { jsonPath } = getPublicArtifactPaths(savedV2.artifactId!);
-    const artifactJson = JSON.parse(await fs.readFile(jsonPath, "utf-8"));
-    expect(artifactJson.entityFormHistory).toHaveLength(1);
-    expect(artifactJson.entityFormHistory[0].version).toBe(savedV1.entityForms?.[0].version);
+  describe("uploading over an existing program", () => {
+    test("POST keeps the history and gives a changed form the next version", async () => {
+      const [v1] = await createProgram(makeForm("individual", ["firstName"]));
+      const changed = makeForm("individual", ["firstName", "lastName"]);
+
+      // The second identical upload must not create another version.
+      for (let upload = 0; upload < 2; upload++) {
+        expect((await send("post", { entityForms: [changed] })).status).toBe(200);
+        const saved = await store.getConfig(PROGRAM_ID);
+        expect(versionsOf(saved.entityForms)).toEqual([bumpFrom(v1, changed).version]);
+        expect(versionsOf(saved.entityFormHistory)).toEqual([v1.version]);
+      }
+    });
+  });
+
+  describe("input limits", () => {
+    const form = makeForm("individual", ["firstName"]);
+    const tooLong = "1".repeat(FORM_VERSION_MAX_LENGTH + 1);
+
+    test.each([
+      ["a blank history version", { entityForms: [form], entityFormHistory: [{ ...form, version: " ", formHash: "x" }] }],
+      ["an overlong history version", { entityForms: [form], entityFormHistory: [{ ...form, version: tooLong, formHash: "x" }] }],
+      ["an overlong form version", { entityForms: [{ ...form, version: tooLong }] }],
+    ])("POST rejects %s", async (_label, config) => {
+      const response = await send("post", config);
+
+      expect(response.status).toBe(400);
+      await expect(store.getConfig(PROGRAM_ID)).rejects.toThrow("not found");
+    });
   });
 });

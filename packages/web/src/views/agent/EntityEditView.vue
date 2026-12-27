@@ -95,15 +95,15 @@ const hasNewerFormVersion = computed(() => {
 
 // Use FormClassifier to derive the correct update event type
 const updateFormType = computed(() => {
-  if (!entity.value?.entityName || !tenantStore.currentConfig?.entityForms) {
-    // Fallback based on entity type
+  const entityName = entity.value?.entityName;
+  const forms = (tenantStore.currentConfig?.entityForms ?? []) as FormDefinition[];
+  if (!entityName || !forms.some((form) => form.name === entityName)) {
+    // No active form says what this entity is (its form may have been removed), so its own type does.
     if (entity.value?.type === "group") return "update-group";
     if (entity.value?.type === "record") return "update-record";
     return "update-individual";
   }
-  const forms = tenantStore.currentConfig.entityForms as FormDefinition[];
-  const classification = FormClassifier.classifyForm(entity.value.entityName, forms);
-  return classification.updateEventType;
+  return FormClassifier.classifyForm(entityName, forms).updateEventType;
 });
 
 async function handleFormSubmit(data: Record<string, unknown>) {

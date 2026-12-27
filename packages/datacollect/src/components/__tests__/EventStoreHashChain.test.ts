@@ -190,6 +190,35 @@ describeIfPostgres("EventStore hash chain round-trip", () => {
     await adapter2.closeConnection();
   });
 
+  test("a stored form version is covered by the hash chain", async () => {
+    const adapter = new PostgresEventStorageAdapter(getConnectionString(), tenantId);
+    const store = new EventStoreImpl(adapter);
+    await store.initialize();
+    await store.saveEvent({
+      guid: "evt-form-version",
+      entityGuid: "entity-form-version",
+      type: "create-individual",
+      data: { name: "Alice" },
+      timestamp: "2025-03-02T12:00:00.000Z",
+      userId: "admin",
+      syncLevel: SyncLevel.REMOTE,
+      formVersion: "1.0.0+aaaa1111",
+    });
+    expect(await store.verifyHashChain()).toBe(true);
+
+    const client = new Client({ connectionString: getConnectionString() });
+    await client.connect();
+    await client.query("UPDATE events SET form_version = $1 WHERE guid = $2 AND tenant_id = $3", [
+      "9.9.9+ffffffff",
+      "evt-form-version",
+      tenantId,
+    ]);
+    await client.end();
+
+    expect(await store.verifyHashChain()).toBe(false);
+    await adapter.closeConnection();
+  });
+
   test("events with identical timestamps maintain insertion-order hash chain", async () => {
     // Reproduces the exact production failure: events with the same timestamp
     // but different GUIDs are saved in a specific order. When read back, they must
