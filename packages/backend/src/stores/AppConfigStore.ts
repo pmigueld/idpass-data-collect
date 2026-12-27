@@ -30,6 +30,8 @@ type DrizzleDb = NodePgDatabase<Record<string, never>>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AppConfigRow = Record<string, any>;
 
+const generateArtifactId = (): string => randomBytes(16).toString("hex");
+
 /**
  * Maps a Drizzle row result to an AppConfig object.
  * Preserves null values from the database for backwards compatibility with existing tests.
@@ -157,54 +159,54 @@ export class AppConfigStoreImpl implements AppConfigStore {
 
   async saveConfig(config: AppConfig): Promise<void> {
     try {
-      const artifactId = await this.ensureArtifactId(config.id, config.artifactId);
-      const values = {
-        id: config.id,
-        artifactId,
-        name: config.name,
-        description: config.description ?? null,
-        version: config.version ?? null,
-        url: config.url ?? null,
-        entityForms: JSON.stringify(config.entityForms ?? []),
-        entityFormHistory: config.entityFormHistory ? JSON.stringify(config.entityFormHistory) : null,
-        entityData: JSON.stringify(config.entityData ?? []),
-        externalSync: config.externalSync ?? null,
-        authConfigs: JSON.stringify(config.authConfigs ?? []),
-        selfService: config.selfService ? JSON.stringify(config.selfService) : null,
-        syncScope: config.syncScope ?? null,
-        programs: config.programs ? JSON.stringify(config.programs) : null,
-        syncServerUrl: config.syncServerUrl ?? null,
-        claim169: config.claim169 ? JSON.stringify(config.claim169) : null,
-        inji: config.inji ? JSON.stringify(config.inji) : null,
-      };
-      await this.db
-        .insert(appConfigs)
-        .values(values)
-        .onConflictDoUpdate({
-          target: appConfigs.id,
-          set: {
-            artifactId,
-            name: config.name,
-            description: config.description ?? null,
-            version: config.version ?? null,
-            url: config.url ?? null,
-            entityForms: JSON.stringify(config.entityForms),
-            entityFormHistory: config.entityFormHistory ? JSON.stringify(config.entityFormHistory) : null,
-            entityData: JSON.stringify(config.entityData),
-            externalSync: config.externalSync ?? null,
-            authConfigs: JSON.stringify(config.authConfigs ?? []),
-            selfService: config.selfService ? JSON.stringify(config.selfService) : null,
-            syncScope: config.syncScope ?? null,
-            programs: config.programs ? JSON.stringify(config.programs) : null,
-            syncServerUrl: config.syncServerUrl ?? null,
-            claim169: config.claim169 ? JSON.stringify(config.claim169) : null,
-            inji: config.inji ? JSON.stringify(config.inji) : null,
-            archivedAt: null,
-          },
-        });
+      await this.writeConfig(this.db, config);
     } catch (error) {
       throw new Error(`Failed to save config: ${error}`);
     }
+  }
+
+  async updateConfig(id: string, update: (stored: AppConfig | null) => AppConfig): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      // The row lock covers a stored config. The advisory lock also covers an id that has no row yet.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('app_configs'), hashtext(${id}))`);
+      const [row] = await tx.select().from(appConfigs).where(eq(appConfigs.id, id)).for("update");
+      const stored = row ? mapRowToAppConfig(row, row.artifactId || generateArtifactId()) : null;
+      await this.writeConfig(tx, update(stored));
+    });
+  }
+
+  private async writeConfig(db: Pick<DrizzleDb, "insert">, config: AppConfig): Promise<void> {
+    const values = {
+      artifactId: config.artifactId?.trim() ? config.artifactId : generateArtifactId(),
+      name: config.name,
+      description: config.description ?? null,
+      version: config.version ?? null,
+      url: config.url ?? null,
+      entityForms: JSON.stringify(config.entityForms ?? []),
+      entityFormHistory: config.entityFormHistory ? JSON.stringify(config.entityFormHistory) : null,
+      entityData: JSON.stringify(config.entityData ?? []),
+      externalSync: config.externalSync ?? null,
+      authConfigs: JSON.stringify(config.authConfigs ?? []),
+      selfService: config.selfService ? JSON.stringify(config.selfService) : null,
+      syncScope: config.syncScope ?? null,
+      programs: config.programs ? JSON.stringify(config.programs) : null,
+      syncServerUrl: config.syncServerUrl ?? null,
+      claim169: config.claim169 ? JSON.stringify(config.claim169) : null,
+      inji: config.inji ? JSON.stringify(config.inji) : null,
+    };
+    await db
+      .insert(appConfigs)
+      .values({ id: config.id, ...values })
+      .onConflictDoUpdate({
+        target: appConfigs.id,
+        set: {
+          ...values,
+          // Undefined leaves the column alone, so a config that omits these keeps the stored ones.
+          entityForms: JSON.stringify(config.entityForms),
+          entityData: JSON.stringify(config.entityData),
+          archivedAt: null,
+        },
+      });
   }
 
   async archiveConfig(id: string): Promise<void> {
@@ -258,7 +260,7 @@ export class AppConfigStoreImpl implements AppConfigStore {
       return artifactId;
     }
 
-    const generated = randomBytes(16).toString("hex");
+    const generated = generateArtifactId();
     await this.db
       .update(appConfigs)
       .set({ artifactId: generated })

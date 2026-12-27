@@ -55,6 +55,9 @@ function createInMemoryAppConfigStore(): AppConfigStore {
     saveConfig: async (config: AppConfig) => {
       configs.set(config.id, JSON.parse(JSON.stringify(config)));
     },
+    updateConfig: async (id, update) => {
+      configs.set(id, JSON.parse(JSON.stringify(update(configs.get(id) ?? null))));
+    },
     archiveConfig: async () => undefined,
     restoreConfig: async () => undefined,
     deleteConfig: async (id: string) => {
@@ -299,6 +302,49 @@ describe("Form config versioning routes", () => {
         expect(versionsOf(saved.entityForms)).toEqual([bumpFrom(v1, changed).version]);
         expect(versionsOf(saved.entityFormHistory)).toEqual([v1.version]);
       }
+    });
+  });
+
+  describe("what an upload says about versions it assigned", () => {
+    const v1Form = makeForm("individual", ["firstName"]);
+    const changed = makeForm("individual", ["firstName", "lastName"]);
+    const added = makeForm("visit", ["date"]);
+
+    test("a new program lists its first versions without a warning", async () => {
+      const response = await send("post", { version: "1.0.0", entityForms: [v1Form] });
+
+      const [stored] = (await store.getConfig(PROGRAM_ID)).entityForms!;
+      expect(response.body.assignedFormVersions).toEqual([{ name: "individual", version: stored.version }]);
+      expect(response.body.warnings).toBeUndefined();
+    });
+
+    test.each([
+      ["the same", "1.0.0", true],
+      ["a lower", "0.9.0", true],
+      ["a higher", "1.0.1", false],
+    ])("changed forms with %s program version", async (_label, version, warns) => {
+      await send("post", { version: "1.0.0", entityForms: [v1Form] });
+      const previousVersion = (await store.getConfig(PROGRAM_ID)).entityForms![0].version;
+
+      const response = await send("post", { version, entityForms: [changed, added] });
+
+      const [individual, visit] = (await store.getConfig(PROGRAM_ID)).entityForms!;
+      expect(response.body.assignedFormVersions).toEqual([
+        { name: "individual", version: individual.version, previousVersion },
+        { name: "visit", version: visit.version },
+      ]);
+      expect(response.body.warnings ?? []).toEqual(
+        warns ? [expect.stringContaining(`program version ${version} is not newer`)] : [],
+      );
+    });
+
+    test("an unchanged upload assigns nothing", async () => {
+      await send("post", { version: "1.0.0", entityForms: [v1Form] });
+
+      const response = await send("post", { version: "1.0.0", entityForms: [v1Form] });
+
+      expect(response.body).not.toHaveProperty("assignedFormVersions");
+      expect(response.body).not.toHaveProperty("warnings");
     });
   });
 

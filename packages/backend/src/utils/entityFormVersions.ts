@@ -27,6 +27,17 @@ import type { AppConfig, EntityForm, EntityFormHistoryEntry } from "../types";
 export const FORM_VERSION_MAX_LENGTH = 128;
 
 type ProgramForms = Pick<AppConfig, "entityForms" | "entityFormHistory">;
+
+/** A form version the server chose because the upload did not bring a usable one. */
+export interface AssignedFormVersion {
+  name: string;
+  version: string;
+  /** The version it replaces. Missing for a form that is new to the program. */
+  previousVersion?: string;
+}
+
+/** The forms of a save were refused. The message says which form and why. */
+export class FormVersionError extends Error {}
 type VersionedForm = EntityForm & { version: string; formHash: string };
 
 const keyOf = (form: { name: string; version: string }): string => JSON.stringify([form.name, form.version]);
@@ -51,12 +62,13 @@ function withVersion<T extends EntityForm>(form: T): T & { version: string; form
  * @param onMissingBump What to do with a changed form that does not bring a new version: `"reject"` it,
  *   for clients that manage versions, or `"assign"` the next version, for whole-program uploads such
  *   as seed files and imported configs, which usually carry none.
+ * @throws {FormVersionError} When a form is rejected.
  */
 export function reconcileEntityForms(
   stored: ProgramForms | null,
   incoming: ProgramForms,
   onMissingBump: "reject" | "assign",
-): ProgramForms | { error: string } {
+): { forms: ProgramForms; assigned: AssignedFormVersion[] } {
   const current = (stored?.entityForms ?? []).map(withVersion);
   const archived = (stored?.entityFormHistory ?? []).map(withVersion);
   const storedKeys = new Set([...archived, ...current].map(keyOf));
@@ -66,6 +78,7 @@ export function reconcileEntityForms(
 
   const knownHashes = new Map([...imported, ...archived, ...current].map((form) => [keyOf(form), form.formHash]));
   const active: VersionedForm[] = [];
+  const assigned: AssignedFormVersion[] = [];
 
   for (const form of incoming.entityForms ?? stored?.entityForms ?? []) {
     const formHash = computeFormHash(form);
@@ -79,16 +92,18 @@ export function reconcileEntityForms(
     const needsNewVersion = version ? knownHash !== undefined && knownHash !== formHash : previous !== undefined;
     if (needsNewVersion) {
       if (onMissingBump === "reject") {
-        return {
-          error:
-            !version || version === previous?.version
-              ? `Form '${form.name}' changed without bumping version`
-              : `Form '${form.name}' version '${version}' already exists in history with a different definition`,
-        };
+        throw new FormVersionError(
+          !version || version === previous?.version
+            ? `Form '${form.name}' changed without bumping version`
+            : `Form '${form.name}' version '${version}' already exists in history with a different definition`,
+        );
       }
       version = undefined;
     }
-    version ??= bumpFormVersion(previous?.version ?? claimed, formHash);
+    if (!version) {
+      version = bumpFormVersion(previous?.version ?? claimed, formHash);
+      assigned.push({ name: form.name, version, ...(previous && { previousVersion: previous.version }) });
+    }
 
     knownHashes.set(keyOf({ name: form.name, version }), formHash);
     active.push({ ...form, formHash, version });
@@ -105,5 +120,8 @@ export function reconcileEntityForms(
     }
   }
 
-  return { entityForms: active, entityFormHistory: history.size > 0 ? [...history.values()] : undefined };
+  return {
+    forms: { entityForms: active, entityFormHistory: history.size > 0 ? [...history.values()] : undefined },
+    assigned,
+  };
 }

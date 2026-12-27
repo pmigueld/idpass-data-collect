@@ -781,6 +781,24 @@ paths:
                 properties:
                   status: { type: string, example: success }
                   artifactId: { type: string }
+                  assignedFormVersions:
+                    type: array
+                    description: Versions the server gave to forms that came without a usable one
+                    items:
+                      type: object
+                      required: [name, version]
+                      properties:
+                        name: { type: string }
+                        version: { type: string, example: 1.0.1+a1b2c3d4 }
+                        previousVersion:
+                          type: string
+                          description: The version it replaces. Absent for a form that is new to the program.
+                  warnings:
+                    type: array
+                    description: |
+                      The config was saved, but something needs attention. For example, its forms changed
+                      while its program `version` did not go up, so devices will not accept the update.
+                    items: { type: string }
         '400':
           description: Missing file or invalid config schema
         '403':
