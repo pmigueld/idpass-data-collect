@@ -300,6 +300,20 @@ export type { FaultRule } from "./testing/StorageFaultInjector";
 
 // Utility functions
 export { normalizeLegacyRelationField, normalizeLegacyRelationFields } from "./utils/normalizeLegacyRelationFields";
+export {
+  sha256Hex,
+  canonicalizeJson,
+  computeFormHash,
+  bumpSemver,
+  bumpFormVersion,
+  isNewerProgramVersion,
+  resolveEntityForm,
+} from "./utils/formVersioning";
+export type {
+  VersionableEntityForm,
+  ArchivedEntityForm,
+  VersionBumpLevel,
+} from "./utils/formVersioning";
 
 // Logging
 export { createLogger } from "./utils/logger";

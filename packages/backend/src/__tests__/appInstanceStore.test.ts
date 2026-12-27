@@ -41,6 +41,7 @@ function buildConfigStore(config: AppConfig): AppConfigStore {
     getConfig: jest.fn().mockResolvedValue(config),
     getConfigByArtifactId: jest.fn(),
     saveConfig: jest.fn(),
+    updateConfig: jest.fn(),
     archiveConfig: jest.fn(),
     restoreConfig: jest.fn(),
     deleteConfig: jest.fn(),

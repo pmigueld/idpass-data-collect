@@ -151,6 +151,9 @@ export async function generatePublicArtifacts(baseUrl: string, appConfig: AppCon
   const { jsonPath, qrPath } = getPublicArtifactPaths(appConfig.artifactId);
 
   const publicConfig = redactConfigForPublicArtifact(appConfig);
+  if (!publicConfig.entityFormHistory) {
+    publicConfig.entityFormHistory = [];
+  }
   set(publicConfig, "syncServerUrl", baseUrl);
   // The public artifact is served unauthenticated for QR onboarding. entityData
   // holds seeded beneficiary records (names, national IDs, dates of birth) which

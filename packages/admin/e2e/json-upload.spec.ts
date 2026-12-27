@@ -142,6 +142,30 @@ test.describe('JSON Config Upload', () => {
     await expect(page.locator('.v-snackbar')).toContainText('imported successfully')
   })
 
+  test('should show what the server warns about after an import', async ({ page }) => {
+    await loginAndMockApis(page)
+    const filePath = writeTmpJson('same-version.json', { id: 'demo', name: 'Demo', version: '1.0.0', entityForms: [] })
+    const warning = 'Devices that already have this program will not accept the update until you raise its version.'
+    await page.route('**/api/apps', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          status: 'success',
+          artifactId: 'new-artifact-id',
+          assignedFormVersions: [{ name: 'person', previousVersion: '1.0.0+aaaa1111', version: '1.0.1+bbbb2222' }],
+          warnings: [warning],
+        }),
+      }),
+    )
+
+    await page.locator('.v-btn.v-btn--icon:has(.mdi-upload)').click()
+    await page.locator('input[type="file"]').setInputFiles(filePath)
+    await page.locator('.v-dialog .v-btn:has-text("Import")').click()
+
+    await expect(page.locator('.v-snackbar')).toContainText(warning)
+  })
+
   test('should show error for invalid JSON file', async ({ page }) => {
     await loginAndMockApis(page)
 

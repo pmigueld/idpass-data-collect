@@ -64,7 +64,7 @@ const snackBarStore = useSnackBarStore()
   <!-- global snackbar -->
   <v-snackbar
     v-model="snackBarStore.snackbar"
-    :timeout="snackBarStore.snackbarColor === 'success' ? 5000 : 3000"
+    :timeout="snackBarStore.snackbarTimeout"
     :color="snackBarStore.snackbarColor"
     location="top"
     :elevation="24"

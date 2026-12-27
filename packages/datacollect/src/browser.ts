@@ -32,5 +32,6 @@ export * from "./components/AuthManager";
 export * from "./storage/IndexedDbAuthStorageAdapter";
 export * from "./services/SingleAuthStorageImpl";
 export * from "./utils/fieldTransformers";
+export * from "./utils/formVersioning";
 export * from "./services/FormClassifier";
 export { DeviceIdentity } from "./services/DeviceIdentity";
