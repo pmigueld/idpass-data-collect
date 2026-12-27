@@ -18,8 +18,16 @@
  */
 
 import { extractParentUUIDInPath } from '@/utils/formIoUtils'
-import { createRouter, createWebHistory } from 'vue-router'
+import {
+  createRouter,
+  createWebHistory,
+  isNavigationFailure,
+  NavigationFailureType,
+  type RouteLocationNormalized,
+  type RouteLocationRaw
+} from 'vue-router'
 import HomeView from '@/views/HomeView.vue'
+import { hasStore, selectStore } from '@/store'
 import { useAuthManagerStore } from '@/store/authManager'
 
 const router = createRouter({
@@ -144,64 +152,74 @@ const router = createRouter({
  * 2. If not authenticated, redirect to app-specific login
  * 3. Initialize authManager with proper configuration
  */
-router.beforeEach(async (to, _from, next) => {
+const guardProgramRoute = async (
+  to: RouteLocationNormalized,
+  appId: string
+): Promise<true | RouteLocationRaw> => {
   const authManagerStore = useAuthManagerStore()
-  // Force reinitialization for login routes or when app ID changes
-  const appId = to.params.id as string
+  const login = { name: 'app-login', params: { id: appId } }
   const isLoginRoute =
-    to.name === 'app-login' ||
-    to.name === 'oidc-login' ||
-    to.name === 'login' ||
-    to.name === 'callback'
+    to.name === 'app-login' || to.name === 'oidc-login' || to.name === 'login'
 
-  if (appId && (isLoginRoute || authManagerStore.appId !== appId)) {
-    // Reset the store to ensure clean state
-
+  // Initialize for login routes, when the app ID changes, or when the program
+  // has no store yet
+  if (isLoginRoute || authManagerStore.appId !== appId || !hasStore(appId)) {
     try {
-      // Initialize authManager with proper configuration
       await authManagerStore.initialize(appId)
     } catch (error) {
       console.error('Failed to initialize auth manager:', error)
-      if (isLoginRoute) {
-        // For login routes, continue even if initialization fails
-        next()
-        return
-      } else {
-        // For protected routes, redirect to login
-        next({ name: 'app-login', params: { id: appId } })
-        return
-      }
+      // Login routes continue even if initialization fails
+      return isLoginRoute ? true : login
     }
   }
 
-  if (to.meta.requiresAuth) {
-    if (!appId) {
-      console.error('No app ID found in route')
-      next({ name: 'home' })
-      return
-    }
+  if (!to.meta.requiresAuth) return true
 
-    try {
-      // Ensure authManager is initialized for this app
-      if (!authManagerStore.isInitialized || authManagerStore.appId !== appId) {
-        await authManagerStore.initialize(appId)
-      }
-      const status = await authManagerStore.checkAuthenticationStatus(appId)
-      // Check if user is authenticated
-      if (!status.isAuthenticated) {
-        next({ name: 'app-login', params: { id: appId } })
-        return
-      }
-      // User is authenticated, proceed to the route
-      next()
-    } catch (error) {
-      console.error('Authentication check failed:', error)
-      next({ name: 'app-login', params: { id: appId } })
-    }
-  } else {
-    // Route doesn't require auth
-    next()
+  try {
+    // Also initializes authManager when it is not ready for this app
+    const status = await authManagerStore.checkAuthenticationStatus(appId)
+    // Never confirm a program route whose store cannot be selected
+    return status.isAuthenticated && hasStore(appId) ? true : login
+  } catch (error) {
+    console.error('Authentication check failed:', error)
+    return login
   }
+}
+
+// Program navigations are checked one at a time, because they share one auth
+// manager. Routes without a program do not wait for them.
+let lastProgramCheck: Promise<unknown> = Promise.resolve()
+
+// The router follows a guard's redirect even when a newer navigation has
+// replaced the one it belongs to. An outdated check therefore returns `true`,
+// which lets the router cancel it.
+let latestNavigation: RouteLocationNormalized | undefined
+
+router.beforeEach((to) => {
+  latestNavigation = to
+  const appId = to.params.id
+  if (typeof appId !== 'string' || !appId) {
+    if (!to.meta.requiresAuth) return true
+    console.error('No app ID found in route')
+    return { name: 'home' }
+  }
+  const check = lastProgramCheck.then(async () => {
+    if (latestNavigation !== to) return true
+    const result = await guardProgramRoute(to, appId)
+    return latestNavigation === to ? result : true
+  })
+  lastProgramCheck = check.catch(() => undefined)
+  return check
+})
+
+// The active store follows the confirmed route, whether or not the program was
+// already open before.
+router.afterEach((to, _from, failure) => {
+  // Choosing the current page again also replaces a pending navigation, but the
+  // guard does not run for it
+  if (isNavigationFailure(failure, NavigationFailureType.duplicated)) latestNavigation = to
+  const appId = to.params.id
+  if (!failure && typeof appId === 'string') selectStore(appId)
 })
 
 export default router

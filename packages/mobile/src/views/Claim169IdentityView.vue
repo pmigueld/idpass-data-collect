@@ -24,10 +24,10 @@ import type { VerifiedIdentity } from '@/services/claim169Service'
 import { genderToString, imageFormatToMimeType, mapClaim169ToEntityData } from '@/services/claim169Service'
 import { normalizePhotoBytes, photoToDataUrl } from '@/utils/photoUtils'
 import { useDatabase } from '@/database'
-import { initStore, store } from '@/store'
+import { initStore } from '@/store'
 import { useSyncService } from '@/store/syncService'
 import { TenantAppData } from '@/schemas/tenantApp.schema'
-import { SyncLevel } from '@idpass/data-collect-core'
+import { AuthConfig, SyncLevel } from '@idpass/data-collect-core'
 import { v4 as uuidv4 } from 'uuid'
 
 const router = useRouter()
@@ -147,11 +147,13 @@ const saveToApp = async (app: TenantAppData) => {
   showAppSelector.value = false
 
   try {
-    await initStore(app.id, app.syncServerUrl)
+    // Auth settings belong in the cached store; the program may be opened next.
+    const authConfigs = (app.authConfigs ?? []) as unknown as AuthConfig[]
+    const programStore = await initStore(app.id, app.syncServerUrl, authConfigs)
 
     const entityData = mapClaim169ToEntityData(verifiedIdentity.value)
 
-    await store.submitForm({
+    await programStore.submitForm({
       guid: uuidv4(),
       entityGuid: entityData.guid,
       type: 'create-individual',

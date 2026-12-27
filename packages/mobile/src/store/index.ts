@@ -30,12 +30,18 @@ import {
   IndexedDbEntityStorageAdapter,
   EventApplierService,
   InternalSyncManager,
-  IndexedDbAuthStorageAdapter
+  IndexedDbAuthStorageAdapter,
+  SyncLevel
 } from '@idpass/data-collect-core'
 import { SecureStorageService } from '@/services/SecureStorageService'
 
 const REFRESH_TOKEN_KEY_PREFIX = 'sync_refresh_'
 
+/**
+ * The store of the program that is currently open. It follows the confirmed
+ * route (see `router.afterEach`) and is only reassigned by `selectStore`, so
+ * background work cannot change which program the views read and write.
+ */
 export let store: EntityDataManager
 
 const storeCache = new Map<string, EntityDataManager>()
@@ -70,15 +76,32 @@ export async function clearRefreshTokenForReauth(appId: string): Promise<void> {
   await SecureStorageService.remove(`${REFRESH_TOKEN_KEY_PREFIX}${appId}`)
 }
 
+/** Whether `initStore` has completed for a program that is still cached. */
+export const hasStore = (appId: string): boolean => storeCache.has(appId)
+
+/**
+ * Makes a program's store the active one.
+ *
+ * @returns `false` when the program has no initialized store.
+ */
+export const selectStore = (appId: string): boolean => {
+  const selected = storeCache.get(appId)
+  if (!selected) return false
+  store = selected
+  return true
+}
+
+/**
+ * Creates and caches the store of a program, or returns the cached one. Does
+ * not change the active store; use the returned value to work with it.
+ */
 export const initStore = async (
   appId: string = 'default',
   syncServerUrl: string = import.meta.env.VITE_SYNC_URL,
   authConfigs: AuthConfig[] = []
-) => {
-  if (storeCache.has(appId)) {
-    store = storeCache.get(appId)!
-    return
-  }
+): Promise<EntityDataManager> => {
+  const cached = storeCache.get(appId)
+  if (cached) return cached
 
   const eventStore = new EventStoreImpl(new IndexedDbEventStorageAdapter(appId))
   const entityStore = new EntityStoreImpl(new IndexedDbEntityStorageAdapter(appId))
@@ -126,7 +149,7 @@ export const initStore = async (
   // Late-bound EDM reference: InternalSyncManager needs a purgeOutOfScope
   // callback at construction time, but EDM is built after ISM (because EDM's
   // constructor takes ISM). The closure below captures `edmRef` which is
-  // populated immediately after `store` is created. Scope rotation cannot
+  // populated immediately after the EDM is created. Scope rotation cannot
   // fire before sync runs, so the post-init assignment is always in place
   // by the time the callback is invoked.
   let edmRef: EntityDataManager | null = null
@@ -151,7 +174,7 @@ export const initStore = async (
     purgeOutOfScope,
   )
 
-  store = new EntityDataManager(
+  const entityDataManager = new EntityDataManager(
     eventStore,
     entityStore,
     eventApplierService,
@@ -159,9 +182,44 @@ export const initStore = async (
     internalSyncManager,
     authManagerInstance
   )
-  edmRef = store
-  storeCache.set(appId, store)
+  edmRef = entityDataManager
+  storeCache.set(appId, entityDataManager)
   eventStoreCache.set(appId, eventStore)
+  return entityDataManager
+}
+
+/**
+ * Reads a program's record counts without changing the active store. A program
+ * that is not initialized yet is read through temporary, uncached handles.
+ */
+export const readProgramCounts = async (
+  appId: string
+): Promise<{ total: number; pending: number }> => {
+  const cached = storeCache.get(appId)
+  if (cached) {
+    const [entities, pending] = await Promise.all([
+      cached.getAllEntities(),
+      cached.getUnsyncedEventsCount()
+    ])
+    return { total: entities.length, pending }
+  }
+
+  const entityStore = new EntityStoreImpl(new IndexedDbEntityStorageAdapter(appId))
+  const eventStore = new EventStoreImpl(new IndexedDbEventStorageAdapter(appId))
+  try {
+    await Promise.all([entityStore.initialize(), eventStore.initialize()])
+    const [entities, events] = await Promise.all([
+      entityStore.getAllEntities(),
+      eventStore.getLastLocalSyncTimestamp().then((since) => eventStore.getEventsSince(since))
+    ])
+    return {
+      total: entities.length,
+      pending: events.filter((event) => event.syncLevel === SyncLevel.LOCAL).length
+    }
+  } finally {
+    await entityStore.closeConnection()
+    await eventStore.closeConnection()
+  }
 }
 
 /**

@@ -102,23 +102,28 @@ export const addRecord = async (programId: string, guid: string, data: Data, for
   })
 }
 
+const store = {
+  getAllEntities: vi.fn(async () => [...listFor(records)]),
+  getAllEvents: vi.fn(async () => [...listFor(events)]),
+  getUnsyncedEventsCount: vi.fn(
+    async () => listFor(events).filter((event) => event.syncLevel === SyncLevel.LOCAL).length
+  ),
+  searchEntities: vi.fn(async ([{ guid }]: [{ guid: string }]) =>
+    // A copy, like the real store: a page keeps the record as it was when read.
+    listFor(records).filter((record) => record.guid === guid).map((record) => ({ ...record }))
+  ),
+  submitForm: vi.fn(submitForm),
+  syncWithSyncServer: vi.fn(async () => {
+    listFor(events).forEach((event) => (event.syncLevel = SyncLevel.REMOTE))
+  }),
+}
+
 export const storeModule = {
-  store: {
-    getAllEntities: vi.fn(async () => [...listFor(records)]),
-    getAllEvents: vi.fn(async () => [...listFor(events)]),
-    getUnsyncedEventsCount: vi.fn(
-      async () => listFor(events).filter((event) => event.syncLevel === SyncLevel.LOCAL).length
-    ),
-    searchEntities: vi.fn(async ([{ guid }]: [{ guid: string }]) =>
-      // A copy, like the real store: a page keeps the record as it was when read.
-      listFor(records).filter((record) => record.guid === guid).map((record) => ({ ...record }))
-    ),
-    submitForm: vi.fn(submitForm),
-    syncWithSyncServer: vi.fn(async () => {
-      listFor(events).forEach((event) => (event.syncLevel = SyncLevel.REMOTE))
-    }),
-  },
-  initStore: vi.fn(async (id: string) => openProgram(id)),
+  store,
+  initStore: vi.fn(async (id: string) => {
+    openProgram(id)
+    return store
+  }),
   closeStore: vi.fn(async () => {}),
   getEventStore: () => null,
 }
