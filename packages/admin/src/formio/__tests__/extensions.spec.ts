@@ -277,10 +277,13 @@ describe('Form.io builder extensions', () => {
       registerScopedOptionSources('scope-2', {
         programs: () => [{ label: 'Two', value: '2' }],
       })
-      expect(getOptionSourceValues('programs')).toEqual([{ label: 'Two', value: '2' }])
+      expect(getOptionSourceValues('programs', 'scope-2')).toEqual([{ label: 'Two', value: '2' }])
+      expect(getOptionSourceValues('programs', 'scope-1')).toEqual([{ label: 'One', value: '1' }])
+      expect(getOptionSourceValues('programs')).toEqual([])
 
       unregisterScopedOptionSources('scope-2')
-      expect(getOptionSourceValues('programs')).toEqual([{ label: 'One', value: '1' }])
+      expect(getOptionSourceValues('programs', 'scope-1')).toEqual([{ label: 'One', value: '1' }])
+      expect(getOptionSourceValues('programs', 'scope-2')).toEqual([])
 
       unregisterScopedOptionSources('scope-1')
       expect(getOptionSourceValues('programs')).toEqual([])

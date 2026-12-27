@@ -33,7 +33,8 @@ export type FormioBuilderEvent =
 export interface FormioBuilderInstance {
   schema: { components: unknown[]; [key: string]: unknown }
   setForm(schema: object): Promise<void>
-  on(event: FormioBuilderEvent, handler: () => void): void
+  options?: { noDefaultSubmitButton?: boolean }
+  on(event: FormioBuilderEvent, handler: (event: unknown) => void): void
   destroy(): Promise<void> | void
 }
 

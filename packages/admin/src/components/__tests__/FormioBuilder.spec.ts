@@ -27,7 +27,7 @@ import { getRegisteredEditFormTabs } from '@/formio/editFormTabs'
 const vuetify = createVuetify()
 
 // Capture handlers registered with builder.on(...) so the test can fire them.
-type Handler = () => void
+type Handler = (event: unknown) => void
 const handlers = new Map<string, Handler[]>()
 
 const builderInstance = {
@@ -63,7 +63,8 @@ vi.mock('@/formio/loadBuilderAssets', () => ({
 // builder lifecycle, not registration (verified via e2e), so stub it out.
 vi.mock('@/formio/builderComponents', () => ({
   registerBuilderComponents: vi.fn(),
-  setCredentialTemplates: vi.fn(),
+  credentialTemplateSource: vi.fn(),
+  INJI_CREDENTIAL_TEMPLATES_SOURCE: 'injiCredentialTemplates',
 }))
 
 describe('FormioBuilder', () => {
@@ -101,7 +102,7 @@ describe('FormioBuilder', () => {
     })
     await flushPromises()
     builderInstance.schema = { components: [{ type: 'textfield', key: 'a' }] }
-    handlers.get('change')?.forEach((h) => h())
+    handlers.get('change')?.forEach((h) => h(builderInstance.schema))
     await flushPromises()
     const emitted = wrapper.emitted('update:modelValue')
     expect(emitted).toBeTruthy()
@@ -153,7 +154,7 @@ describe('FormioBuilder', () => {
     builderInstance.setForm.mockImplementationOnce((async (...args: unknown[]) => {
       const [s] = args as [object]
       builderInstance.schema = JSON.parse(JSON.stringify(s))
-      handlers.get('change')?.forEach((h) => h())
+      handlers.get('change')?.forEach((h) => h(builderInstance.schema))
     }) as () => Promise<void>)
     await wrapper.setProps({
       modelValue: { components: [{ type: 'textfield', key: 'x' }] },
@@ -180,7 +181,7 @@ describe('FormioBuilder', () => {
     // should emit the new schema. The parent then re-binds it to modelValue —
     // simulated here via setProps. The wrapper must NOT call setForm again,
     // because that would re-render the builder from its own current state.
-    handlers.get('change')?.forEach((h) => h())
+    handlers.get('change')?.forEach((h) => h(builderInstance.schema))
     await flushPromises()
     const emitted = wrapper.emitted('update:modelValue')
     expect(emitted).toBeTruthy()
@@ -227,7 +228,7 @@ describe('FormioBuilder', () => {
     await flushPromises()
     expect(builderMock).toHaveBeenCalledTimes(1)
     const [, , opts] = builderMock.mock.calls[0]
-    expect(opts).toEqual({
+    expect(opts).toMatchObject({
       builder: {
         advanced: false,
         layout: false,
@@ -350,6 +351,21 @@ describe('FormioBuilder', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="builder-json-error"]').exists()).toBe(true)
     expect(wrapper.emitted('update:modelValue')).toBeFalsy()
+    expect(builderInstance.setForm).toHaveBeenLastCalledWith({ components: [] })
+  })
+
+  it('skips queued JSON superseded by an invalid edit before work starts', async () => {
+    const wrapper = mount(FormioBuilder, { props: { modelValue: { components: [] } } })
+    await flushPromises()
+    await wrapper.get('[data-testid="builder-mode-json"]').trigger('click')
+    const editor = wrapper.get('textarea')
+    const valid = editor.setValue('{"components":[{"type":"number","key":"age"}]}')
+    const invalid = editor.setValue('{')
+    await Promise.all([valid, invalid])
+    await flushPromises()
+    expect(builderInstance.setForm).not.toHaveBeenCalled()
+    expect(wrapper.emitted('update:modelValue')).toBeFalsy()
+    wrapper.unmount()
   })
 
   it('cleans up scoped optionSources and editFormTabs on unmount', async () => {
@@ -373,14 +389,17 @@ describe('FormioBuilder', () => {
     })
     await flushPromises()
 
-    expect(getOptionSourceValues('scopedList')).toEqual([{ label: 'A', value: 'a' }])
-    expect(getRegisteredEditFormTabs().some((t) => t.key === 'scopedBuilderTab')).toBe(true)
+    const { idpassBuilderScope: scope } = builderMock.mock.calls[0][2] as {
+      idpassBuilderScope: string
+    }
+    expect(getOptionSourceValues('scopedList', scope)).toEqual([{ label: 'A', value: 'a' }])
+    expect(getRegisteredEditFormTabs(scope).some((t) => t.key === 'scopedBuilderTab')).toBe(true)
 
     wrapper.unmount()
     await flushPromises()
 
-    expect(getOptionSourceValues('scopedList')).toEqual([])
-    expect(getRegisteredEditFormTabs().some((t) => t.key === 'scopedBuilderTab')).toBe(false)
+    expect(getOptionSourceValues('scopedList', scope)).toEqual([])
+    expect(getRegisteredEditFormTabs(scope).some((t) => t.key === 'scopedBuilderTab')).toBe(false)
   })
 
   it('rejects JSON without a components array and surfaces setForm errors without corrupting schema', async () => {

@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Concurrent Form.io builders</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module">
+      import { createApp, h, ref } from 'vue'
+      import { createVuetify } from 'vuetify'
+      import * as components from 'vuetify/components'
+      import * as directives from 'vuetify/directives'
+      import 'vuetify/styles'
+      import '../../src/assets/design-tokens.css'
+      import FormioBuilder from '../../src/components/FormioBuilder.vue'
+
+      // The admin routes mount one builder at a time. This test page mounts two
+      // against the same Form.io runtime and exposes each parent's accepted model.
+      function editor(id) {
+        const model = ref({
+          components: [{ type: 'textfield', key: 'name', label: id, input: true }],
+        })
+        const updates = ref(0)
+        const mounted = ref(true)
+        const options = {
+          palette: { includeComponents: ['textfield', 'datetime'] },
+          validators: {
+            owner: { message: 'Expected ' + id, check: (value) => !value || value === id },
+          },
+          optionSources: { programs: () => [{ label: 'Program ' + id, value: id }] },
+          editFormTabs: [
+            {
+              key: 'metadata',
+              label: 'Metadata',
+              targetTypes: ['textfield'],
+              build: ({ getOptions }) => ({
+                key: 'metadata',
+                label: id + ' metadata',
+                components: [
+                  {
+                    type: 'textfield',
+                    key: 'properties.program',
+                    label: getOptions('programs')[0]?.label,
+                    validate: { owner: true },
+                  },
+                ],
+              }),
+            },
+          ],
+        }
+        const templates = [
+          { id: 'credential-' + id, matchTypes: ['FarmerCredential'], expectedFormat: 'ldp_vc' },
+        ]
+        return () =>
+          h('section', { id }, [
+            h(
+              'button',
+              {
+                onClick: () => {
+                  mounted.value = false
+                },
+              },
+              'Unmount ' + id,
+            ),
+            h('output', { 'data-updates': updates.value }, JSON.stringify(model.value)),
+            mounted.value &&
+              h(FormioBuilder, {
+                modelValue: model.value,
+                'onUpdate:modelValue': (next) => {
+                  model.value = next
+                  updates.value++
+                },
+                credentialTemplates: templates,
+                options,
+              }),
+          ])
+      }
+      const editors = ['Alpha', 'Beta'].map(editor)
+      createApp({ render: () => editors.map((render) => render()) })
+        .use(createVuetify({ components, directives }))
+        .mount('#app')
+    </script>
+  </body>
+</html>

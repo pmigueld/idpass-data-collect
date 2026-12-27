@@ -171,15 +171,17 @@ describe('declarative edit-form tabs', () => {
     applyEditFormTabs(Components)
     applyEditFormTabs(Components)
 
-    const formWithScoped = Components.components.textfield.editForm()
+    const overrides = { idpassBuilderScope: 'scope-a' }
+    const formWithScoped = Components.components.textfield.editForm(overrides)
     const matching = formWithScoped.components[0].components.filter(
       (c: any) => c.key === 'scopedTab',
     )
     expect(matching).toHaveLength(1)
-    expect(getRegisteredEditFormTabs().some((t) => t.key === 'scopedTab')).toBe(true)
+    expect(getRegisteredEditFormTabs('scope-a').some((t) => t.key === 'scopedTab')).toBe(true)
+    expect(getRegisteredEditFormTabs().some((t) => t.key === 'scopedTab')).toBe(false)
 
     unregisterScopedEditFormTabs('scope-a')
-    const formAfterCleanup = Components.components.textfield.editForm()
+    const formAfterCleanup = Components.components.textfield.editForm(overrides)
     expect(
       formAfterCleanup.components[0].components.some((c: any) => c.key === 'scopedTab'),
     ).toBe(false)

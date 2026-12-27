@@ -117,14 +117,20 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Formio } from '@formio/js'
 import FormioRenderer from '@/components/FormioRenderer.vue'
 import { loadBuilderAssets } from '@/formio/loadBuilderAssets'
-import { registerBuilderComponents, setCredentialTemplates } from '@/formio/builderComponents'
+import {
+  credentialTemplateSource,
+  INJI_CREDENTIAL_TEMPLATES_SOURCE,
+  registerBuilderComponents,
+} from '@/formio/builderComponents'
 import {
   applyEditFormTabs,
   registerScopedEditFormTabs,
+  scopedEditFormOverrides,
   unregisterScopedEditFormTabs,
 } from '@/formio/editFormTabs'
 import {
   buildFormioBuilderOptions,
+  createBuilderScopeId,
   registerScopedCustomValidators,
   registerScopedOptionSources,
   unregisterScopedCustomValidators,
@@ -135,8 +141,6 @@ import type { InjiCredentialTemplate } from '@/api'
 
 type BuilderMode = 'design' | 'preview' | 'json'
 type PreviewViewport = 'desktop' | 'mobile'
-
-let builderInstanceSeq = 0
 
 const props = defineProps<{
   modelValue: object
@@ -150,13 +154,11 @@ const emit = defineEmits<{
   'update:modelValue': [schema: object]
 }>()
 
-const instanceScopeId = `formio-builder-${++builderInstanceSeq}`
+const instanceScopeId = createBuilderScopeId()
 const savedPanelStates = new Map<
   HTMLElement,
   { expanded: string | null; hadShowClass: boolean; inlineDisplay: string }
 >()
-
-let jsonInputSeq = 0
 
 const mountEl = ref<HTMLDivElement | null>(null)
 const mode = ref<BuilderMode>('design')
@@ -170,30 +172,24 @@ const jsonError = ref<string | null>(null)
 let builder: FormioBuilderInstance | null = null
 let cancelled = false
 
-// Counter-based suppression for programmatic `setForm` calls so nested or
-// queued calls never prematurely re-enable change emissions.
-let suppressCount = 0
-
-// Serialized promise queue for `setForm` calls so rapid JSON or prop updates
-// apply strictly in order.
+// Mount and all subsequent writes share a queue. A newer edit invalidates work
+// that has not started yet. An in-flight setForm can still change the canvas,
+// so keep track of whether it has been reconciled with the accepted schema.
 let setFormQueue: Promise<void> = Promise.resolve()
-
-// If `props.modelValue` or JSON mode updates before `Formio.builder(...)`
-// resolves, queue the pending schema here so `onMounted` applies it once ready.
-let pendingSchema: object | null = null
-
-// Track the last schema we emitted (as a JSON string) to suppress the echo
-// path where our own emit loops back through v-model.
-let lastEmittedSchema: string | null = null
+let revision = 0
+let canvasDirty = false
 
 function cloneSchema<T>(value: T): T {
   return JSON.parse(JSON.stringify(value))
 }
 
-function syncOptionSources(
-  sources?: FormioBuilderExtensionConfig['optionSources'],
-): void {
-  registerScopedOptionSources(instanceScopeId, sources)
+function syncOptionSources(): void {
+  registerScopedOptionSources(instanceScopeId, {
+    ...(props.credentialTemplates
+      ? { [INJI_CREDENTIAL_TEMPLATES_SOURCE]: credentialTemplateSource(props.credentialTemplates) }
+      : {}),
+    ...props.options?.optionSources,
+  })
 }
 
 function syncValidators(validators?: FormioBuilderExtensionConfig['validators']): void {
@@ -208,59 +204,72 @@ function syncEditFormTabs(tabs?: FormioBuilderExtensionConfig['editFormTabs']): 
   }
 }
 
-function emitCurrentSchema(): void {
-  if (!builder || suppressCount > 0) return
-  const next = cloneSchema(builder.schema)
+function publishSchema(next: object): void {
   currentSchema.value = next
-  lastEmittedSchema = JSON.stringify(next)
   if (mode.value !== 'json') {
     jsonText.value = JSON.stringify(next, null, 2)
     jsonError.value = null
   }
-  emit('update:modelValue', next)
+  // Keep an independent snapshot in case the parent later edits its model in place.
+  emit('update:modelValue', cloneSchema(next))
 }
 
-function enqueueSetForm(next: object): Promise<void> {
-  const snapshot = cloneSchema(next)
+function onBuilderChange(event: unknown): void {
+  // Webform shares the builder's event bus. Its delayed change payload is
+  // submission data, while WebformBuilder emits the form on save/remove/move.
+  if (!builder || canvasDirty || !Array.isArray((event as { components?: unknown })?.components)) {
+    return
+  }
+  publishSchema(cloneSchema(builder.schema))
+  applyPaletteFilter(paletteSearch.value)
+}
+
+type CanvasUpdate = { source: 'json' | 'model'; schema: object } | { source: 'restore' }
+
+function setCanvas(instance: FormioBuilderInstance, schema: object): Promise<void> {
+  // An empty wizard draft may receive a default submit button. An explicit
+  // component list, including an empty list, must round-trip unchanged.
+  if (instance.options) instance.options.noDefaultSubmitButton = 'components' in schema
+  return instance.setForm(cloneSchema(schema))
+}
+
+function enqueueSetForm(update: CanvasUpdate): Promise<void> {
+  const seq = ++revision
   const task = setFormQueue.then(async () => {
-    if (!builder || cancelled) {
-      pendingSchema = snapshot
-      return
-    }
-    suppressCount += 1
+    if (!builder || cancelled || seq !== revision) return
+    if (update.source === 'restore' && !canvasDirty) return
+    const next = update.source === 'restore' ? currentSchema.value : update.schema
+    canvasDirty = true
     try {
-      await builder.setForm(snapshot)
-      // Drain any synchronous echo events queued by setForm.
-      await Promise.resolve()
+      await setCanvas(builder, next)
+      if (cancelled || seq !== revision) return
+      if (update.source === 'json') {
+        jsonError.value = null
+        publishSchema(next)
+      }
+    } catch (err) {
+      if (cancelled || seq !== revision) return
+      if (update.source !== 'json') throw err
+      jsonError.value = err instanceof Error ? err.message : 'Failed to apply schema.'
+      // Some Form.io errors occur after it has already replaced its form.
+      await setCanvas(builder, currentSchema.value)
     } finally {
-      suppressCount = Math.max(0, suppressCount - 1)
+      if (seq === revision) canvasDirty = false
+      applyPaletteFilter(paletteSearch.value)
     }
-    applyPaletteFilter(paletteSearch.value)
   })
-  // Keep the queue alive even if one setForm rejects.
   setFormQueue = task.catch(() => {})
   return task
 }
 
 async function applySchema(next: object): Promise<void> {
-  const cloned = cloneSchema(next)
-  currentSchema.value = cloned
-  if (mode.value === 'preview') {
-    previewRenderKey.value += 1
-  }
-  if (mode.value !== 'json') {
-    jsonText.value = JSON.stringify(cloned, null, 2)
-    jsonError.value = null
-  }
-  if (!builder) {
-    pendingSchema = cloned
-    return
-  }
-  // Skip setForm if this update is just our own emit echoing back via v-model.
-  if (lastEmittedSchema !== null && JSON.stringify(cloned) === lastEmittedSchema) {
-    return
-  }
-  await enqueueSetForm(cloned)
+  // Skip only the echo of the currently accepted value.
+  if (JSON.stringify(next) === JSON.stringify(currentSchema.value)) return
+  currentSchema.value = cloneSchema(next)
+  jsonText.value = JSON.stringify(next, null, 2)
+  jsonError.value = null
+  canvasDirty = true
+  await enqueueSetForm({ source: 'model', schema: currentSchema.value })
 }
 
 function applyPaletteFilter(query: string): void {
@@ -278,7 +287,6 @@ function applyPaletteFilter(query: string): void {
   const panels = root.querySelectorAll<HTMLElement>('.form-builder-panel')
   for (const panel of panels) {
     const panelButtons = panel.querySelectorAll<HTMLElement>('.formcomponent')
-    if (panelButtons.length === 0) continue
     const anyVisible = Array.from(panelButtons).some((btn) => !btn.hidden)
     panel.hidden = !anyVisible
     panel.style.display = anyVisible ? '' : 'none'
@@ -324,101 +332,58 @@ function applyPaletteFilter(query: string): void {
   }
 }
 
-async function onJsonInput(event: Event): Promise<void> {
-  const seq = ++jsonInputSeq
-  const target = event.target as HTMLTextAreaElement
-  const raw = target.value
+function onJsonInput(event: Event): Promise<void> {
+  const raw = (event.target as HTMLTextAreaElement).value
   jsonText.value = raw
-  let parsed: unknown
   try {
-    parsed = JSON.parse(raw)
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      jsonError.value = 'Schema must be a JSON object.'
+    } else if (!Array.isArray((parsed as { components?: unknown }).components)) {
+      jsonError.value = 'Schema must include a "components" array.'
+    } else {
+      return enqueueSetForm({ source: 'json', schema: parsed })
+    }
   } catch (err) {
     jsonError.value = err instanceof Error ? err.message : 'Invalid JSON'
-    return
   }
-
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    jsonError.value = 'Schema must be a JSON object.'
-    return
-  }
-  if (!Array.isArray((parsed as { components?: unknown }).components)) {
-    jsonError.value = 'Schema must include a "components" array.'
-    return
-  }
-
-  const next = cloneSchema(parsed as object)
-  if (!builder) {
-    jsonError.value = null
-    pendingSchema = next
-    currentSchema.value = next
-    lastEmittedSchema = JSON.stringify(next)
-    emit('update:modelValue', next)
-    return
-  }
-
-  try {
-    await enqueueSetForm(next)
-    if (cancelled || seq !== jsonInputSeq) return
-    jsonError.value = null
-    currentSchema.value = next
-    lastEmittedSchema = JSON.stringify(next)
-    emit('update:modelValue', next)
-  } catch (err) {
-    if (cancelled || seq !== jsonInputSeq) return
-    jsonError.value = err instanceof Error ? err.message : 'Failed to apply schema.'
-  }
+  // A newer valid edit supersedes this restoration before it starts.
+  return enqueueSetForm({ source: 'restore' })
 }
 
-onMounted(async () => {
+async function mountBuilder(): Promise<void> {
   if (!mountEl.value) return
   loadBuilderAssets()
-  // Feed the tenant's Inji credential templates to the field "Inji Verification"
-  // tab dropdown. Must run before the builder mounts; read live at editForm time.
-  setCredentialTemplates(props.credentialTemplates ?? [])
-  syncOptionSources(props.options?.optionSources)
+  syncOptionSources()
   syncValidators(props.options?.validators)
-
-  // Register ID PASS custom components (biometric, Claim-169) before building
-  // so they appear in the palette. Idempotent.
   registerBuilderComponents()
   syncEditFormTabs(props.options?.editFormTabs)
 
-  const builderOptions = buildFormioBuilderOptions(props.options)
-  const initialSchema = pendingSchema ? cloneSchema(pendingSchema) : cloneSchema(props.modelValue)
-  pendingSchema = null
+  const initialSchema = cloneSchema(props.modelValue)
+  const builderOptions = {
+    ...buildFormioBuilderOptions(props.options),
+    idpassBuilderScope: instanceScopeId,
+    editForm: scopedEditFormOverrides(Formio.Components, instanceScopeId),
+    // Keep Form.io's default submit button for brand-new wizard drafts only.
+    noDefaultSubmitButton: 'components' in initialSchema,
+  }
   const instance = (await Formio.builder(
     mountEl.value,
     initialSchema,
     builderOptions,
   )) as unknown as FormioBuilderInstance
-  // The component may have unmounted while we were awaiting Formio.builder().
-  // If so, destroy the just-created instance and bail — no handlers registered,
-  // no DOM left attached to anything.
   if (cancelled) {
     await instance.destroy()
     return
   }
   builder = instance
-  for (const event of [
-    'saveComponent',
-    'updateComponent',
-    // 'deleteComponent' kept for legacy parity with formio-builder.html;
-    // @formio/js 5.x emits 'removeComponent' instead. Harmless if Form.io
-    // re-introduces it.
-    'deleteComponent',
-    'removeComponent',
-    'change',
-  ] as const) {
-    builder.on(event, emitCurrentSchema)
-  }
-  if (pendingSchema) {
-    const queued = pendingSchema
-    pendingSchema = null
-    await enqueueSetForm(queued)
-  }
-  if (paletteSearch.value) {
-    applyPaletteFilter(paletteSearch.value)
-  }
+  builder.on('change', onBuilderChange)
+  applyPaletteFilter(paletteSearch.value)
+}
+
+onMounted(() => {
+  setFormQueue = mountBuilder()
+  return setFormQueue
 })
 
 watch(
@@ -429,25 +394,20 @@ watch(
   { deep: true },
 )
 
-watch(
-  () => props.credentialTemplates,
-  (templates) => {
-    setCredentialTemplates(templates ?? [])
-  },
-)
+watch([() => props.credentialTemplates, () => props.options?.optionSources], syncOptionSources, {
+  deep: true,
+})
 
-watch(
-  () => props.options?.optionSources,
-  (sources) => {
-    syncOptionSources(sources)
-  },
-)
+watch(currentSchema, () => {
+  if (mode.value === 'preview') previewRenderKey.value += 1
+})
 
 watch(
   () => props.options?.editFormTabs,
   (tabs) => {
     syncEditFormTabs(tabs)
   },
+  { deep: true },
 )
 
 watch(
@@ -455,6 +415,7 @@ watch(
   (validators) => {
     syncValidators(validators)
   },
+  { deep: true },
 )
 
 watch(paletteSearch, (query) => {

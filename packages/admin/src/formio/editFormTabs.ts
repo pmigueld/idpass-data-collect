@@ -53,14 +53,21 @@ export function unregisterScopedEditFormTabs(scopeId: string): void {
   scopedTabs.delete(scopeId)
 }
 
-export function getRegisteredEditFormTabs(): EditFormTabSpec[] {
+export function getRegisteredEditFormTabs(scopeId?: string): EditFormTabSpec[] {
   const merged = new Map<string, EditFormTabSpec>(registeredTabs)
-  for (const list of scopedTabs.values()) {
-    for (const tab of list) {
-      merged.set(tab.key, tab)
-    }
+  const scoped = scopeId ? scopedTabs.get(scopeId) : undefined
+  for (const tab of scoped ?? []) {
+    merged.set(tab.key, tab)
   }
   return Array.from(merged.values())
+}
+
+// WebformBuilder passes a clone of options.editForm[type] to the static
+// editForm method. Carry only the scope through it, so lookups stay live.
+export function scopedEditFormOverrides(Components: any, scopeId: string) {
+  return Object.fromEntries(
+    Object.keys(Components.components).map((type) => [type, { idpassBuilderScope: scopeId }]),
+  )
 }
 
 export function clearEditFormTabs(): void {
@@ -116,12 +123,14 @@ export function applyEditFormTabs(Components: any, extraTabs?: EditFormTabSpec[]
 
     const orig = (Comp.editForm as any).__idpassOrigEditForm ?? Comp.editForm
     const wrapped = function (this: unknown, ...args: any[]) {
-      const form = orig.apply(this, args)
+      const scopeId = args[0]?.idpassBuilderScope
+      // The scope marker is internal and must never enter the edit schema.
+      const form = orig.apply(this, scopeId ? args.slice(1) : args)
       if (!form || !Array.isArray(form.components)) {
         return form
       }
 
-      const activeSpecs = getRegisteredEditFormTabs().filter((spec) =>
+      const activeSpecs = getRegisteredEditFormTabs(scopeId).filter((spec) =>
         matchesComponentType(spec, name),
       )
       if (activeSpecs.length === 0) {
@@ -140,7 +149,7 @@ export function applyEditFormTabs(Components: any, extraTabs?: EditFormTabSpec[]
         if (existingContainer.some((c: any) => c && c.key === spec.key)) continue
         const built = spec.build({
           componentType: name,
-          getOptions: getOptionSourceValues,
+          getOptions: (key) => getOptionSourceValues(key, scopeId),
         })
         toAdd.push({
           ...built,

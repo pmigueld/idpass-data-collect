@@ -45,13 +45,18 @@ export const INJI_CREDENTIAL_TEMPLATES_SOURCE = 'injiCredentialTemplates'
  * Backed by the typed option-source registry so dynamic sources plug in cleanly
  * while keeping backwards compatibility with `:credential-templates`.
  */
+export function credentialTemplateSource(
+  templates: Array<{ id: string; claimLabel?: string }> | undefined | null,
+) {
+  const list = Array.isArray(templates) ? templates : []
+  return () => list.map((t) => ({ label: t.claimLabel || t.id, value: t.id }))
+}
+
+/** Explicit app-wide fallback for callers outside FormioBuilder. */
 export function setCredentialTemplates(
   templates: Array<{ id: string; claimLabel?: string }> | undefined | null,
 ): void {
-  const list = Array.isArray(templates) ? templates : []
-  registerOptionSource(INJI_CREDENTIAL_TEMPLATES_SOURCE, () =>
-    list.map((t) => ({ label: t.claimLabel || t.id, value: t.id })),
-  )
+  registerOptionSource(INJI_CREDENTIAL_TEMPLATES_SOURCE, credentialTemplateSource(templates))
 }
 
 /** Field types that are never VC-filled — skip the Inji tab to avoid clutter. */

@@ -69,6 +69,13 @@ const scopedOptionSources = new Map<string, Map<string, FormioOptionSource>>()
 const customValidatorRegistry = new Map<string, FormioCustomValidator>()
 const scopedCustomValidators = new Map<string, Map<string, FormioCustomValidator>>()
 
+// Module lifetime, including builders mounted by separate Vue apps on the same page.
+let nextScopeId = 0
+
+export function createBuilderScopeId(): string {
+  return `formio-builder-${++nextScopeId}`
+}
+
 function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value))
 }
@@ -104,16 +111,9 @@ export function unregisterScopedOptionSources(scopeId: string): void {
   scopedOptionSources.delete(scopeId)
 }
 
-export function getOptionSourceValues(key: string): FormioOptionItem[] {
-  let source: FormioOptionSource | undefined
-  for (const scopeMap of scopedOptionSources.values()) {
-    if (scopeMap.has(key)) {
-      source = scopeMap.get(key)
-    }
-  }
-  if (!source) {
-    source = optionSourceRegistry.get(key)
-  }
+export function getOptionSourceValues(key: string, scopeId?: string): FormioOptionItem[] {
+  const scoped = scopeId ? scopedOptionSources.get(scopeId)?.get(key) : undefined
+  const source = scoped ?? optionSourceRegistry.get(key)
   if (!source) return []
   const items = source()
   return Array.isArray(items) ? items.map((item) => ({ ...item })) : []
@@ -204,14 +204,9 @@ export function buildFormioBuilderOptions(
   return Object.keys(builder).length > 0 ? { builder } : {}
 }
 
-function getActiveCustomValidators(): Map<string, FormioCustomValidator> {
-  const merged = new Map<string, FormioCustomValidator>(customValidatorRegistry)
-  for (const scopeMap of scopedCustomValidators.values()) {
-    for (const [name, spec] of scopeMap.entries()) {
-      merged.set(name, spec)
-    }
-  }
-  return merged
+function getActiveCustomValidators(scopeId?: string): Map<string, FormioCustomValidator> {
+  const scoped = scopeId ? scopedCustomValidators.get(scopeId) : undefined
+  return scoped ? new Map([...customValidatorRegistry, ...scoped]) : customValidatorRegistry
 }
 
 function evaluateCustomValidators(componentInstance: any, data?: any, row?: any): any[] {
@@ -220,7 +215,7 @@ function evaluateCustomValidators(componentInstance: any, data?: any, row?: any)
     return []
   }
 
-  const activeValidators = getActiveCustomValidators()
+  const activeValidators = getActiveCustomValidators(componentInstance.options?.idpassBuilderScope)
   if (activeValidators.size === 0) {
     return []
   }
