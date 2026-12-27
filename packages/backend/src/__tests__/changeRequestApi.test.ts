@@ -37,6 +37,15 @@ import { AppConfig, AppConfigStore, AppInstance, AppInstanceStore, Role, UserSto
 
 const JWT_SECRET = "test-secret-cr-api";
 
+const currentMembership = {
+  getUser: async () => ({
+    id: 1,
+    email: "admin@example.com",
+    role: Role.ADMIN,
+    tenantIds: ["tenant-a", "tenant-b"],
+  }),
+} as never;
+
 function makeInMemoryEventStore(): EventStore {
   const metadata = new Map<string, string>();
   return {
@@ -168,7 +177,7 @@ describe("Change Request backend API & sanitization", () => {
       };
 
       const app = express();
-      app.use("/api/entities", createEntitiesRouter(appInstanceStore));
+      app.use("/api/entities", createEntitiesRouter(appInstanceStore, currentMembership));
       const token = makeAdminToken(["tenant-a", "tenant-b"]);
 
       const listRes = await request(app)
@@ -247,7 +256,7 @@ describe("Change Request backend API & sanitization", () => {
       } as unknown as AppInstanceStore;
 
       const app = express();
-      app.use("/api/sync", createSyncRouter(appInstanceStore));
+      app.use("/api/sync", createSyncRouter(appInstanceStore, currentMembership));
       const token = makeAdminToken(["tenant-a", "tenant-b"]);
 
       const resA = await request(app)

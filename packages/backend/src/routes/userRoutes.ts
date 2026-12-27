@@ -111,6 +111,7 @@ export function createUserRoutes(userStore: UserStore): Router {
   router.get(
     "/check-token",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     asyncHandler(async (req, res) => {
       res.json({ message: "Token is valid" });
     }),

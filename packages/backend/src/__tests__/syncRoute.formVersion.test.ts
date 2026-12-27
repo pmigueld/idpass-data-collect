@@ -145,10 +145,21 @@ describe("Sync route: form versions", () => {
       }),
     } as unknown as AppInstanceStore;
 
+    const userStore = {
+      getUser: async (email: string) => ({
+        id: 1,
+        email,
+        role: Role.ADMIN,
+        passwordHash: "",
+        tenantIds: [],
+        roleAssignments: [],
+      }),
+    } as unknown as Parameters<typeof createSyncRouter>[1];
+
     app = express();
     app.use(express.json());
-    app.use("/api/sync", createSyncRouter(appInstanceStore));
-    app.use("/api/entities", createEntitiesRouter(appInstanceStore));
+    app.use("/api/sync", createSyncRouter(appInstanceStore, userStore));
+    app.use("/api/entities", createEntitiesRouter(appInstanceStore, userStore));
     app.use(errorHandler);
     // The entity data manager logs every entity it reads.
     jest.spyOn(console, "debug").mockImplementation(() => undefined);

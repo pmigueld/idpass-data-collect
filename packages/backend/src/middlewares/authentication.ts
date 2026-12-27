@@ -56,7 +56,10 @@ export function extractBearerToken(req: Request): { token: string; decoded: Deco
   if (authType.toLowerCase() !== "bearer" || !token) return null;
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as DecodedPayload;
+    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as DecodedPayload & { type?: string };
+    if (decoded.type === "refresh") {
+      return null;
+    }
     return { token, decoded };
   } catch {
     return null;
@@ -81,7 +84,10 @@ export const authenticateJWT = async (req: Request, res: Response, next: NextFun
 };
 export async function authenticateJWTBackend(token: string): Promise<DecodedPayload | null> {
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as DecodedPayload;
+    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as DecodedPayload & { type?: string };
+    if (decoded.type === "refresh") {
+      return null;
+    }
     return decoded;
   } catch (error) {
     log.error({ err: error }, "JWT backend authentication failed");
@@ -102,7 +108,11 @@ export function createDynamicAuthMiddleware(appInstanceStore: AppInstanceStore) 
       const [authType, token] = authHeader.split(" ");
       if (authType.toLowerCase() === "bearer") {
         try {
-          const decoded = jwt.verify(token, process.env.JWT_SECRET!) as DecodedPayload;
+          const decoded = jwt.verify(token, process.env.JWT_SECRET!) as DecodedPayload & { type?: string };
+          if (decoded.type === "refresh") {
+            res.status(401).json({ error: "Invalid token" });
+            return;
+          }
           (req as AuthenticatedRequest).user = decoded;
         } catch {
           res.status(401).json({ error: "Invalid token" });
@@ -174,57 +184,82 @@ export function createAuthAdminMiddleware(userStore: UserStore) {
   };
 }
 
+type TenantAuthorizedRequest = Request & { authorizedConfigId?: string };
+
+/**
+ * Returns the configId that {@link validateTenantAccess} authorized for this request.
+ *
+ * Handlers behind the guard read the program from here rather than from the query
+ * or body, so the program they open is the one that was checked.
+ *
+ * @throws {Error} When the route is not behind `validateTenantAccess`.
+ */
+export function getAuthorizedConfigId(req: Request): string {
+  const { authorizedConfigId } = req as TenantAuthorizedRequest;
+  if (!authorizedConfigId) {
+    throw new Error("validateTenantAccess must run before the authorized configId is read");
+  }
+  return authorizedConfigId;
+}
+
+/**
+ * Resolves the configId a request targets: query string, then body.
+ * Returns null when a supplied value is not a string or the two sources disagree.
+ * An omitted value means `"default"`.
+ */
+function resolveConfigId(req: Request): string | null {
+  const supplied = [req.query.configId, (req.body as Record<string, unknown> | undefined)?.configId].filter(
+    (value) => value !== undefined && value !== null && value !== "",
+  );
+  if (supplied.some((value) => typeof value !== "string") || new Set(supplied).size > 1) {
+    return null;
+  }
+  return (supplied[0] as string | undefined) ?? "default";
+}
+
+/**
+ * Guard for endpoints that address a program by configId.
+ *
+ * The program is resolved once. Query and body must name the same program when
+ * both are present. Non-admin users must be a member of that program, and of
+ * every tenantId the request names in its query, body or path.
+ */
 export function validateTenantAccess(req: Request, res: Response, next: NextFunction): void {
   const user = (req as AuthenticatedRequest).user;
+  const extReq = req as AuthenticatedRequest & { basicAuthValidated?: boolean; basicAuthConfigId?: string };
 
-  // Non-JWT authenticated requests (e.g. basic auth for external sync clients)
-  // are validated by the upstream createDynamicAuthMiddleware, which sets a flag.
-  if (!user) {
-    const extReq = req as AuthenticatedRequest & { basicAuthValidated?: boolean; basicAuthConfigId?: string };
-    if (extReq.basicAuthValidated) {
-      // Enforce that the basic-auth configId matches the request's configId
-      const requestConfigId = (req.query.configId as string)
-        || ((req.body as Record<string, unknown>)?.configId as string)
-        || "default";
-      if (extReq.basicAuthConfigId && requestConfigId !== extReq.basicAuthConfigId) {
-        res.status(403).json({ error: "Forbidden: No access to this tenant" });
-        return;
-      }
-      log.debug("validateTenantAccess: no JWT user, request authenticated via basic auth");
-      next();
-      return;
-    }
+  if (!user && !extReq.basicAuthValidated) {
     res.status(401).json({ error: "Authentication required" });
     return;
   }
 
-  // Admin users bypass tenant checks entirely
-  if (user.role === Role.ADMIN) {
-    next();
+  const configId = resolveConfigId(req);
+  if (configId === null) {
+    res.status(400).json({ error: "configId must be a single string value" });
     return;
   }
 
-  // Check configId from query, body, or params
-  const configId = (req.query.configId as string)
-    || ((req.body as Record<string, unknown>)?.configId as string)
-    || "default";
+  if (!user) {
+    if (extReq.basicAuthConfigId && configId !== extReq.basicAuthConfigId) {
+      res.status(403).json({ error: "Forbidden: No access to this tenant" });
+      return;
+    }
+    log.debug("validateTenantAccess: no JWT user, request authenticated via basic auth");
+  } else if (user.role !== Role.ADMIN) {
+    const memberships: unknown[] = user.tenantIds ?? [];
+    const named = [
+      configId,
+      req.query.tenantId,
+      (req.body as Record<string, unknown> | undefined)?.tenantId,
+      req.params?.tenantId,
+    ].filter((value) => value !== undefined && value !== null && value !== "");
 
-  // Also check tenantId from query, body, or params (used by review routes)
-  const tenantId = (req.query.tenantId as string)
-    || ((req.body as Record<string, unknown>)?.tenantId as string)
-    || (req.params.tenantId as string);
-
-  const tenantIds = user.tenantIds ?? [];
-
-  if (!tenantIds.includes(configId)) {
-    res.status(403).json({ error: "Forbidden: No access to this tenant" });
-    return;
+    if (!named.every((value) => memberships.includes(value))) {
+      res.status(403).json({ error: "Forbidden: No access to this tenant" });
+      return;
+    }
   }
 
-  if (tenantId && !tenantIds.includes(tenantId)) {
-    res.status(403).json({ error: "Forbidden: No access to this tenant" });
-    return;
-  }
-
+  (req as TenantAuthorizedRequest).authorizedConfigId = configId;
   next();
 }
