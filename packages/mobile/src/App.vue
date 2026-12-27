@@ -28,31 +28,45 @@ import LockScreen from '@/components/LockScreen.vue'
 import AppSnackbar from '@/components/AppSnackbar.vue'
 import { AppLockService } from '@/services/AppLockService'
 import { useSyncStatus } from '@/composables/useSyncStatus'
+import { useSyncService } from '@/store/syncService'
 import { DEFAULT_APP_TITLE, usePageTitle } from '@/composables/usePageTitle'
 
 const route = useRoute()
 const router = useRouter()
+const syncService = useSyncService()
 const {
+  isOffline,
+  state: syncState,
   label: syncStatusLabel,
   color: syncStatusColor,
   icon: syncStatusIcon,
-  ariaLabel: syncStatusAriaLabel,
 } = useSyncStatus()
-const { pageTitle, resetPageTitle } = usePageTitle()
+const { pageTitle } = usePageTitle()
 
 onMounted(async () => {
   await AppLockService.init()
 })
 
-watch(
-  () => route.fullPath,
-  () => {
-    resetPageTitle()
-  }
-)
-
 const hiddenNavRoutes = ['login', 'app-login', 'oidc-login', 'callback', 'entity-new', 'entity-edit']
 const rootRoutes = ['home', 'tools', 'settings']
+
+const openProgramId = computed(() =>
+  route.meta.requiresAuth ? (route.params.id as string) : null
+)
+
+watch(
+  openProgramId,
+  (id) => {
+    if (id) void syncService.activate(id)
+  },
+  { immediate: true }
+)
+
+// Sync status describes one program, so other pages only say when the device is offline.
+const showSyncChip = computed(
+  () => isOffline.value || (!!openProgramId.value && syncState.value !== 'idle')
+)
+const syncChipLabel = computed(() => (openProgramId.value ? syncStatusLabel.value : 'Offline'))
 
 const appBarTitle = computed(() => {
   if (pageTitle.value) return pageTitle.value
@@ -100,7 +114,6 @@ const activeTab = computed(() => {
         v-if="showBackButton"
         icon="mdi-arrow-left"
         variant="text"
-        size="small"
         class="ml-1"
         aria-label="Go back"
         @click="onGlobalBack"
@@ -109,15 +122,17 @@ const activeTab = computed(() => {
         {{ appBarTitle }}
       </v-app-bar-title>
       <template #append>
-        <div aria-live="polite" class="mr-2">
+        <div role="status" aria-live="polite" class="mr-2">
           <v-chip
+            v-if="showSyncChip"
+            data-testid="sync-status-chip"
             :color="syncStatusColor"
             size="small"
             variant="tonal"
             :prepend-icon="syncStatusIcon"
-            :aria-label="syncStatusAriaLabel"
           >
-            {{ syncStatusLabel }}
+            <span class="d-sr-only">Sync status:</span>
+            {{ syncChipLabel }}
           </v-chip>
         </div>
       </template>

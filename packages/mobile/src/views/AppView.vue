@@ -20,7 +20,7 @@
 <script setup lang="ts">
 import { TenantAppData } from '@/schemas/tenantApp.schema'
 import { EntityForm } from '@/utils/formIoUtils'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTenantStore } from '@/store/tenant'
 import { useErrorHandler } from '@/composables/useErrorHandler'
@@ -52,7 +52,7 @@ const tenantStore = useTenantStore()
 const claim169Config = useClaim169Config()
 const syncService = useSyncService()
 const { isOffline, updateNetworkStatus } = useSyncStatus()
-const { setPageTitle, resetPageTitle } = usePageTitle()
+const { setPageTitle } = usePageTitle()
 const { submissions: allSubmissions, load: loadAllSubmissions } = useEntitySubmissions()
 const { showError, showSuccess } = useSnackbar()
 const { handleError, handleAuthError } = useErrorHandler(route.params.id as string)
@@ -95,7 +95,6 @@ onMounted(async () => {
   topLevelForms.value = tenantapp.value.entityForms.filter((entity) => !entity.dependsOn)
 
   await loadAllSubmissions()
-  await syncService.refreshCounts()
 
   if (!isOffline.value) {
     await syncWithErrorHandling()
@@ -105,11 +104,8 @@ onMounted(async () => {
   }
 })
 
-onUnmounted(() => {
-  resetPageTitle()
-})
-
 const onLogout = async () => {
+  syncService.$reset()
   await handleAuthError(appId.value)
 }
 
@@ -333,7 +329,7 @@ const onQuickScan = async () => {
         timestamp: isoVerifiedAt,
         userId: 'mobile-quick-scan',
         syncLevel: SyncLevel.LOCAL,
-      }).catch((err: unknown) => {
+      }).then(() => syncService.refreshCounts()).catch((err: unknown) => {
         console.error('[quick-scan] failed to write provenance event', err)
       })
 
@@ -362,7 +358,6 @@ watch(filterChips, (chips) => {
         prepend-icon="mdi-sync"
         color="secondary"
         variant="flat"
-        size="small"
         :disabled="syncService.isSyncing || isOffline"
         :loading="syncService.isSyncing"
         :title="isOffline ? 'Sync requires an online connection' : 'Sync with server'"
@@ -373,7 +368,6 @@ watch(filterChips, (chips) => {
       <v-btn
         prepend-icon="mdi-logout"
         variant="tonal"
-        size="small"
         @click="onLogout"
       >
         Logout
@@ -410,6 +404,7 @@ watch(filterChips, (chips) => {
         v-model="searchTerm"
         prepend-inner-icon="mdi-magnify"
         placeholder="Search by name, ID, village..."
+        aria-label="Search records"
         variant="solo-filled"
         flat
         density="compact"

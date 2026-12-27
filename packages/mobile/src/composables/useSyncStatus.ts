@@ -21,7 +21,8 @@ import { computed } from 'vue'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { useSyncService } from '@/store/syncService'
 
-export type UnifiedSyncState = 'offline' | 'syncing' | 'error' | 'pending' | 'synced'
+/** `idle` means no program's counts are loaded, so nothing can be claimed about them. */
+export type UnifiedSyncState = 'offline' | 'syncing' | 'error' | 'idle' | 'pending' | 'synced'
 
 export function useSyncStatus() {
   const { isOffline, updateNetworkStatus } = useNetworkStatus()
@@ -31,6 +32,7 @@ export function useSyncStatus() {
     if (isOffline.value) return 'offline'
     if (syncService.isSyncing) return 'syncing'
     if (syncService.lastSyncError) return 'error'
+    if (!syncService.countsLoaded) return 'idle'
     if (syncService.pendingCount > 0) return 'pending'
     return 'synced'
   })
@@ -45,6 +47,8 @@ export function useSyncStatus() {
         return 'Syncing...'
       case 'error':
         return 'Sync error'
+      case 'idle':
+        return 'No program open'
       case 'pending':
         return `${syncService.pendingCount} pending`
       case 'synced':
@@ -61,6 +65,8 @@ export function useSyncStatus() {
         return 'info'
       case 'error':
         return 'error'
+      case 'idle':
+        return undefined
       case 'pending':
         return 'info'
       case 'synced':
@@ -77,6 +83,8 @@ export function useSyncStatus() {
         return 'mdi-sync'
       case 'error':
         return 'mdi-alert-circle-outline'
+      case 'idle':
+        return 'mdi-cloud-outline'
       case 'pending':
         return 'mdi-cloud-upload-outline'
       case 'synced':
@@ -85,14 +93,11 @@ export function useSyncStatus() {
     }
   })
 
-  const ariaLabel = computed(() => `Sync status: ${label.value}`)
-
   return {
     state,
     label,
     color,
     icon,
-    ariaLabel,
     isOffline,
     isSyncing: computed(() => syncService.isSyncing),
     pendingCount: computed(() => syncService.pendingCount),

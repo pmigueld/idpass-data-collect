@@ -29,6 +29,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useInjiVerification } from '@/composables/useInjiVerification'
 import { usePageTitle } from '@/composables/usePageTitle'
+import { useSyncService } from '@/store/syncService'
 
 const props = defineProps<{
   id: string
@@ -38,7 +39,8 @@ const props = defineProps<{
 
 const route = useRoute()
 const router = useRouter()
-const { setPageTitle, resetPageTitle } = usePageTitle()
+const { setPageTitle } = usePageTitle()
+const syncService = useSyncService()
 const database = useDatabase()
 const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
@@ -54,7 +56,6 @@ const inji = useInjiVerification()
 inji.reset()
 onUnmounted(() => {
   inji.reset()
-  resetPageTitle()
 })
 
 onBeforeRouteLeave(() => {
@@ -64,14 +65,18 @@ onBeforeRouteLeave(() => {
   return true
 })
 
-const onFormChange = (event?: { changed?: unknown }) => {
-  if (event?.changed) {
-    isDirty.value = true
-  }
+// Form.io flags what the user changed. Loading a record, applying defaults, and
+// recalculating values raise the same events without the flag.
+const onComponentChange = (changed?: { flags?: { modified?: boolean } }) => {
+  if (changed?.flags?.modified) isDirty.value = true
 }
 
 const onCancel = () => {
-  router.back()
+  if (window.history.state?.back) {
+    router.back()
+  } else {
+    navigateToEntityList()
+  }
 }
 
 type FormSubmissionEvent = {
@@ -118,6 +123,7 @@ onMounted(async () => {
 })
 
 const onSubmit = async (submission: FormSubmissionEvent) => {
+  if (isSubmitting.value) return
   isSubmitting.value = true
   try {
     const entityGuid = uuidv4()
@@ -145,6 +151,7 @@ const onSubmit = async (submission: FormSubmissionEvent) => {
       userId: 'admin',
       syncLevel: SyncLevel.LOCAL
     })
+    void syncService.refreshCounts()
     isDirty.value = false
     navigateToEntityList()
   } catch (error) {
@@ -178,7 +185,7 @@ const onSubmit = async (submission: FormSubmissionEvent) => {
       </v-card-text>
       <v-divider class="mx-3 mx-sm-5" />
       <v-card-text class="px-3 px-sm-5 pt-3 pb-4">
-        <FormioWrapper :form="formio" @change="onFormChange" @submit="onSubmit" />
+        <FormioWrapper :form="formio" @component-change="onComponentChange" @submit="onSubmit" />
       </v-card-text>
       <v-card-actions class="px-3 px-sm-5 pb-4 pt-0">
         <v-btn variant="text" @click="onCancel">Cancel</v-btn>

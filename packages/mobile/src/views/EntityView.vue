@@ -21,7 +21,7 @@
 import { useDatabase } from '@/database'
 import { TenantAppData } from '@/schemas/tenantApp.schema'
 import { EntityForm } from '@/utils/formIoUtils'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePageTitle } from '@/composables/usePageTitle'
 import {
@@ -32,7 +32,7 @@ import {
 
 const route = useRoute()
 const router = useRouter()
-const { setPageTitle, resetPageTitle } = usePageTitle()
+const { setPageTitle } = usePageTitle()
 const database = useDatabase()
 const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
@@ -113,10 +113,6 @@ onMounted(async () => {
   }
 })
 
-onUnmounted(() => {
-  resetPageTitle()
-})
-
 const statusConfig = (status: SubmissionStatus) => {
   switch (status) {
     case 'synced': return { label: 'Synced', color: 'success', icon: 'mdi-check-circle' }
@@ -166,7 +162,6 @@ const formatTimestamp = (timestamp: string) => {
           icon="mdi-plus"
           color="secondary"
           variant="flat"
-          size="small"
           @click="router.push(route.path + '/new')"
           aria-label="New entry"
         />
@@ -177,6 +172,7 @@ const formatTimestamp = (timestamp: string) => {
       v-model="searchTerm"
       prepend-inner-icon="mdi-magnify"
       placeholder="Search by name..."
+      aria-label="Search records"
       variant="solo-filled"
       flat
       density="compact"

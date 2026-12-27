@@ -17,25 +17,34 @@
  * under the License.
  */
 
-import { readonly, ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
 
 export const DEFAULT_APP_TITLE = 'ID PASS DataCollect'
 
-const customTitle = ref<string | null>(null)
+const current = ref<{ path: string; title: string } | null>(null)
 
+/**
+ * App-bar title set by the open view, e.g. the program or record name.
+ *
+ * A title belongs to the path it was set for. During a route transition the
+ * leaving view stays mounted next to the entering one, and either can finish
+ * loading late, so a view may only title its own path and nothing has to be
+ * cleared when it unmounts.
+ */
 export function usePageTitle() {
+  const route = useRoute()
+  const ownPath = route.path
+
+  const pageTitle = computed(() =>
+    current.value?.path === route.path ? current.value.title : null
+  )
+
   const setPageTitle = (title: string | null) => {
+    if (route.path !== ownPath) return
     const trimmed = title?.trim()
-    customTitle.value = trimmed ? trimmed : null
+    current.value = trimmed ? { path: ownPath, title: trimmed } : null
   }
 
-  const resetPageTitle = () => {
-    customTitle.value = null
-  }
-
-  return {
-    pageTitle: readonly(customTitle),
-    setPageTitle,
-    resetPageTitle,
-  }
+  return { pageTitle, setPageTitle }
 }

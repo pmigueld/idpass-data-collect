@@ -22,16 +22,18 @@ import { useDatabase } from '@/database'
 import { TenantAppData } from '@/schemas/tenantApp.schema'
 import { store } from '@/store'
 import { EntityForm, Program } from '@/utils/formIoUtils'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePageTitle } from '@/composables/usePageTitle'
+import { useSyncService } from '@/store/syncService'
 import { v4 as uuidv4 } from 'uuid'
 import type { FormSubmission, EntityDoc } from '@idpass/data-collect-core'
 import { SyncLevel } from '@idpass/data-collect-core'
 
 const route = useRoute()
 const router = useRouter()
-const { setPageTitle, resetPageTitle } = usePageTitle()
+const { setPageTitle } = usePageTitle()
+const syncService = useSyncService()
 const database = useDatabase()
 const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
@@ -188,6 +190,7 @@ const enrolInProgram = async (program: Program) => {
       syncLevel: SyncLevel.LOCAL
     })
     // Refresh local state so the chip + disabled list updates immediately.
+    void syncService.refreshCounts()
     const entityData = await store.searchEntities([{ guid: route.params.guid }])
     storedEntityData.value = entityData
     const allEvents = await store.getAllEvents()
@@ -239,10 +242,6 @@ onMounted(async () => {
     console.error('Error loading entity detail:', error)
     navigateToEntityList()
   }
-})
-
-onUnmounted(() => {
-  resetPageTitle()
 })
 
 const formatEventType = (type: string) => {
@@ -331,8 +330,8 @@ const getEntityName = () => {
             </div>
           </div>
           <div class="d-flex ga-2 flex-shrink-0">
-            <v-btn icon="mdi-pencil" color="secondary" variant="flat" size="small" @click="router.push('edit')" aria-label="Edit" />
-            <v-btn icon="mdi-eye" variant="tonal" size="small" @click="openViewDialog = true" aria-label="View JSON" />
+            <v-btn icon="mdi-pencil" color="secondary" variant="flat" @click="router.push('edit')" aria-label="Edit" />
+            <v-btn icon="mdi-eye" variant="tonal" @click="openViewDialog = true" aria-label="View JSON" />
           </div>
         </div>
       </v-card-text>

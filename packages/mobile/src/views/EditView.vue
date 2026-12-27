@@ -30,10 +30,12 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useInjiVerification } from '@/composables/useInjiVerification'
 import { usePageTitle } from '@/composables/usePageTitle'
+import { useSyncService } from '@/store/syncService'
 
 const route = useRoute()
 const router = useRouter()
-const { setPageTitle, resetPageTitle } = usePageTitle()
+const { setPageTitle } = usePageTitle()
+const syncService = useSyncService()
 const database = useDatabase()
 const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
@@ -45,7 +47,6 @@ const inji = useInjiVerification()
 
 onUnmounted(() => {
   inji.reset()
-  resetPageTitle()
 })
 
 onBeforeRouteLeave(() => {
@@ -55,14 +56,18 @@ onBeforeRouteLeave(() => {
   return true
 })
 
-const onFormChange = (event?: { changed?: unknown }) => {
-  if (event?.changed) {
-    isDirty.value = true
-  }
+// Form.io flags what the user changed. Loading a record, applying defaults, and
+// recalculating values raise the same events without the flag.
+const onComponentChange = (changed?: { flags?: { modified?: boolean } }) => {
+  if (changed?.flags?.modified) isDirty.value = true
 }
 
 const onCancel = () => {
-  router.back()
+  if (window.history.state?.back) {
+    router.back()
+  } else {
+    navigateToDetail()
+  }
 }
 
 const navigateToDetail = () => {
@@ -134,6 +139,7 @@ onMounted(async () => {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const onSubmit = async (submission: any) => {
+  if (isSubmitting.value) return
   isSubmitting.value = true
   try {
     const entityGuid = route.params.guid
@@ -159,6 +165,7 @@ const onSubmit = async (submission: any) => {
       userId: 'admin',
       syncLevel: SyncLevel.LOCAL
     })
+    void syncService.refreshCounts()
     isDirty.value = false
     navigateToDetail()
   } catch (error) {
@@ -196,7 +203,7 @@ const onFormError = (error: unknown) => {
         <FormioWrapper
           :form="formio"
           :submission="{ data: storedEntityData }"
-          @change="onFormChange"
+          @component-change="onComponentChange"
           @submit="onSubmit"
           @error="onFormError"
         />

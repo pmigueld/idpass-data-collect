@@ -17,35 +17,39 @@
  * under the License.
  */
 
-import { onMounted, onUnmounted, ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref } from 'vue'
 import { isOnline, onNetworkChange } from '@/utils/networkUtils'
 
+const isOffline = ref(false)
+let subscribers = 0
+let stopListening: (() => void) | null = null
+
+const updateNetworkStatus = async () => {
+  isOffline.value = !(await isOnline())
+}
+
 /**
- * Composable for managing network status across the app
- * @returns Reactive network status and cleanup function
+ * Network status shared by the whole app: one ref and one listener, kept for as
+ * long as any component uses it.
  */
 export function useNetworkStatus() {
-  const isOffline = ref(false)
-  let networkCleanup: (() => void) | null = null
-
-  const updateNetworkStatus = async () => {
-    isOffline.value = !(await isOnline())
-  }
-
-  onMounted(async () => {
-    await updateNetworkStatus()
-
-    networkCleanup = onNetworkChange((online) => {
-      isOffline.value = !online
-    })
-  })
-
-  onUnmounted(() => {
-    if (networkCleanup) {
-      networkCleanup()
-      networkCleanup = null
+  if (getCurrentScope()) {
+    subscribers += 1
+    if (!stopListening) {
+      stopListening = onNetworkChange((online) => {
+        isOffline.value = !online
+      })
+      void updateNetworkStatus()
     }
-  })
+
+    onScopeDispose(() => {
+      subscribers -= 1
+      if (subscribers === 0) {
+        stopListening?.()
+        stopListening = null
+      }
+    })
+  }
 
   return {
     isOffline,

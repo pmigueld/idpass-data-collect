@@ -71,8 +71,13 @@ export const useSyncService = defineStore('syncService', () => {
   const lastSyncError = ref<string | null>(null)
   const pendingCount = ref(0)
   const totalEntities = ref(0)
+  const countsLoaded = ref(false)
   const syncHistory = ref<SyncHistoryEntry[]>([])
   const currentAppId = ref<string | null>(null)
+
+  // Bumped whenever the open program changes, so a count or sync started for
+  // the previous program cannot write into the next one's status.
+  let session = 0
 
   const isSynced = computed(() => pendingCount.value === 0)
 
@@ -80,14 +85,26 @@ export const useSyncService = defineStore('syncService', () => {
     Math.max(totalEntities.value - pendingCount.value, 0)
   )
 
+  /** Report on `appId` from now on, loading its counts whichever page opened it. */
+  async function activate(appId: string) {
+    if (currentAppId.value !== appId) {
+      $reset()
+      currentAppId.value = appId
+    }
+    await refreshCounts()
+  }
+
   async function refreshCounts() {
+    const startedIn = session
     try {
       const [entities, unsynced] = await Promise.all([
         entityStore.getAllEntities(),
         entityStore.getUnsyncedEventsCount()
       ])
+      if (startedIn !== session) return
       totalEntities.value = entities.length
       pendingCount.value = unsynced
+      countsLoaded.value = true
     } catch (error) {
       console.error('Failed to refresh sync counts:', error)
     }
@@ -98,18 +115,21 @@ export const useSyncService = defineStore('syncService', () => {
       return false
     }
 
+    const startedIn = session
     currentAppId.value = appId
     isSyncing.value = true
     lastSyncError.value = null
 
     try {
       await entityStore.syncWithSyncServer()
+      if (startedIn !== session) return false
       lastSyncTime.value = new Date().toISOString()
 
       addHistoryEntry({ timestamp: lastSyncTime.value, success: true })
       await refreshCounts()
       return true
     } catch (error) {
+      if (startedIn !== session) return false
       const message = error instanceof Error ? error.message : 'Sync failed'
       lastSyncError.value = message
 
@@ -121,7 +141,7 @@ export const useSyncService = defineStore('syncService', () => {
       })
       return false
     } finally {
-      isSyncing.value = false
+      if (startedIn === session) isSyncing.value = false
     }
   }
 
@@ -130,11 +150,13 @@ export const useSyncService = defineStore('syncService', () => {
   }
 
   function $reset() {
+    session += 1
     isSyncing.value = false
     lastSyncTime.value = null
     lastSyncError.value = null
     pendingCount.value = 0
     totalEntities.value = 0
+    countsLoaded.value = false
     syncHistory.value = []
     currentAppId.value = null
   }
@@ -145,10 +167,12 @@ export const useSyncService = defineStore('syncService', () => {
     lastSyncError,
     pendingCount,
     totalEntities,
+    countsLoaded,
     syncHistory,
     currentAppId,
     isSynced,
     syncedCount,
+    activate,
     refreshCounts,
     startSync,
     $reset

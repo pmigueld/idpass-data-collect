@@ -75,7 +75,7 @@ const router = createRouter({
 
         return { id, parentGuid, entity }
       },
-      meta: { requiresAuth: true, transition: 'slide-x-reverse' }
+      meta: { requiresAuth: true, title: 'Records', transition: 'slide-x-reverse' }
     },
     {
       path: '/app/:id/:rest(.+/)?:entity/new',

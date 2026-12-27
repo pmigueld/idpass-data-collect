@@ -112,12 +112,12 @@ const devHandleClickClearData = async () => {
         <div class="settings-divider"></div>
         <div class="settings-row">
           <span class="settings-row-label">Pending events</span>
-          <span class="settings-row-value settings-row-value--mono">{{ syncService.pendingCount }}</span>
+          <span class="settings-row-value settings-row-value--mono">{{ syncService.countsLoaded ? syncService.pendingCount : '—' }}</span>
         </div>
         <div class="settings-divider"></div>
         <div class="settings-row">
           <span class="settings-row-label">Total entities</span>
-          <span class="settings-row-value settings-row-value--mono">{{ syncService.totalEntities }}</span>
+          <span class="settings-row-value settings-row-value--mono">{{ syncService.countsLoaded ? syncService.totalEntities : '—' }}</span>
         </div>
         <div class="settings-divider"></div>
         <div class="settings-row">
@@ -127,7 +127,12 @@ const devHandleClickClearData = async () => {
         <template v-if="syncService.lastSyncError">
           <div class="settings-divider"></div>
           <div class="error-block">
-            <button class="error-header" type="button" @click="errorExpanded = !errorExpanded">
+            <button
+              class="error-header"
+              type="button"
+              :aria-expanded="errorExpanded"
+              @click="errorExpanded = !errorExpanded"
+            >
               <span class="settings-row-label">Last error</span>
               <span class="error-toggle" :class="{ 'error-toggle--open': errorExpanded }">
                 <span class="mdi mdi-chevron-down"></span>
