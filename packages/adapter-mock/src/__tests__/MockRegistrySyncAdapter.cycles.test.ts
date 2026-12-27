@@ -163,6 +163,33 @@ describe("MockRegistrySyncAdapter over several sync cycles", () => {
       expect(types.sort()).toEqual(["create-group", "create-individual"]);
     });
 
+    it("keeps registry updates to a person whom a device added to a group", async () => {
+      const [guid, groupGuid] = [uuidv4(), uuidv4()];
+      await submit("create-individual", guid, { given_name: "Medora" });
+      await submit("create-group", groupGuid, { name: "Leigh", members: [{ guid, type: EntityType.Individual }] });
+      await manager.synchronize();
+      const [person] = registry.persons.values();
+      registry.setTime(new Date(Date.now() - 1000).toISOString());
+      registry.edit(person, { contact_phone: "+44 1" });
+      await manager.synchronize();
+      expect((await byGuid(guid)).data.contact_phone).toBe("+44 1");
+
+      const replayed = (await (await replayOnClient(2)).getEntity(guid))!.modified;
+      expect(replayed.data.contact_phone).toBe("+44 1");
+    });
+
+    it("does not let a device's group membership hide an earlier registry change", async () => {
+      const ada = registry.addPerson();
+      await manager.synchronize();
+      const { guid } = await local(ada.uuid);
+      registry.edit(ada, { contact_phone: "+44 1" });
+      await submit("create-group", uuidv4(), { name: "Household", members: [{ guid, type: EntityType.Individual }] });
+
+      await manager.synchronize();
+      expect((await byGuid(guid)).data.contact_phone).toBe("+44 1");
+      expect(ada.contact_phone).toBe("+44 1");
+    });
+
     it("pulls a member that the persons feed has not delivered", async () => {
       const ada = registry.addPerson();
       const group = registry.addGroup({ memberships: [registry.member(ada.uuid)] });

@@ -18,6 +18,7 @@
  */
 
 import cloneDeep from "lodash/cloneDeep.js";
+import isEqual from "lodash/isEqual.js";
 import { v4 as uuidv4 } from "uuid";
 import {
   AuditLogEntry,
@@ -879,50 +880,15 @@ export class EventApplierService {
           if (!member.guid) {
             throw new Error("Member GUID is required");
           }
-
-          const { guid: memberGuid, ...memberData } = member;
-
-          if (memberData && memberData.type === "group") {
-            const existingPair = await this.entityStore.getEntity(memberGuid);
-            if (restrictMembers && existingPair && !(await isMemberAuthorized(memberGuid))) {
-              throw new AppError(
-                "UNAUTHORIZED_MEMBER",
-                "Member references an entity outside the caller's authorization scope",
-              );
-            }
-            const existingGroup = existingPair?.modified as GroupDoc | undefined;
-            const subGroup = await this.createOrUpdateGroup(eventGuid, existingGroup, {
-              guid: uuidv4(),
-              entityGuid: memberGuid,
-              data: memberData,
-              type: "create-group",
-              timestamp: new Date().toISOString(),
-              userId: formData.userId,
-              syncLevel: SyncLevel.LOCAL,
-            });
-            return subGroup.guid;
-          } else if (memberData) {
-            const existingPair = await this.entityStore.getEntity(memberGuid);
-            if (restrictMembers && existingPair && !(await isMemberAuthorized(memberGuid))) {
-              throw new AppError(
-                "UNAUTHORIZED_MEMBER",
-                "Member references an entity outside the caller's authorization scope",
-              );
-            }
-            const existingIndividual = existingPair?.modified as IndividualDoc | undefined;
-            const individualDoc = await this.createOrUpdateIndividual(eventGuid, existingIndividual, {
-              guid: uuidv4(),
-              entityGuid: memberGuid,
-              data: memberData,
-              type: "create-individual",
-              timestamp: new Date().toISOString(),
-              userId: formData.userId,
-              syncLevel: SyncLevel.LOCAL,
-            });
-            return individualDoc.guid;
-          } else {
-            throw new Error("Invalid member data");
+          const existingPair = await this.entityStore.getEntity(member.guid);
+          if (restrictMembers && existingPair && !(await isMemberAuthorized(member.guid))) {
+            throw new AppError(
+              "UNAUTHORIZED_MEMBER",
+              "Member references an entity outside the caller's authorization scope",
+            );
           }
+          await this.applyMember(eventGuid, member, existingPair, formData);
+          return member.guid as string;
         }),
       );
       group.memberIds = [...new Set([...group.memberIds, ...newMemberIds])];
@@ -943,6 +909,47 @@ export class EventApplierService {
     await this.logAudit(formData.userId, formData.type, eventGuid, group.guid, formData.data);
 
     return group;
+  }
+
+  /**
+   * Apply what a group event says about one of its members.
+   *
+   * A member that already exists and is only referred to stays as it is.
+   * Rewriting it would make it look edited, and a later update to the member
+   * would then lose the conflict check against a change nobody made.
+   */
+  private async applyMember(
+    eventGuid: string,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    { guid, ...data }: Record<string, any>,
+    existingPair: EntityPair | null,
+    groupForm: FormSubmission,
+  ): Promise<void> {
+    const existing = existingPair?.modified;
+    const isReference = Object.entries(data).every(
+      ([key, value]) => key === "type" || isEqual(existing?.data?.[key], value),
+    );
+    if (existing && isReference) return;
+
+    const memberForm: FormSubmission = {
+      guid: uuidv4(),
+      entityGuid: guid,
+      data,
+      type: data.type === "group" ? "create-group" : "create-individual",
+      timestamp: new Date().toISOString(),
+      userId: groupForm.userId,
+      syncLevel: SyncLevel.LOCAL,
+    };
+    const member =
+      data.type === "group"
+        ? await this.createOrUpdateGroup(eventGuid, existing as GroupDoc | undefined, memberForm)
+        : await this.createOrUpdateIndividual(eventGuid, existing as IndividualDoc | undefined, memberForm);
+
+    // As for the group itself, a remote change becomes the new baseline, unless
+    // the member still holds local changes.
+    if (existingPair?.initial?.version === existing?.version && this.isRemoteEvent(groupForm)) {
+      await this.entityStore.saveEntity(cloneDeep(member), member);
+    }
   }
 
   private createNewEntity(entityGuid: string, formData: FormSubmission): EntityDoc {

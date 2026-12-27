@@ -238,4 +238,46 @@ describe("EventApplierService – external sync", () => {
       expect((await attach(inside)).parentEntityGuid).toBe(inside);
     });
   });
+
+  describe("members listed in a group event", () => {
+    /** Replays history on a client, where every event is older than the store it lands in. */
+    const replay = (form: Partial<FormSubmission>) =>
+      submit({ timestamp: PAST, syncLevel: SyncLevel.REMOTE, ...form });
+
+    it.each([
+      ["create-group", { type: "individual" }],
+      ["add-member", { type: "individual" }],
+      ["add-member", { type: "individual", name: "Ada L." }],
+    ])("%s with %j lets later updates to the member through", async (type, member) => {
+      const [guid, groupGuid] = [uuidv4(), uuidv4()];
+      await replay({ entityGuid: guid, data: { name: "Ada" } });
+      if (type === "add-member") {
+        await replay({ entityGuid: groupGuid, type: "create-group", data: { name: "Household" } });
+      }
+      await replay({ entityGuid: groupGuid, type, data: { name: "Household", members: [{ guid, ...member }] } });
+      await replay({ entityGuid: guid, type: "update-individual", data: { name: "Ada King" } });
+
+      expect((await entityStore.getEntity(guid))!.modified.name).toBe("Ada King");
+      expect(((await entityStore.getEntity(groupGuid))!.modified as GroupDoc).memberIds).toEqual([guid]);
+    });
+
+    it("leaves the version of a member that is only referred to", async () => {
+      const guid = uuidv4();
+      await replay({ entityGuid: guid, data: { name: "Ada" } });
+      await replay({ type: "create-group", data: { name: "Household", members: [{ guid, type: "individual" }] } });
+      expect((await entityStore.getEntity(guid))!.modified).toMatchObject({ version: 1, name: "Ada" });
+    });
+
+    it("keeps local changes of a member pending", async () => {
+      const guid = uuidv4();
+      await replay({ entityGuid: guid, data: { name: "Ada" } });
+      await submit({ entityGuid: guid, type: "update-individual", data: { name: "Mine" }, syncLevel: SyncLevel.LOCAL });
+      await replay({ type: "create-group", data: { members: [{ guid, type: "individual", phone: "1" }] } });
+      await replay({ entityGuid: guid, type: "update-individual", data: { name: "Older" } });
+
+      const { initial, modified } = (await entityStore.getEntity(guid))!;
+      expect(modified.name).toBe("Mine");
+      expect(initial!.version).not.toBe(modified.version);
+    });
+  });
 });
