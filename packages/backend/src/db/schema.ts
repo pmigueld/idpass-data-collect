@@ -92,6 +92,7 @@ export const appConfigs = pgTable("app_configs", {
   version: text("version"),
   url: text("url"),
   entityForms: jsonb("entity_forms").notNull(),
+  entityFormHistory: jsonb("entity_form_history"),
   entityData: jsonb("entity_data"),
   externalSync: jsonb("external_sync"),
   authConfigs: jsonb("auth_configs"),

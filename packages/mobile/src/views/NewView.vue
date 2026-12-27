@@ -137,7 +137,8 @@ const onSubmit = async (submission: FormSubmissionEvent) => {
       },
       timestamp: new Date().toISOString(),
       userId: 'admin',
-      syncLevel: SyncLevel.LOCAL
+      syncLevel: SyncLevel.LOCAL,
+      ...(entityForm.value.version ? { formVersion: entityForm.value.version } : {}),
     })
     void syncService.refreshCounts()
     navigateToEntityList()
@@ -152,8 +153,8 @@ const onSubmit = async (submission: FormSubmissionEvent) => {
 <template>
   <v-container v-if="tenantapp && formio" fluid class="pa-2 pa-sm-4">
     <v-card elevation="0" class="form-shell">
-      <v-card-text class="px-3 px-sm-5 pt-4 pb-2">
-        <div class="d-flex align-center justify-space-between ga-3">
+      <v-card-text class="px-3 pt-3 pb-2 px-sm-5 pt-sm-4">
+        <div class="d-flex flex-wrap align-center justify-space-between ga-2">
           <div class="form-title-block">
             <h2 class="form-title">{{ entityForm?.title }}</h2>
             <p class="form-subtitle">
@@ -164,14 +165,14 @@ const onSubmit = async (submission: FormSubmissionEvent) => {
             v-if="entityForm?.displayTemplate || entityTypeLabel"
             size="x-small"
             variant="flat"
-            class="form-type-chip"
+            class="form-type-chip chip-truncate"
           >
-            {{ entityForm?.displayTemplate || entityTypeLabel }}
+            <span class="text-truncate">{{ entityForm?.displayTemplate || entityTypeLabel }}</span>
           </v-chip>
         </div>
       </v-card-text>
       <v-divider class="mx-3 mx-sm-5" />
-      <v-card-text class="px-3 px-sm-5 pt-3 pb-4">
+      <v-card-text class="px-3 pt-3 pb-4 px-sm-5 pt-sm-4 pb-sm-5">
         <FormioWrapper :form="formio" v-bind="formListeners" @submit="onSubmit" />
       </v-card-text>
       <v-card-actions class="px-3 px-sm-5 pb-4 pt-0">
@@ -191,14 +192,15 @@ const onSubmit = async (submission: FormSubmissionEvent) => {
 
 .form-title-block {
   min-width: 0;
-  flex: 1;
+  /* The basis reserves room for the title; a chip that no longer fits wraps below it. */
+  flex: 1 1 12rem;
 }
 
 .form-title {
   margin: 0;
   color: var(--text-main);
   font-family: var(--font-family);
-  font-size: 1.375rem;
+  font-size: 1.125rem;
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.2;

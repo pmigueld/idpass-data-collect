@@ -32,6 +32,19 @@ export interface AppConfig {
     id: string
     name: string
     title: string
+    version?: string
+    formHash?: string
+    dependsOn?: string
+    entityType?: 'group' | 'individual' | 'record'
+    formio: Record<string, unknown>
+  }>
+  entityFormHistory?: Array<{
+    id: string
+    name: string
+    title: string
+    version: string
+    formHash: string
+    archivedAt?: string
     dependsOn?: string
     entityType?: 'group' | 'individual' | 'record'
     formio: Record<string, unknown>

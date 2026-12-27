@@ -727,6 +727,11 @@ export class EventApplierService {
       individual.externalId = formData.data.externalId;
     }
 
+    const resolvedFormVersion = formData.formVersion ?? existingIndividual?.formVersion;
+    if (resolvedFormVersion !== undefined) {
+      individual.formVersion = resolvedFormVersion;
+    }
+
     individual.version += 1;
     individual.lastUpdated = new Date().toISOString();
 
@@ -788,6 +793,11 @@ export class EventApplierService {
     }
     if (formData.data.externalId) {
       record.externalId = formData.data.externalId;
+    }
+
+    const resolvedFormVersion = formData.formVersion ?? existingRecord?.formVersion;
+    if (resolvedFormVersion !== undefined) {
+      record.formVersion = resolvedFormVersion;
     }
 
     record.version += 1;
@@ -916,6 +926,11 @@ export class EventApplierService {
 
     if (formData.data.externalId) {
       group.externalId = formData.data.externalId;
+    }
+
+    const resolvedFormVersion = formData.formVersion ?? existingGroup?.formVersion;
+    if (resolvedFormVersion !== undefined) {
+      group.formVersion = resolvedFormVersion;
     }
 
     group.data = { ...group.data, ...formData.data };
@@ -1145,6 +1160,8 @@ export class EventApplierService {
           entityGuid: guid,
           type: "create-individual",
           data: memberData,
+          // The event's form version describes the group's form, not the member's.
+          formVersion: undefined,
         });
       }
     }

@@ -298,6 +298,9 @@ describe("Change Request backend API & sanitization", () => {
         saveConfig: async (cfg: AppConfig) => {
           saved.push(cfg);
         },
+        updateConfig: async (id, update) => {
+          saved.push(update(saved.find((c) => c.id === id) ?? null));
+        },
         archiveConfig: async () => {},
         restoreConfig: async () => {},
         deleteConfig: async () => {},

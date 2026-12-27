@@ -20,6 +20,7 @@
 import { vi } from 'vitest'
 import { FormClassifier } from '@idpass/data-collect-core/services/FormClassifier'
 import { SyncLevel } from '@idpass/data-collect-core/interfaces/types'
+import { resolveEntityForm, isNewerProgramVersion } from '@idpass/data-collect-core/utils/formVersioning'
 
 /**
  * In-memory stand-ins for the program list and each program's records, so the
@@ -142,4 +143,4 @@ const database = { tenantapps, collections: { tenantapps } }
 
 export const databaseModule = { useDatabase: () => database, getDatabase: async () => database }
 
-export const coreModule = { SyncLevel, FormClassifier }
+export const coreModule = { SyncLevel, FormClassifier, resolveEntityForm, isNewerProgramVersion }

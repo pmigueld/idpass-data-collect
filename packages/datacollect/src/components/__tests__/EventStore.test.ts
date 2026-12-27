@@ -73,7 +73,7 @@ describe("EventStore", () => {
     // This is the exact scenario that caused false tamper detection:
     // 1. Save event with LOCAL syncLevel
     // 2. Sync updates syncLevel to REMOTE via updateSyncLevelFromEvents
-    // 3. App restart → rebuildHashChain reads events with REMOTE
+    // 3. App restart → the chain is recomputed from events with REMOTE
     // 4. Hash must still match the persisted anchor
     await eventStore.saveEvent(mockEvent);
     const hashAfterSave = eventStore.getLatestHash();

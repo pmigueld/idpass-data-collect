@@ -17,7 +17,7 @@
  * under the License.
  */
 
-import { randomBytes } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
 import path from "path";
 import { Router } from "express";
 import { z } from "zod";
@@ -28,9 +28,15 @@ import { AppConfig, AppConfigStore, AppInstanceStore, Role, UserStore } from "..
 import multer from "multer";
 import fs from "fs/promises";
 import { generatePublicArtifacts, getPublicArtifactPaths, resolvePublicBaseUrl } from "../utils/publicArtifacts";
+import {
+  FORM_VERSION_MAX_LENGTH,
+  FormVersionError,
+  reconcileEntityForms,
+  type AssignedFormVersion,
+} from "../utils/entityFormVersions";
 import rateLimit from "express-rate-limit";
 import { SYNC_SCOPE_SCHEMA } from "../middlewares/syncScopeSchema";
-import { validateExternalSyncConfig } from "@idpass/data-collect-core";
+import { isNewerProgramVersion, validateExternalSyncConfig } from "@idpass/data-collect-core";
 import { createLogger } from "../utils/logger";
 import { createIpRateLimiter, RATE_LIMITS } from "../middlewares/rateLimit";
 
@@ -116,6 +122,20 @@ const AppConfigSchema = z.object({
     id: z.string(),
     name: z.string(),
     title: z.string(),
+    version: z.string().max(FORM_VERSION_MAX_LENGTH).nullish(),
+    formHash: z.string().nullish(),
+    dependsOn: z.string().nullish(),
+    entityType: z.enum(["group", "individual", "record"]).optional(),
+    nameField: z.string().nullish(),
+    formio: z.record(z.string(), z.unknown()),
+  })).nullish(),
+  entityFormHistory: z.array(z.object({
+    id: z.string(),
+    name: z.string(),
+    title: z.string(),
+    version: z.string().trim().min(1).max(FORM_VERSION_MAX_LENGTH),
+    formHash: z.string(),
+    archivedAt: z.string().nullish(),
     dependsOn: z.string().nullish(),
     entityType: z.enum(["group", "individual", "record"]).optional(),
     nameField: z.string().nullish(),
@@ -210,12 +230,9 @@ const AppConfigSchema = z.object({
   archivedAt: z.unknown().nullish(),
 });
 
-/** Strip directory separators and special characters from filenames to prevent path traversal */
-function sanitizeFilename(filename: string): string {
-  // Extract only the base filename, removing any directory components
-  const basename = path.basename(filename);
-  // Remove any remaining path separators and null bytes
-  return basename.replace(/[\\/\0]/g, "_");
+/** Best effort: by the time this runs the outcome is decided, and a leftover file must not change it. */
+async function removeUpload(file: Express.Multer.File): Promise<void> {
+  await fs.unlink(file.path).catch((err) => log.warn({ err }, "Could not remove an uploaded config file"));
 }
 
 export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanceStore: AppInstanceStore, userStore?: UserStore): Router {
@@ -235,13 +252,27 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
 
   const generateArtifactId = () => randomBytes(16).toString("hex");
 
+  const requireStored = (stored: AppConfig | null, id: string): AppConfig => {
+    if (!stored) throw new Error(`Config with id ${id} not found`);
+    return stored;
+  };
+
+  /** Changes only the given parts of a stored config. */
+  const patchConfig = (id: string, changes: Partial<AppConfig>): Promise<void> =>
+    appConfigStore.updateConfig(id, (stored) => ({ ...requireStored(stored, id), ...changes }));
+
+  /** Reads the config again, so a slow save cannot publish over a newer one that overlapped it. */
+  const publishArtifacts = async (baseUrl: string, id: string) =>
+    generatePublicArtifacts(baseUrl, await appConfigStore.getConfig(id));
+
   // Configure multer for JSON file uploads
   const uploadDestination = path.resolve(__dirname, "../../uploads");
   const upload = multer({
     storage: multer.diskStorage({
       destination: uploadDestination,
       filename: (req, file, cb) => {
-        cb(null, `${Date.now()}-${sanitizeFilename(file.originalname)}`);
+        // Clients all send the same filename, so uploads that arrive together need names of their own.
+        cb(null, `${randomUUID()}.json`);
       },
     }),
     limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
@@ -464,37 +495,51 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
           }
         }
 
-        const configToPersist: AppConfig = {
-          ...appConfig,
-          artifactId: generateArtifactId(),
-        };
-
-        await appConfigStore.saveConfig(configToPersist);
+        // Uploading over an existing id updates that program in place, and its entities stay. Keep its
+        // form history, and give changed forms the next version (uploads usually carry none).
+        let assignedFormVersions: AssignedFormVersion[] = [];
+        let devicesWillRefuse = false;
+        await appConfigStore.updateConfig(appConfig.id, (stored) => {
+          const { forms, assigned } = reconcileEntityForms(stored, appConfig, "assign");
+          assignedFormVersions = assigned;
+          devicesWillRefuse =
+            stored !== null && assigned.length > 0 && !isNewerProgramVersion(appConfig.version, stored.version);
+          return { ...appConfig, ...forms, artifactId: generateArtifactId() };
+        });
 
         // Clean up - delete the uploaded file
-        await fs.unlink(req.file.path);
+        await removeUpload(req.file);
 
         const baseUrl = resolvePublicBaseUrl(req);
-        const persistedConfig = await appConfigStore.getConfig(configToPersist.id);
+        const persistedConfig = await appConfigStore.getConfig(appConfig.id);
         // Best-effort side effects — never 500 a committed write (see helper).
         const warnings = await activateConfigSideEffects(
           async () => {
-            await appInstanceStore.createAppInstance(configToPersist.id);
-            await appInstanceStore.loadEntityData(configToPersist.id);
+            await appInstanceStore.createAppInstance(appConfig.id);
+            await appInstanceStore.loadEntityData(appConfig.id);
           },
-          () => generatePublicArtifacts(baseUrl, persistedConfig),
-          configToPersist.id,
+          () => publishArtifacts(baseUrl, appConfig.id),
+          appConfig.id,
         );
+        if (devicesWillRefuse) {
+          warnings.unshift(
+            `The forms changed, but program version ${appConfig.version || "(none)"} is not newer than before. Devices that already have this program will not accept the update until you raise its version.`,
+          );
+        }
 
         res.json({
           status: "success",
           artifactId: persistedConfig.artifactId,
+          ...(assignedFormVersions.length > 0 && { assignedFormVersions }),
           ...(warnings.length > 0 && { warnings }),
         });
       } catch (error) {
         // Clean up on error
         if (req.file) {
           await fs.unlink(req.file.path).catch(() => {});
+        }
+        if (error instanceof FormVersionError) {
+          return res.status(400).json({ error: error.message });
         }
         throw error;
       }
@@ -543,22 +588,21 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
           }
         }
 
-        const existingConfig = await appConfigStore.getConfig(id);
-        const configToPersist: AppConfig = {
+        await appConfigStore.updateConfig(id, (stored) => ({
           ...updatedAppConfig,
-          artifactId: existingConfig.artifactId ?? generateArtifactId(),
-        };
-        await appConfigStore.saveConfig(configToPersist);
+          ...reconcileEntityForms(requireStored(stored, id), updatedAppConfig, "reject").forms,
+          artifactId: stored?.artifactId ?? generateArtifactId(),
+        }));
 
         // Clean up - delete the uploaded file
-        await fs.unlink(req.file.path);
+        await removeUpload(req.file);
 
         const baseUrl = resolvePublicBaseUrl(req);
         const persistedConfig = await appConfigStore.getConfig(id);
         // Best-effort side effects — never 500 a committed write (see helper).
         const warnings = await activateConfigSideEffects(
           () => appInstanceStore.updateAppInstance(id),
-          () => generatePublicArtifacts(baseUrl, persistedConfig),
+          () => publishArtifacts(baseUrl, id),
           id,
         );
 
@@ -571,6 +615,9 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
         // Clean up on error
         if (req.file) {
           await fs.unlink(req.file.path).catch(() => {});
+        }
+        if (error instanceof FormVersionError) {
+          return res.status(400).json({ error: error.message });
         }
         throw error;
       }
@@ -597,15 +644,10 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
           .json({ error: "Invalid syncScope payload", details: parsed.error.issues });
       }
 
-      const existing = await appConfigStore.getConfig(id);
-      const updated: AppConfig = {
-        ...existing,
-        syncScope: parsed.data.syncScope ?? undefined,
-      };
-      await appConfigStore.saveConfig(updated);
+      await patchConfig(id, { syncScope: parsed.data.syncScope ?? undefined });
       await appInstanceStore.updateAppInstance(id);
 
-      res.json({ status: "success", syncScope: updated.syncScope ?? null });
+      res.json({ status: "success", syncScope: parsed.data.syncScope });
     }),
   );
 
@@ -638,17 +680,12 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
           .json({ error: "Invalid programs payload", details: parsed.error.issues });
       }
 
-      const existing = await appConfigStore.getConfig(id);
       const normalisedPrograms = parsed.data.programs?.map((p) => ({
         id: p.id,
         name: p.name,
         ...(p.code ? { code: p.code } : {}),
       }));
-      const updated: AppConfig = {
-        ...existing,
-        programs: normalisedPrograms,
-      };
-      await appConfigStore.saveConfig(updated);
+      await patchConfig(id, { programs: normalisedPrograms });
       await appInstanceStore.updateAppInstance(id);
 
       const baseUrl = resolvePublicBaseUrl(req);
@@ -708,12 +745,7 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
           }
         : null;
 
-      const existing = await appConfigStore.getConfig(id);
-      const updated: AppConfig = {
-        ...existing,
-        claim169: normalisedClaim169,
-      };
-      await appConfigStore.saveConfig(updated);
+      await patchConfig(id, { claim169: normalisedClaim169 });
       await appInstanceStore.updateAppInstance(id);
 
       const baseUrl = resolvePublicBaseUrl(req);
@@ -786,12 +818,7 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
           }
         : null;
 
-      const existing = await appConfigStore.getConfig(id);
-      const updated: AppConfig = {
-        ...existing,
-        inji: normalisedInji,
-      };
-      await appConfigStore.saveConfig(updated);
+      await patchConfig(id, { inji: normalisedInji });
       await appInstanceStore.updateAppInstance(id);
 
       const baseUrl = resolvePublicBaseUrl(req);

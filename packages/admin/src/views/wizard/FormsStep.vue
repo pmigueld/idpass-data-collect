@@ -206,6 +206,14 @@ const onSpecFileSelection = async (value: File[] | File | null) => {
             >
               {{ getStatusText(getFormStatus(form)) }}
             </v-chip>
+            <v-chip
+              v-if="form.version"
+              size="x-small"
+              variant="tonal"
+              color="primary"
+            >
+              v{{ form.version }}
+            </v-chip>
           </div>
           <v-btn
             icon="mdi-delete"

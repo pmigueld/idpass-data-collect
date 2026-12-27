@@ -124,6 +124,7 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore, userSto
             type: pair.modified.type,
             data: pair.modified.data,
             memberIds: pair.modified.type === "group" ? ((pair.modified as GroupDoc).memberIds ?? []) : undefined,
+            formVersion: pair.modified.formVersion,
             lastUpdated: pair.modified.lastUpdated,
             changeRequest: toPublicCR(crByEntityGuid.get(pair.modified.guid) ?? null),
           }))
@@ -182,6 +183,7 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore, userSto
           type: pair.modified.type,
           data: pair.modified.data,
           memberIds: pair.modified.type === "group" ? ((pair.modified as GroupDoc).memberIds ?? []) : undefined,
+          formVersion: pair.modified.formVersion,
           lastUpdated: pair.modified.lastUpdated,
         }))
         .slice(0, limitNum);
@@ -212,6 +214,7 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore, userSto
           entityName: pair.modified.data?.entityName,
           type: pair.modified.type,
           data: pair.modified.data,
+          formVersion: pair.modified.formVersion,
           lastUpdated: pair.modified.lastUpdated,
         }));
         res.json(memberList);
@@ -253,6 +256,7 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore, userSto
           type: entity.type,
           data: entity.data,
           memberIds: entity.type === "group" ? ((entity as GroupDoc).memberIds ?? []) : undefined,
+          formVersion: entity.formVersion,
           lastUpdated: entity.lastUpdated,
           changeRequest,
         });
