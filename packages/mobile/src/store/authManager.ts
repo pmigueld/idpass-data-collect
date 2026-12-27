@@ -48,7 +48,9 @@ export const useAuthManagerStore = defineStore('authManager', () => {
   )
 
   const isInitialized = computed(() =>
-    !snapshot.value.matches('idle') && !snapshot.value.matches('error')
+    !snapshot.value.matches('idle') &&
+    !snapshot.value.matches('initializing') &&
+    !snapshot.value.matches('error')
   )
 
   const isAuthenticated = computed(() =>
@@ -70,10 +72,15 @@ export const useAuthManagerStore = defineStore('authManager', () => {
   // ── Actions → event dispatchers ──────────────────────────────────
 
   async function initialize(targetAppId: string) {
-    actor.send({ type: 'INITIALIZE', appId: targetAppId })
-    await waitForState((s) =>
-      !s.matches('initializing')
-    )
+    // The machine ignores INITIALIZE while it is busy, so wait for it first and
+    // repeat until it is bound to the requested program.
+    do {
+      if (isBusy(actor.getSnapshot())) await waitForState((s) => !isBusy(s))
+      actor.send({ type: 'INITIALIZE', appId: targetAppId })
+      await waitForState((s) =>
+        !s.matches('initializing')
+      )
+    } while (actor.getSnapshot().context.appId !== targetAppId)
     // Throw on error to preserve existing API contract
     const snap = actor.getSnapshot()
     if (snap.matches('error')) {
@@ -240,7 +247,11 @@ export const useAuthManagerStore = defineStore('authManager', () => {
     actor.send({ type: 'RESET' })
   }
 
-  // ── Helper ───────────────────────────────────────────────────────
+  // ── Helpers ──────────────────────────────────────────────────────
+
+  function isBusy(snap: ReturnType<typeof actor.getSnapshot>): boolean {
+    return snap.matches('initializing') || snap.matches('loggingOut')
+  }
 
   function waitForState(
     predicate: (snap: ReturnType<typeof actor.getSnapshot>) => boolean,
