@@ -154,6 +154,128 @@ describeIfPostgres("Review Routes", () => {
     });
   });
 
+  describe("after the program is saved again", () => {
+    const save = async (method: "post" | "put", config: Partial<AppConfig> = {}) => {
+      const agent = request(requireApp().httpServer);
+      const response = await (method === "post" ? agent.post("/api/apps") : agent.put(`/api/apps/${mockConfig.id}`))
+        .set("Authorization", `Bearer ${adminToken}`)
+        .attach("config", Buffer.from(JSON.stringify({ ...mockConfig, ...config })), {
+          filename: "config.json",
+          contentType: "application/json",
+        });
+      expect(response.status).toBe(200);
+    };
+
+    const submit = async () => {
+      const entityGuid = uuidv4();
+      const response = await request(requireApp().httpServer)
+        .post("/api/reviews/submit")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({
+          tenantId: mockConfig.id,
+          formData: {
+            guid: uuidv4(),
+            entityGuid,
+            type: "create-individual",
+            data: { name: "Person" },
+            timestamp: new Date().toISOString(),
+            userId: "test-user",
+            syncLevel: SyncLevel.LOCAL,
+          },
+        });
+      return { entityGuid, status: response.status, review: response.body.review };
+    };
+
+    const requireInternalReview = () =>
+      request(requireApp().httpServer)
+        .put(`/api/reviews/config/${mockConfig.id}/create-individual`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ policy: "internal-review", requiredRole: "supervisor" });
+
+    const savedGuids = async () => {
+      const instance = await requireApp().appInstanceStore.getAppInstance(mockConfig.id);
+      return (await instance!.edm.getAllEntities()).map((entity) => entity.modified.guid).sort();
+    };
+
+    it("applies submissions made before and after a POST and a PUT", async () => {
+      const submissions = [await submit()];
+      await save("post");
+      submissions.push(await submit());
+      await save("put");
+      submissions.push(await submit());
+
+      expect(submissions.map(({ status }) => status)).toEqual([200, 200, 200]);
+      expect(await savedGuids()).toEqual(submissions.map(({ entityGuid }) => entityGuid).sort());
+    });
+
+    it.each(["post", "put"] as const)("approves reviews that were pending before a %s", async (method) => {
+      await requireInternalReview();
+      const [one, two] = [await submit(), await submit()];
+      await save(method);
+
+      const approved = await request(requireApp().httpServer)
+        .post(`/api/reviews/${one.review.id}/approve`)
+        .set("Authorization", `Bearer ${adminToken}`);
+      const bulk = await request(requireApp().httpServer)
+        .post("/api/reviews/bulk-approve")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ reviewIds: [two.review.id] });
+
+      expect(approved.body.review?.status).toBe("approved");
+      expect(bulk.body).toEqual({ approved: 1, failed: 0, errors: [] });
+      expect(await savedGuids()).toEqual([one.entityGuid, two.entityGuid].sort());
+    });
+
+    it("applies self-service submissions", async () => {
+      const config: Partial<AppConfig> = {
+        entityForms: [
+          { id: "person", name: "person", title: "Person", entityType: "individual", formio: { components: [] } },
+        ],
+        selfService: {
+          enabled: true,
+          authMethods: ["id"],
+          allowedForms: ["person"],
+          languages: ["en"],
+          requireReview: true,
+        },
+      };
+      await save("post", config);
+      const { entityGuid } = await submit();
+      await save("post", config);
+      const token = jwt.sign(
+        { scope: "self-service", identifier: "me", entityGuid, tenantId: mockConfig.id },
+        process.env.JWT_SECRET as string,
+        { expiresIn: "1h" },
+      );
+
+      const response = await request(requireApp().httpServer)
+        .post("/api/auth/self-service/submit")
+        .set("Authorization", `Bearer ${token}`)
+        .send({ formType: "person", formData: { name: "New name" } });
+
+      expect(response.body).toMatchObject({ status: "success", reviewId: expect.any(String) });
+      const instance = await requireApp().appInstanceStore.getAppInstance(mockConfig.id);
+      expect((await instance!.edm.getEntity(entityGuid)).modified.data.name).toBe("New name");
+    });
+
+    it("answers 404 and keeps the review pending when the program has no instance", async () => {
+      await requireInternalReview();
+      const { review } = await submit();
+      await requireApp().appInstanceStore.clearAppInstance(mockConfig.id);
+
+      const response = await request(requireApp().httpServer)
+        .post(`/api/reviews/${review.id}/approve`)
+        .set("Authorization", `Bearer ${adminToken}`);
+
+      expect(response.status).toBe(404);
+      const rejected = await request(requireApp().httpServer)
+        .post(`/api/reviews/${review.id}/reject`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ reason: "Program is gone" });
+      expect(rejected.body.review?.status).toBe("rejected");
+    });
+  });
+
   describe("Review submission flow", () => {
     it("submits a review, lists it pending, then approves it", async () => {
       const currentApp = requireApp();
