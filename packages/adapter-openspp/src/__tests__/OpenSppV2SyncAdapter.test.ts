@@ -21,7 +21,7 @@ import type { EventStore, ExternalSyncConfig, EntityPair } from "@idpass/data-co
 import { EntityType } from "@idpass/data-collect-core";
 import OpenSppV2SyncAdapter from "../v2/OpenSppV2SyncAdapter";
 import { EventApplierService } from "@idpass/data-collect-core";
-import { PreconditionFailedError } from "../v2/OpenSppV2Client";
+import { PreconditionFailedError, BadRequestError } from "../v2/OpenSppV2Client";
 import type { IndividualResource, GroupResource, SearchResult } from "../v2/types";
 
 const mockV2ClientImplementation = {
@@ -67,6 +67,7 @@ jest.mock("../v2/OpenSppV2Client", () => {
     default: jest.fn().mockImplementation(() => mockV2ClientImplementation),
     PreconditionFailedError: actual.PreconditionFailedError,
     ConflictError: actual.ConflictError,
+    BadRequestError: actual.BadRequestError,
     ChangeRequestRevisionNeededError: actual.ChangeRequestRevisionNeededError,
   };
 });
@@ -1308,6 +1309,426 @@ describe("OpenSppV2SyncAdapter", () => {
         adapter = new OpenSppV2SyncAdapter(eventStore, eventApplierService, broken);
         expect(readCRTypeMap(adapter)).toEqual({});
       });
+    });
+  });
+
+  describe("pullData - pagination & bisection", () => {
+    const makeIndividual = (idx: number): IndividualResource => ({
+      type: "Individual",
+      identifier: [{ system: "urn:openspp:vocab:id-type#system_id", value: `ind-${idx}` }],
+      name: { given: `First${idx}`, family: `Last${idx}` },
+    });
+
+    const makeGroup = (idx: number): GroupResource => ({
+      type: "Group",
+      identifier: [{ system: "urn:openspp:vocab:id-type#system_id", value: `grp-${idx}` }],
+      groupType: "household",
+      name: `Group ${idx}`,
+    });
+
+    it("continues pagination across partial pages (99 of 100) for individuals and groups", async () => {
+      mockV2ClientImplementation.searchIndividuals.mockReset();
+      mockV2ClientImplementation.searchIndividuals
+        .mockResolvedValueOnce({
+          data: Array.from({ length: 99 }, (_, i) => makeIndividual(i)),
+          meta: { total: 250, count: 99, offset: 0, warnings: ["Skipped 1 record without identifier"], skipped: 1 },
+          links: { self: "/api/v2/spp/Individual?_count=100&_offset=0", next: "/api/v2/spp/Individual?_count=100&_offset=100" },
+        })
+        .mockResolvedValueOnce({
+          data: Array.from({ length: 100 }, (_, i) => makeIndividual(100 + i)),
+          meta: { total: 250, count: 100, offset: 100 },
+          links: { self: "/api/v2/spp/Individual?_count=100&_offset=100", next: "/api/v2/spp/Individual?_count=100&_offset=200" },
+        })
+        .mockResolvedValueOnce({
+          data: Array.from({ length: 50 }, (_, i) => makeIndividual(200 + i)),
+          meta: { total: 250, count: 50, offset: 200 },
+          links: { self: "/api/v2/spp/Individual?_count=100&_offset=200", next: null },
+        });
+
+      mockV2ClientImplementation.searchGroups.mockReset();
+      mockV2ClientImplementation.searchGroups
+        .mockResolvedValueOnce({
+          data: Array.from({ length: 99 }, (_, i) => makeGroup(i)),
+          meta: { total: 250, count: 99, offset: 0, warnings: ["Skipped 1 group"], skipped: 1 },
+          links: { self: "/api/v2/spp/Group?_count=100&_offset=0", next: "/api/v2/spp/Group?_count=100&_offset=100" },
+        })
+        .mockResolvedValueOnce({
+          data: Array.from({ length: 100 }, (_, i) => makeGroup(100 + i)),
+          meta: { total: 250, count: 100, offset: 100 },
+          links: { self: "/api/v2/spp/Group?_count=100&_offset=100", next: "/api/v2/spp/Group?_count=100&_offset=200" },
+        })
+        .mockResolvedValueOnce({
+          data: Array.from({ length: 50 }, (_, i) => makeGroup(200 + i)),
+          meta: { total: 250, count: 50, offset: 200 },
+          links: { self: "/api/v2/spp/Group?_count=100&_offset=200", next: null },
+        });
+
+      adapter = new OpenSppV2SyncAdapter(eventStore, eventApplierService, config);
+      const result = await adapter.pullData();
+
+      expect(result.pulled).toBe(498); // 249 individuals + 249 groups
+      expect(result.skipped).toBe(2); // 1 individual + 1 group reported via meta.skipped
+      expect(result.failed).toBe(0);
+      expect(result.errors).toEqual([]);
+
+      // Verify offsets advanced by pageSize (100), not by items.length (99)
+      expect(mockV2ClientImplementation.searchIndividuals).toHaveBeenNthCalledWith(1, { _count: "100", _offset: "0" });
+      expect(mockV2ClientImplementation.searchIndividuals).toHaveBeenNthCalledWith(2, { _count: "100", _offset: "100" });
+      expect(mockV2ClientImplementation.searchIndividuals).toHaveBeenNthCalledWith(3, { _count: "100", _offset: "200" });
+
+      expect(mockV2ClientImplementation.searchGroups).toHaveBeenNthCalledWith(1, { _count: "100", _offset: "0" });
+      expect(mockV2ClientImplementation.searchGroups).toHaveBeenNthCalledWith(2, { _count: "100", _offset: "100" });
+      expect(mockV2ClientImplementation.searchGroups).toHaveBeenNthCalledWith(3, { _count: "100", _offset: "200" });
+    });
+
+    it("bisects HTTP 400 'no valid external identifiers' to isolate 1 bad record and sync all valid records", async () => {
+      const badIndex = 37;
+      const totalRecords = 100;
+
+      mockV2ClientImplementation.searchIndividuals.mockReset();
+      mockV2ClientImplementation.searchIndividuals.mockImplementation(async (params: Record<string, string>) => {
+        const offset = Number(params._offset);
+        const count = Number(params._count);
+        if (offset <= badIndex && badIndex < offset + count) {
+          throw new BadRequestError(
+            "Failed to search individuals: Record has no valid external identifiers",
+            "Record has no valid external identifiers",
+          );
+        }
+        const slice: IndividualResource[] = [];
+        for (let i = offset; i < Math.min(offset + count, totalRecords); i++) {
+          slice.push(makeIndividual(i));
+        }
+        return {
+          data: slice,
+          meta: { total: totalRecords, count: slice.length, offset },
+          links: {
+            self: `/api/v2/spp/Individual?_count=${count}&_offset=${offset}`,
+            next: offset + count < totalRecords ? `/api/v2/spp/Individual?_count=${count}&_offset=${offset + count}` : null,
+          },
+        };
+      });
+
+      mockV2ClientImplementation.searchGroups.mockReset();
+      mockV2ClientImplementation.searchGroups.mockResolvedValue({
+        data: [],
+        meta: { total: 0, count: 0, offset: 0 },
+        links: { self: "/api/v2/spp/Group", next: null },
+      });
+
+      adapter = new OpenSppV2SyncAdapter(eventStore, eventApplierService, config);
+      const result = await adapter.pullData(undefined, "2026-01-15T10:00:00.000Z");
+
+      expect(result.pulled).toBe(99);
+      expect(result.skipped).toBe(1);
+      expect(result.failed).toBe(0);
+      expect(result.errors).toEqual([]);
+
+      // Verify `since` (_lastUpdated) was passed on every bisection request
+      for (const call of mockV2ClientImplementation.searchIndividuals.mock.calls) {
+        expect(call[0]._lastUpdated).toBe("ge2026-01-15");
+      }
+    });
+
+    it("supports 2nd-cycle pull sync: same externalId stays one entity and watermark can advance", async () => {
+      const storedEntities = new Map<string, EntityPair>();
+      const dynamicEntityStore = {
+        getAllEntities: jest.fn().mockResolvedValue([]),
+        getModifiedEntitiesSince: jest.fn().mockResolvedValue([]),
+        getEntity: jest.fn().mockImplementation(async (guid: string) => {
+          for (const pair of storedEntities.values()) {
+            if (pair.guid === guid) return pair;
+          }
+          return null;
+        }),
+        getEntityByExternalId: jest.fn().mockImplementation(async (extId: string) => {
+          return storedEntities.get(extId) ?? null;
+        }),
+        saveEntity: jest.fn(),
+      };
+      const dynamicApplier = {
+        submitForm: jest.fn().mockImplementation(async (submission: { entityGuid: string; type: string; data: Record<string, unknown> }) => {
+          const extId = submission.data.externalId as string;
+          const existing = storedEntities.get(extId);
+          const nextVersion = existing ? existing.modified.version + 1 : 1;
+          const entity = {
+            id: submission.entityGuid,
+            guid: submission.entityGuid,
+            type: EntityType.Individual,
+            version: nextVersion,
+            externalId: extId,
+            data: submission.data,
+            lastUpdated: new Date().toISOString(),
+          };
+          storedEntities.set(extId, { guid: submission.entityGuid, initial: entity, modified: entity });
+        }),
+        getEntityStore: jest.fn().mockReturnValue(dynamicEntityStore),
+      } as unknown as jest.Mocked<EventApplierService>;
+
+      // Cycle 1: 2 records, index 1 is bad (bisected and skipped), index 0 is valid
+      mockV2ClientImplementation.searchIndividuals.mockReset();
+      mockV2ClientImplementation.searchIndividuals.mockImplementation(async (params: Record<string, string>) => {
+        const offset = Number(params._offset);
+        const count = Number(params._count);
+        if (offset <= 1 && 1 < offset + count) {
+          throw new BadRequestError(
+            "Failed to search individuals: Record has no valid external identifiers",
+            "Record has no valid external identifiers",
+          );
+        }
+        const data = offset === 0 ? [makeIndividual(0)] : [];
+        return {
+          data,
+          meta: { total: 2, count: data.length, offset },
+          links: { self: "/api/v2/spp/Individual", next: null },
+        };
+      });
+      mockV2ClientImplementation.searchGroups.mockReset();
+      mockV2ClientImplementation.searchGroups.mockResolvedValue({
+        data: [],
+        meta: { total: 0, count: 0, offset: 0 },
+        links: { self: "/api/v2/spp/Group", next: null },
+      });
+
+      adapter = new OpenSppV2SyncAdapter(eventStore, dynamicApplier, config);
+      const cycle1 = await adapter.pullData();
+      expect(cycle1.pulled).toBe(1);
+      expect(cycle1.skipped).toBe(1);
+      expect(cycle1.failed).toBe(0);
+      expect(storedEntities.size).toBe(1);
+      const originalGuid = storedEntities.get("ind-0")!.guid;
+
+      // Cycle 2: pull with advanced watermark returns updated ind-0
+      mockV2ClientImplementation.searchIndividuals.mockReset();
+      mockV2ClientImplementation.searchIndividuals.mockResolvedValueOnce({
+        data: [
+          {
+            type: "Individual",
+            identifier: [{ system: "urn:openspp:vocab:id-type#system_id", value: "ind-0" }],
+            name: { given: "UpdatedFirst0", family: "Last0" },
+          },
+        ],
+        meta: { total: 1, count: 1, offset: 0 },
+        links: { self: "/api/v2/spp/Individual", next: null },
+      });
+
+      const cycle2 = await adapter.pullData(undefined, "2026-02-01T00:00:00.000Z");
+      expect(cycle2.pulled).toBe(1);
+      expect(cycle2.failed).toBe(0);
+      expect(storedEntities.size).toBe(1);
+      expect(storedEntities.get("ind-0")!.guid).toBe(originalGuid);
+      expect(storedEntities.get("ind-0")!.modified.version).toBe(2);
+      expect(dynamicApplier.submitForm).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          type: "update-individual",
+          entityGuid: originalGuid,
+          data: expect.objectContaining({ firstName: "UpdatedFirst0" }),
+        }),
+      );
+      expect(mockV2ClientImplementation.searchIndividuals).toHaveBeenCalledWith({
+        _count: "100",
+        _offset: "0",
+        _lastUpdated: "ge2026-02-01",
+      });
+    });
+
+    it("caps bisection requests when 3 consecutive pages are corrupt", async () => {
+      mockV2ClientImplementation.searchIndividuals.mockReset();
+      mockV2ClientImplementation.searchIndividuals.mockRejectedValue(
+        new BadRequestError(
+          "Failed to search individuals: Record has no valid external identifiers",
+          "Record has no valid external identifiers",
+        ),
+      );
+      mockV2ClientImplementation.searchGroups.mockReset();
+      mockV2ClientImplementation.searchGroups.mockResolvedValue({
+        data: [],
+        meta: { total: 0, count: 0, offset: 0 },
+        links: { self: "/api/v2/spp/Group", next: null },
+      });
+
+      adapter = new OpenSppV2SyncAdapter(eventStore, eventApplierService, config);
+      const result = await adapter.pullData();
+
+      expect(result.failed).toBe(3); // maxConsecutivePageFailures = 3
+      expect(result.errors.some((e) => e.code === "SEARCH_FAILED" && e.message.includes("bisection request cap exceeded"))).toBe(true);
+      expect(mockV2ClientImplementation.searchIndividuals.mock.calls.length).toBeLessThanOrEqual(192);
+    });
+
+    it("recovers valid page 1 after corrupt page 0 exceeds bisection cap", async () => {
+      mockV2ClientImplementation.searchIndividuals.mockReset();
+      mockV2ClientImplementation.searchIndividuals.mockImplementation(async (params: Record<string, string>) => {
+        const offset = Number(params._offset);
+        if (offset < 100) {
+          throw new BadRequestError(
+            "Failed to search individuals: Record has no valid external identifiers",
+            "Record has no valid external identifiers",
+          );
+        }
+        return {
+          data: [makeIndividual(100), makeIndividual(101)],
+          meta: { total: 102, count: 2, offset: 100 },
+          links: { self: "/api/v2/spp/Individual?_count=100&_offset=100", next: null },
+        };
+      });
+      mockV2ClientImplementation.searchGroups.mockReset();
+      mockV2ClientImplementation.searchGroups.mockResolvedValue({
+        data: [],
+        meta: { total: 0, count: 0, offset: 0 },
+        links: { self: "/api/v2/spp/Group", next: null },
+      });
+
+      adapter = new OpenSppV2SyncAdapter(eventStore, eventApplierService, config);
+      const result = await adapter.pullData();
+
+      expect(result.pulled).toBe(2);
+      expect(result.failed).toBe(1);
+      expect(result.errors.some((e) => e.code === "SEARCH_FAILED" && e.message.includes("bisection request cap exceeded"))).toBe(true);
+    });
+
+    it("continues past an empty page when links.next is present", async () => {
+      mockV2ClientImplementation.searchIndividuals.mockReset();
+      mockV2ClientImplementation.searchIndividuals
+        .mockResolvedValueOnce({
+          data: [],
+          meta: { total: 102, count: 0, offset: 0 },
+          links: { self: "/api/v2/spp/Individual?_count=100&_offset=0", next: "/api/v2/spp/Individual?_count=100&_offset=100" },
+        })
+        .mockResolvedValueOnce({
+          data: [makeIndividual(100), makeIndividual(101)],
+          meta: { total: 102, count: 2, offset: 100 },
+          links: { self: "/api/v2/spp/Individual?_count=100&_offset=100", next: null },
+        });
+      mockV2ClientImplementation.searchGroups.mockReset();
+      mockV2ClientImplementation.searchGroups.mockResolvedValue({
+        data: [],
+        meta: { total: 0, count: 0, offset: 0 },
+        links: { self: "/api/v2/spp/Group", next: null },
+      });
+
+      adapter = new OpenSppV2SyncAdapter(eventStore, eventApplierService, config);
+      const result = await adapter.pullData();
+
+      expect(result.pulled).toBe(2);
+      expect(result.failed).toBe(0);
+      expect(mockV2ClientImplementation.searchIndividuals).toHaveBeenNthCalledWith(2, { _count: "100", _offset: "100" });
+    });
+
+    it("handles right-edge badIndex=99 without leaking left.links (total=100 stops; total=250 continues)", async () => {
+      const setupMock = (totalRecords: number) => {
+        mockV2ClientImplementation.searchIndividuals.mockReset();
+        mockV2ClientImplementation.searchIndividuals.mockImplementation(async (params: Record<string, string>) => {
+          const offset = Number(params._offset);
+          const count = Number(params._count);
+          if (offset <= 99 && 99 < offset + count) {
+            throw new BadRequestError(
+              "Failed to search individuals: Record has no valid external identifiers",
+              "Record has no valid external identifiers",
+            );
+          }
+          const slice: IndividualResource[] = [];
+          for (let i = offset; i < Math.min(offset + count, totalRecords); i++) {
+            slice.push(makeIndividual(i));
+          }
+          return {
+            data: slice,
+            meta: { total: totalRecords, count: slice.length, offset },
+            links: {
+              self: `/api/v2/spp/Individual?_count=${count}&_offset=${offset}`,
+              next: offset + count < totalRecords ? `/api/v2/spp/Individual?_count=${count}&_offset=${offset + count}` : null,
+            },
+          };
+        });
+        mockV2ClientImplementation.searchGroups.mockReset();
+        mockV2ClientImplementation.searchGroups.mockResolvedValue({
+          data: [],
+          meta: { total: 0, count: 0, offset: 0 },
+          links: { self: "/api/v2/spp/Group", next: null },
+        });
+      };
+
+      // Case 1: total = 100 -> must NOT fetch _offset=100
+      setupMock(100);
+      adapter = new OpenSppV2SyncAdapter(eventStore, eventApplierService, config);
+      const res100 = await adapter.pullData();
+      expect(res100.pulled).toBe(99);
+      expect(res100.skipped).toBe(1);
+      expect(res100.failed).toBe(0);
+      expect(mockV2ClientImplementation.searchIndividuals.mock.calls.some((c) => c[0]._offset === "100")).toBe(false);
+
+      // Case 2: total = 250 -> must continue to _offset=100 and _offset=200
+      setupMock(250);
+      adapter = new OpenSppV2SyncAdapter(eventStore, eventApplierService, config);
+      const res250 = await adapter.pullData();
+      expect(res250.pulled).toBe(249);
+      expect(res250.skipped).toBe(1);
+      expect(res250.failed).toBe(0);
+      expect(mockV2ClientImplementation.searchIndividuals.mock.calls.some((c) => c[0]._offset === "100")).toBe(true);
+      expect(mockV2ClientImplementation.searchIndividuals.mock.calls.some((c) => c[0]._offset === "200")).toBe(true);
+    });
+
+    it("bisects HTTP 400 on pullGroups and preserves _lastUpdated", async () => {
+      const badIndex = 12;
+      const totalGroups = 20;
+
+      mockV2ClientImplementation.searchIndividuals.mockReset();
+      mockV2ClientImplementation.searchIndividuals.mockResolvedValue({
+        data: [],
+        meta: { total: 0, count: 0, offset: 0 },
+        links: { self: "/api/v2/spp/Individual", next: null },
+      });
+      mockV2ClientImplementation.searchGroups.mockReset();
+      mockV2ClientImplementation.searchGroups.mockImplementation(async (params: Record<string, string>) => {
+        const offset = Number(params._offset);
+        const count = Number(params._count);
+        if (offset <= badIndex && badIndex < offset + count) {
+          throw new BadRequestError(
+            "Failed to search groups: Record has no valid external identifiers",
+            "Record has no valid external identifiers",
+          );
+        }
+        const slice: GroupResource[] = [];
+        for (let i = offset; i < Math.min(offset + count, totalGroups); i++) {
+          slice.push(makeGroup(i));
+        }
+        return {
+          data: slice,
+          meta: { total: totalGroups, count: slice.length, offset },
+          links: {
+            self: `/api/v2/spp/Group?_count=${count}&_offset=${offset}`,
+            next: offset + count < totalGroups ? `/api/v2/spp/Group?_count=${count}&_offset=${offset + count}` : null,
+          },
+        };
+      });
+
+      adapter = new OpenSppV2SyncAdapter(eventStore, eventApplierService, config);
+      const result = await adapter.pullData(undefined, "2026-03-01T00:00:00.000Z");
+
+      expect(result.pulled).toBe(19);
+      expect(result.skipped).toBe(1);
+      expect(result.failed).toBe(0);
+      for (const call of mockV2ClientImplementation.searchGroups.mock.calls) {
+        expect(call[0]._lastUpdated).toBe("ge2026-03-01");
+      }
+    });
+
+    it("does not bisect on non-matching HTTP 400 errors", async () => {
+      mockV2ClientImplementation.searchIndividuals.mockReset();
+      mockV2ClientImplementation.searchIndividuals.mockRejectedValue(
+        new BadRequestError("Failed to search individuals: Invalid _lastUpdated syntax", "Invalid _lastUpdated syntax"),
+      );
+      mockV2ClientImplementation.searchGroups.mockReset();
+      mockV2ClientImplementation.searchGroups.mockResolvedValue({
+        data: [],
+        meta: { total: 0, count: 0, offset: 0 },
+        links: { self: "/api/v2/spp/Group", next: null },
+      });
+
+      adapter = new OpenSppV2SyncAdapter(eventStore, eventApplierService, config);
+      const result = await adapter.pullData();
+
+      expect(result.failed).toBe(3);
+      expect(mockV2ClientImplementation.searchIndividuals).toHaveBeenCalledTimes(3);
     });
   });
 });

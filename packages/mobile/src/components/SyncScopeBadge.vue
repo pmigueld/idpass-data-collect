@@ -47,6 +47,13 @@ const formatTimeWindow = (
   if (timeWindow.type === 'rolling') {
     return `last ${timeWindow.days}d`
   }
+  if (timeWindow.type === 'compound') {
+    const date = new Date(timeWindow.fixedFloor)
+    const floorLabel = Number.isNaN(date.getTime())
+      ? timeWindow.fixedFloor
+      : date.toLocaleDateString()
+    return `last ${timeWindow.rollingDays}d & since ${floorLabel}`
+  }
   // type === 'fixed'
   const date = new Date(timeWindow.floor)
   if (Number.isNaN(date.getTime())) {

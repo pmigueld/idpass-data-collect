@@ -447,6 +447,10 @@ const userSidebarItems = [
         type: "doc",
         id: "user-guide/import-openspp-fields",
       },
+      {
+        type: "doc",
+        id: "user-guide/data-export",
+      },
     ],
   },
   {

@@ -133,11 +133,12 @@ async function assertVisibleWithoutScrolling(page: Page, selector: string) {
   await expect(target).toBeVisible({ timeout: 10000 })
   await waitForRouteTransition(page)
   const targetBox = await target.boundingBox()
-  const navBox = await page.locator('.v-bottom-navigation').boundingBox()
+  await expect(page.locator('.v-bottom-navigation')).toBeHidden()
+  const headerBox = await page.getByRole('banner').boundingBox()
   expect(targetBox).not.toBeNull()
-  expect(navBox).not.toBeNull()
-  expect(targetBox!.y).toBeGreaterThanOrEqual(0)
-  expect(targetBox!.y + targetBox!.height).toBeLessThanOrEqual(navBox!.y)
+  expect(headerBox).not.toBeNull()
+  expect(targetBox!.y).toBeGreaterThanOrEqual(headerBox!.y + headerBox!.height)
+  expect(targetBox!.y + targetBox!.height).toBeLessThanOrEqual(page.viewportSize()!.height)
 }
 
 for (const profile of PHONE_PROFILES) {

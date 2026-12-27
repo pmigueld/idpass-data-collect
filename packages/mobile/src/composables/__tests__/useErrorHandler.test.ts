@@ -83,6 +83,34 @@ describe('useErrorHandler', () => {
     })
   })
 
+  describe('when another program has been opened', () => {
+    beforeEach(() => {
+      Object.assign(mockAuthManagerStore, { appId: 'program-b' })
+      vi.mocked(is401Error).mockReturnValue(true)
+    })
+
+    it('ends the expired session and stays on the open program', async () => {
+      const result = await errorHandler.handleError(new Error('401'), 'program-a')
+
+      expect(result.handled).toBe(true)
+      expect(mockAuthManagerStore.logout).toHaveBeenCalledWith('program-a')
+      expect(mockAuthManagerStore.initialize).not.toHaveBeenCalled()
+      expect(mockRouter.push).not.toHaveBeenCalled()
+    })
+
+    it('stays on a program opened while the session was ending', async () => {
+      Object.assign(mockAuthManagerStore, { appId: 'program-a' })
+      mockAuthManagerStore.logout.mockImplementation(async () => {
+        Object.assign(mockAuthManagerStore, { appId: 'program-b' })
+      })
+
+      await errorHandler.handleError(new Error('401'), 'program-a')
+
+      expect(mockAuthManagerStore.logout).toHaveBeenCalledWith('program-a')
+      expect(mockRouter.push).not.toHaveBeenCalled()
+    })
+  })
+
   describe('getProviderErrorMessage', () => {
     it('should return generic message for non-object errors', () => {
       const message = errorHandler.getProviderErrorMessage(null, 'Auth0')
@@ -282,6 +310,17 @@ describe('useErrorHandler', () => {
       
       const message = errorHandler.getErrorMessage(error)
       expect(message).toBe('Network failed')
+    })
+
+    it('should include syncServerUrl in actionable network error diagnostics', () => {
+      const error = { message: 'Network Error' }
+      vi.mocked(isNetworkError).mockReturnValue(true)
+
+      const message = errorHandler.getErrorMessage(error, {
+        syncServerUrl: 'https://sync.example.org',
+      })
+      expect(message).toContain('https://sync.example.org')
+      expect(message).toContain('Unable to reach sync server')
     })
 
     it('should return generic message for unknown errors', () => {

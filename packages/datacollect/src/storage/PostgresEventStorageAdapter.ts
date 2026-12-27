@@ -859,6 +859,21 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
   }
 
   /**
+   * List metadata `(key, value)` entries whose key starts with `prefix` in a
+   * single tenant-scoped query.
+   */
+  async listMetadataEntries(prefix: string): Promise<Array<{ key: string; value: string }>> {
+    const escaped = prefix.replace(/[\\%_]/g, (c) => `\\${c}`);
+    const rows = await this.db
+      .select({ key: syncMetadata.key, value: syncMetadata.value })
+      .from(syncMetadata)
+      .where(and(eq(syncMetadata.tenantId, this.tenantId), like(syncMetadata.key, `${escaped}%`)));
+    return rows
+      .filter((r): r is { key: string; value: string } => r.value !== null)
+      .map((r) => ({ key: r.key, value: r.value }));
+  }
+
+  /**
    * Validates critical fields on an event database row and logs warnings for type mismatches.
    * Ensures guid and type are strings and timestamp is present.
    */

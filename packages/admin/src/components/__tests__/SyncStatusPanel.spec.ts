@@ -157,4 +157,24 @@ describe('SyncStatusPanel', () => {
 
     expect(mockGetSyncEvents).toHaveBeenCalledWith('test-config')
   })
+
+  it('displays pending CR count and revision-needed warning chips when present', async () => {
+    mockGetSyncStatus.mockResolvedValue({
+      isSyncing: false,
+      lastEvent: null,
+      activeJob: null,
+      changeRequests: { pending: 2, inFlight: 3, revisionNeeded: 1 },
+    })
+
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const pendingChip = wrapper.find('[data-testid="pending-cr-count"]')
+    expect(pendingChip.exists()).toBe(true)
+    expect(pendingChip.text()).toContain('3 pending CRs')
+
+    const revisionChip = wrapper.find('[data-testid="revision-needed-cr-count"]')
+    expect(revisionChip.exists()).toBe(true)
+    expect(revisionChip.text()).toContain('1 needs revision')
+  })
 })

@@ -25,6 +25,7 @@ import { useTenantStore } from '@/store/tenant'
 import { useAuthManagerStore } from '@/store/authManager'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { useSnackbar } from '@/composables/useSnackbar'
+import { getSyncServerUrlByAppId } from '@/utils/getSyncServerByAppId'
 import { AuthConfig } from '@idpass/data-collect-core'
 
 const route = useRoute()
@@ -32,6 +33,7 @@ const router = useRouter()
 const { showError } = useSnackbar()
 
 const currentAppId = ref('')
+const resolvedSyncServerUrl = ref('')
 const authManager = useAuthManagerStore()
 const loadingStates = ref<Record<string, boolean>>({})
 const authError = ref('')
@@ -76,6 +78,7 @@ onMounted(async () => {
   currentAppId.value = appId
   const tenant = await tenantStore.getTenant(appId)
   authProviders.value = (tenant._data.authConfigs ?? []) as AuthConfig[]
+  resolvedSyncServerUrl.value = await getSyncServerUrlByAppId(appId)
 })
 
 onUnmounted(() => {
@@ -158,7 +161,8 @@ const onLogin = async () => {
     await authManager.handleDefaultLogin()
   } catch (error) {
     console.error('Login error:', error)
-    const message = getErrorMessage(error)
+    const serverUrl = resolvedSyncServerUrl.value || (await getSyncServerUrlByAppId(currentAppId.value))
+    const message = getErrorMessage(error, { syncServerUrl: serverUrl })
     showError(message)
   }
 }
@@ -201,6 +205,9 @@ const onLogin = async () => {
               Login
             </v-btn>
           </div>
+          <p v-if="resolvedSyncServerUrl" class="text-caption text-medium-emphasis mt-3 text-center">
+            Server: {{ resolvedSyncServerUrl }}
+          </p>
         </v-form>
 
         <v-alert v-if="authError" type="error" variant="tonal" class="mt-3 text-center">

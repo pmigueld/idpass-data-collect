@@ -35,7 +35,9 @@ import type {
   SyncScopePolicy,
   SyncScopeOverride,
   EffectiveScope,
+  EffectiveTimeWindow,
   ScopeEntityType,
+  TimeWindow,
 } from "../interfaces/scope";
 
 const SCOPE_SCHEMA_VERSION = 1 as const;
@@ -52,9 +54,81 @@ export function resolveEffectiveScope(
   return {
     areaIds: intersectStringArray(tenant?.areaIds, override?.areaIds),
     entityTypes: intersectEntityTypes(tenant?.entityTypes, override?.entityTypes),
-    timeWindow: override?.timeWindow ?? tenant?.timeWindow ?? null,
+    timeWindow: intersectTimeWindow(tenant?.timeWindow, override?.timeWindow),
     schemaVersion: SCOPE_SCHEMA_VERSION,
   };
+}
+
+/**
+ * Intersect a tenant default time window with a per-user override so the
+ * override can only narrow, never widen, the tenant default:
+ * - Both `rolling`: keep `Math.min(tenant.days, override.days)`.
+ * - Both `fixed`: keep the later ISO floor (narrower window).
+ * - Mixed (`rolling` + `fixed`): return a deterministic `compound` window whose
+ *   effective floor is evaluated at request time as `max(rollingFloor, fixedFloor)`.
+ */
+export function intersectTimeWindow(
+  tenant: TimeWindow | null | undefined,
+  override: TimeWindow | null | undefined,
+): EffectiveTimeWindow | null {
+  if (tenant == null && override == null) return null;
+  if (tenant == null) return override ?? null;
+  if (override == null) return tenant;
+
+  if (tenant.type === "rolling" && override.type === "rolling") {
+    return { type: "rolling", days: Math.min(tenant.days, override.days) };
+  }
+
+  if (tenant.type === "fixed" && override.type === "fixed") {
+    const tenantMs = Date.parse(tenant.floor);
+    const overrideMs = Date.parse(override.floor);
+    const laterFloor =
+      !Number.isNaN(tenantMs) && !Number.isNaN(overrideMs)
+        ? tenantMs >= overrideMs
+          ? tenant.floor
+          : override.floor
+        : tenant.floor >= override.floor
+          ? tenant.floor
+          : override.floor;
+    return { type: "fixed", floor: laterFloor };
+  }
+
+  const rolling = tenant.type === "rolling" ? tenant : override;
+  const fixed = tenant.type === "fixed" ? tenant : override;
+  return {
+    type: "compound",
+    rollingDays: (rolling as Extract<TimeWindow, { type: "rolling" }>).days,
+    fixedFloor: (fixed as Extract<TimeWindow, { type: "fixed" }>).floor,
+  };
+}
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Resolve an {@link EffectiveTimeWindow} to a concrete lower-bound `Date` at
+ * request time (`now`). Returns `null` when unbounded or when any timestamp
+ * input is malformed (`NaN`).
+ */
+export function resolveTimeWindowFloor(
+  tw: EffectiveTimeWindow | null | undefined,
+  now: Date = new Date(),
+): Date | null {
+  if (tw == null) return null;
+  const nowMs = now.getTime();
+  if (Number.isNaN(nowMs)) return null;
+  if (tw.type === "rolling") {
+    if (!Number.isFinite(tw.days) || tw.days <= 0) return null;
+    return new Date(nowMs - tw.days * MS_PER_DAY);
+  }
+  if (tw.type === "fixed") {
+    const fixedMs = Date.parse(tw.floor);
+    return Number.isNaN(fixedMs) ? null : new Date(fixedMs);
+  }
+  if (!Number.isFinite(tw.rollingDays) || tw.rollingDays <= 0) return null;
+  const fixedFloorMs = Date.parse(tw.fixedFloor);
+  if (Number.isNaN(fixedFloorMs)) return null;
+  const rollingFloorMs = nowMs - tw.rollingDays * MS_PER_DAY;
+  return new Date(Math.max(rollingFloorMs, fixedFloorMs));
 }
 
 function intersectStringArray(
@@ -140,6 +214,7 @@ export type ScopeValidationResult =
 export interface EntityScopeRef {
   type: "individual" | "group" | "record";
   areaId: string | null;
+  createdAt?: string | null;
 }
 
 /**
@@ -151,7 +226,7 @@ export interface EntityScopeRef {
  * Rules (see `docs/superpowers/specs/2026-04-28-bounded-sync-scope-design.md` §7
  * and Phase 3 plan):
  *
- * - Unbounded scope (`areaIds === null && entityTypes === null`) → always ok.
+ * - Unbounded scope (`areaIds === null && entityTypes === null && timeWindow === null`) → always ok.
  * - `create-individual` / `create-group`: derive type from event-name suffix,
  *   read `data.area_id` from the payload only.
  * - All other event types: defer to `lookup(entityGuid)`. If `lookup` returns
@@ -162,15 +237,16 @@ export interface EntityScopeRef {
  * - `areaIds` set + event resolves to no `area_id` → `out_of_scope`.
  * - `entityTypes` set + entity is `"record"` (or any non-listed type) →
  *   `out_of_scope`.
+ * - `timeWindow` set + event timestamp (or looked-up entity `createdAt`) is
+ *   before the resolved floor → `out_of_scope`.
  */
 export function validateEventScope(
-  event: { type: string; entityGuid: string; data: Record<string, unknown> },
+  event: { type: string; entityGuid: string; data: Record<string, unknown>; timestamp?: string },
   scope: EffectiveScope,
   lookup: (guid: string) => EntityScopeRef | undefined,
+  now?: Date,
 ): ScopeValidationResult {
-  // Unbounded scope short-circuit (timeWindow is not validated at /push time —
-  // see spec §10 & §13: temporal dimension has no PM use case for v1).
-  if (scope.areaIds === null && scope.entityTypes === null) {
+  if (scope.areaIds === null && scope.entityTypes === null && scope.timeWindow === null) {
     return { ok: true };
   }
 
@@ -183,6 +259,7 @@ export function validateEventScope(
   // For other event classes (add/remove-member, delete, custom) it is the
   // looked-up entity's area_id only.
   let areasToCheck: (string | null)[];
+  let entityCreatedAt: string | null | undefined;
 
   if (event.type.endsWith("-individual") && event.type.startsWith("create-")) {
     entityType = "individual";
@@ -196,6 +273,7 @@ export function validateEventScope(
       return { ok: false, reason: "unknown_entity" };
     }
     entityType = ref.type;
+    entityCreatedAt = ref.createdAt;
     // For update-* events that carry a new area_id, we must validate BOTH
     // the existing area (so an out-of-scope entity cannot be moved in) and
     // the incoming area (so an in-scope entity cannot be moved out via a
@@ -226,6 +304,27 @@ export function validateEventScope(
     const allowedTypes = new Set<EntityScopeRef["type"]>(scope.entityTypes);
     if (!allowedTypes.has(entityType)) {
       return { ok: false, reason: "out_of_scope" };
+    }
+  }
+
+  // timeWindow dimension (fail closed on malformed floor or timestamps)
+  if (scope.timeWindow !== null) {
+    const floor = resolveTimeWindowFloor(scope.timeWindow, now);
+    if (floor === null) {
+      return { ok: false, reason: "out_of_scope" };
+    }
+    const floorMs = floor.getTime();
+    if (typeof event.timestamp === "string" && event.timestamp.length > 0) {
+      const eventMs = Date.parse(event.timestamp);
+      if (Number.isNaN(eventMs) || eventMs < floorMs) {
+        return { ok: false, reason: "out_of_scope" };
+      }
+    }
+    if (typeof entityCreatedAt === "string" && entityCreatedAt.length > 0) {
+      const createdMs = Date.parse(entityCreatedAt);
+      if (Number.isNaN(createdMs) || createdMs < floorMs) {
+        return { ok: false, reason: "out_of_scope" };
+      }
     }
   }
 

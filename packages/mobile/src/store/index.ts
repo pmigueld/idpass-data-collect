@@ -104,7 +104,8 @@ export const initStore = async (
     if (!refreshToken) {
       throw new Error('No stored refresh token available for re-authentication')
     }
-    const response = await fetch(`${syncServerUrl}/api/users/refresh`, {
+    const normalizedSyncUrl = (syncServerUrl ?? '').trim().replace(/\/+$/, '')
+    const response = await fetch(`${normalizedSyncUrl}/api/users/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken }),
@@ -161,6 +162,19 @@ export const initStore = async (
   edmRef = store
   storeCache.set(appId, store)
   eventStoreCache.set(appId, eventStore)
+}
+
+/**
+ * Sign a program out without opening it, so the program that is open stays open.
+ * Works on the stored session, because the program's own store may be closed.
+ */
+export const endProgramSession = async (appId: string, authConfigs: AuthConfig[] = []) => {
+  const authStorage = new IndexedDbAuthStorageAdapter(appId)
+  await authStorage.initialize()
+  const authManager = new AuthManager(authConfigs, '', authStorage)
+  await authManager.initialize()
+  await authManager.logout()
+  await clearRefreshTokenForReauth(appId)
 }
 
 export const closeStore = async (appId: string) => {

@@ -119,7 +119,7 @@ describe('UsersView', () => {
     expect(row).toBeTruthy()
   })
 
-  it('hides the override section when scopedSync flag is off', async () => {
+  it('hides the override controls when scopedSync flag is off while keeping per-program role selection', async () => {
     vi.stubEnv(FLAG_KEY, 'false')
     mockGetUsers.mockResolvedValue([
       {
@@ -134,7 +134,15 @@ describe('UsersView', () => {
     await openEditDialog()
 
     const section = document.querySelector('[data-testid="role-assignments-section"]')
-    expect(section).toBeFalsy()
+    expect(section).toBeTruthy()
+
+    const roleSelect = document.querySelector('[data-testid="role-assignment-role-p1"]')
+    expect(roleSelect).toBeTruthy()
+
+    const overrideToggle = document.querySelector(
+      '[data-testid="role-assignment-override-toggle-p1"]',
+    )
+    expect(overrideToggle).toBeFalsy()
   })
 
   it('persists syncScopeOverride on save when an override is set', async () => {
@@ -176,7 +184,7 @@ describe('UsersView', () => {
     expect(payload.roleAssignments).toEqual([
       {
         programId: 'p1',
-        role: 'USER',
+        role: 'enumerator',
         syncScopeOverride: { areaIds: ['A1'], entityTypes: null, timeWindow: null },
       },
     ])
@@ -277,7 +285,236 @@ describe('UsersView', () => {
 
     expect(mockUpdateUser).toHaveBeenCalledTimes(1)
     const payload = mockUpdateUser.mock.calls[0][0]
-    expect(payload.roleAssignments).toEqual([{ programId: 'p1', role: 'USER' }])
+    expect(payload.roleAssignments).toEqual([{ programId: 'p1', role: 'enumerator' }])
     expect(payload.roleAssignments[0]).not.toHaveProperty('syncScopeOverride')
+  })
+
+  it('resets edit state when dialog is dismissed via scrim/ESC before opening Create User', async () => {
+    mockGetUsers.mockResolvedValue([
+      {
+        id: 'u1',
+        email: 'alice@example.com',
+        role: 'ADMIN',
+        programIds: ['p1'],
+        roleAssignments: [{ programId: 'p1', role: 'ADMIN' }],
+      },
+    ])
+    const wrapper = await mountUsersView()
+    await openEditDialog()
+
+    // Confirm Edit dialog opened with Alice's data.
+    expect(document.body.textContent).toContain('Edit User')
+    const emailInputEdit = document.querySelector('input[type="email"]') as HTMLInputElement
+    expect(emailInputEdit.value).toBe('alice@example.com')
+
+    // Simulate ESC / backdrop scrim dismissal via v-dialog update:modelValue(false).
+    const dialog = wrapper.findComponent(components.VDialog)
+    dialog.vm.$emit('update:modelValue', false)
+    await flushPromises()
+
+    // Click "Create User" button.
+    const allButtons = Array.from(document.querySelectorAll('button')) as HTMLButtonElement[]
+    const createBtn = allButtons.find((b) => b.textContent?.includes('Create User'))
+    expect(createBtn).toBeTruthy()
+    createBtn!.click()
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('Create User')
+    const emailInputCreate = document.querySelector('input[type="email"]') as HTMLInputElement
+    expect(emailInputCreate.value).toBe('')
+    expect(document.querySelector('[data-testid="role-assignments-section"]')).toBeFalsy()
+  })
+
+  it('rejects blank and malformed email addresses client-side', async () => {
+    mockGetUsers.mockResolvedValue([])
+    await mountUsersView()
+
+    const allButtons = Array.from(document.querySelectorAll('button')) as HTMLButtonElement[]
+    const createBtn = allButtons.find((b) => b.textContent?.includes('Create User'))
+    createBtn!.click()
+    await flushPromises()
+
+    const passwordInput = document.querySelector('input[type="password"]') as HTMLInputElement
+    passwordInput.value = 'ValidPass1!'
+    passwordInput.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    // Try saving with blank email
+    const saveBtn = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Save',
+    ) as HTMLButtonElement
+    saveBtn.click()
+    await flushPromises()
+    expect(mockCreateUser).not.toHaveBeenCalled()
+
+    // Try saving with malformed email
+    const emailInput = document.querySelector('input[type="email"]') as HTMLInputElement
+    emailInput.value = 'not-an-email'
+    emailInput.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    saveBtn.click()
+    await flushPromises()
+    expect(mockCreateUser).not.toHaveBeenCalled()
+  })
+
+  it('calls fetchUsers after creating a user so the new row has its DB id', async () => {
+    mockGetUsers
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          id: '42',
+          email: 'newuser@example.com',
+          role: 'USER',
+          programIds: [],
+          roleAssignments: [],
+        },
+      ])
+    mockCreateUser.mockResolvedValue({ message: 'User created successfully' })
+
+    await mountUsersView()
+
+    const createBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Create User'),
+    ) as HTMLButtonElement
+    createBtn.click()
+    await flushPromises()
+
+    const emailInput = document.querySelector('input[type="email"]') as HTMLInputElement
+    emailInput.value = 'newuser@example.com'
+    emailInput.dispatchEvent(new Event('input'))
+
+    const passwordInput = document.querySelector('input[type="password"]') as HTMLInputElement
+    passwordInput.value = 'ValidPass1!'
+    passwordInput.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    const saveBtn = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Save',
+    ) as HTMLButtonElement
+    saveBtn.click()
+    await flushPromises()
+
+    expect(mockCreateUser).toHaveBeenCalledTimes(1)
+    expect(mockGetUsers).toHaveBeenCalledTimes(2)
+  })
+
+  it('normalizes legacy ADMIN role assignments to system-admin on load and save', async () => {
+    mockGetUsers.mockResolvedValue([
+      {
+        id: 'u2',
+        email: 'admin@example.com',
+        role: 'ADMIN',
+        programIds: ['p1'],
+        roleAssignments: [{ programId: 'p1', role: 'ADMIN' }],
+      },
+    ])
+    await mountUsersView()
+    await openEditDialog()
+
+    const saveBtn = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Save',
+    ) as HTMLButtonElement
+    saveBtn.click()
+    await flushPromises()
+
+    expect(mockUpdateUser).toHaveBeenCalledTimes(1)
+    expect(mockUpdateUser.mock.calls[0][0].roleAssignments).toEqual([
+      { programId: 'p1', role: 'system-admin' },
+    ])
+  })
+
+  it('clears stale validation errors when dialog is dismissed and reopened', async () => {
+    mockGetUsers.mockResolvedValue([])
+    const wrapper = await mountUsersView()
+
+    const createBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Create User'),
+    ) as HTMLButtonElement
+    createBtn.click()
+    await flushPromises()
+
+    // Trigger validation failure by saving with empty fields
+    const saveBtn = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Save',
+    ) as HTMLButtonElement
+    saveBtn.click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('Email is required')
+
+    // Dismiss via scrim/ESC
+    const dialog = wrapper.findComponent(components.VDialog)
+    dialog.vm.$emit('update:modelValue', false)
+    await flushPromises()
+
+    // Reopen Create User dialog — validation errors must be cleared
+    createBtn.click()
+    await flushPromises()
+    expect(document.body.textContent).not.toContain('Email is required')
+  })
+
+  it('trims whitespace-padded email addresses in submitted API payload', async () => {
+    mockGetUsers.mockResolvedValue([])
+    mockCreateUser.mockResolvedValue({ message: 'User created successfully' })
+
+    await mountUsersView()
+
+    const createBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Create User'),
+    ) as HTMLButtonElement
+    createBtn.click()
+    await flushPromises()
+
+    const emailInput = document.querySelector('input[type="email"]') as HTMLInputElement
+    emailInput.value = '  padded@example.com  '
+    emailInput.dispatchEvent(new Event('input'))
+
+    const passwordInput = document.querySelector('input[type="password"]') as HTMLInputElement
+    passwordInput.value = 'ValidPass1!'
+    passwordInput.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    const saveBtn = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Save',
+    ) as HTMLButtonElement
+    saveBtn.click()
+    await flushPromises()
+
+    expect(mockCreateUser).toHaveBeenCalledTimes(1)
+    expect(mockCreateUser.mock.calls[0][0].email).toBe('padded@example.com')
+  })
+
+  it('shows warning snackbar instead of overwriting when fetchUsers fails after createUser', async () => {
+    mockGetUsers
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('Network error'))
+    mockCreateUser.mockResolvedValue({ message: 'User created successfully' })
+
+    await mountUsersView()
+
+    const createBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Create User'),
+    ) as HTMLButtonElement
+    createBtn.click()
+    await flushPromises()
+
+    const emailInput = document.querySelector('input[type="email"]') as HTMLInputElement
+    emailInput.value = 'created@example.com'
+    emailInput.dispatchEvent(new Event('input'))
+
+    const passwordInput = document.querySelector('input[type="password"]') as HTMLInputElement
+    passwordInput.value = 'ValidPass1!'
+    passwordInput.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    const saveBtn = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Save',
+    ) as HTMLButtonElement
+    saveBtn.click()
+    await flushPromises()
+
+    expect(mockCreateUser).toHaveBeenCalledTimes(1)
+    const lastCall = showSnackbar.mock.calls[showSnackbar.mock.calls.length - 1]
+    expect(lastCall).toEqual(['User created, but failed to refresh the user list', 'warning'])
   })
 })

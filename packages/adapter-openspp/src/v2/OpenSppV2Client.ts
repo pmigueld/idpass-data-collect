@@ -53,6 +53,20 @@ export class ConflictError extends Error {
 }
 
 /**
+ * Thrown when an API request fails with HTTP 400 Bad Request.
+ */
+export class BadRequestError extends Error {
+  readonly status = 400;
+  readonly detail: string;
+
+  constructor(message: string, detail?: string) {
+    super(message);
+    this.name = "BadRequestError";
+    this.detail = detail ?? message;
+  }
+}
+
+/**
  * Thrown by the V2 sync adapter when a previously-issued ChangeRequest is in
  * a terminal-but-not-applied state (`rejected` or `revision`) for an entity
  * the field worker is trying to push again.
@@ -770,6 +784,10 @@ export class OpenSppV2Client {
       const rawDetail =
         axiosError.response?.data?.detail || axiosError.response?.data?.message || axiosError.message;
       const detail = typeof rawDetail === "object" ? JSON.stringify(rawDetail) : rawDetail;
+
+      if (status === 400) {
+        return new BadRequestError(`${context}: ${detail}`, detail);
+      }
 
       if (status === 401) {
         // Clear token on auth failure

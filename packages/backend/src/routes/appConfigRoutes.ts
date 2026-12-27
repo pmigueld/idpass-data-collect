@@ -36,6 +36,40 @@ import { createIpRateLimiter, RATE_LIMITS } from "../middlewares/rateLimit";
 const log = createLogger("appConfigRoutes");
 const isTest = process.env.NODE_ENV === "test" || process.env.JEST_WORKER_ID !== undefined;
 
+const VALID_SUBMIT_VIA_MODES = new Set(["direct", "change-request"]);
+
+/**
+ * Validate `submitVia` on `openspp-v2-adapter` externalSync configs across
+ * `adapterConfig`, top-level `externalSync.submitVia`, and legacy `extraFields`.
+ * Returns an error message when an invalid value is supplied, or `null` if valid.
+ */
+function validateOpenSppV2SubmitVia(externalSync: AppConfig["externalSync"]): string | null {
+  if (!externalSync || externalSync.type !== "openspp-v2-adapter") {
+    return null;
+  }
+  const candidates: unknown[] = [];
+  if (externalSync.adapterConfig && "submitVia" in externalSync.adapterConfig) {
+    candidates.push(externalSync.adapterConfig.submitVia);
+  }
+  const topLevel = (externalSync as unknown as Record<string, unknown>).submitVia;
+  if (topLevel !== undefined) {
+    candidates.push(topLevel);
+  }
+  if (Array.isArray(externalSync.extraFields)) {
+    for (const field of externalSync.extraFields) {
+      if (field && typeof field === "object" && field.name === "submitVia") {
+        candidates.push(field.value);
+      }
+    }
+  }
+  for (const candidate of candidates) {
+    if (candidate !== undefined && (typeof candidate !== "string" || !VALID_SUBMIT_VIA_MODES.has(candidate))) {
+      return `Invalid submitVia value for openspp-v2-adapter: expected "direct" or "change-request"`;
+    }
+  }
+  return null;
+}
+
 /**
  * Persist-then-activate helper for the create/update endpoints.
  *
@@ -416,6 +450,11 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
         // (createAppInstance would otherwise throw on the same config AFTER
         // the write committed, surfacing a misleading 500.)
         if (appConfig.externalSync) {
+          const submitViaError = validateOpenSppV2SubmitVia(appConfig.externalSync);
+          if (submitViaError) {
+            await fs.unlink(req.file.path).catch(() => {});
+            return res.status(400).json({ error: submitViaError });
+          }
           const syncValidation = validateExternalSyncConfig(appConfig.externalSync);
           if (!syncValidation.valid) {
             await fs.unlink(req.file.path).catch(() => {});
@@ -490,6 +529,11 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
 
         // Reject an invalid external-sync adapter config up front (see POST).
         if (updatedAppConfig.externalSync) {
+          const submitViaError = validateOpenSppV2SubmitVia(updatedAppConfig.externalSync);
+          if (submitViaError) {
+            await fs.unlink(req.file.path).catch(() => {});
+            return res.status(400).json({ error: submitViaError });
+          }
           const syncValidation = validateExternalSyncConfig(updatedAppConfig.externalSync);
           if (!syncValidation.valid) {
             await fs.unlink(req.file.path).catch(() => {});

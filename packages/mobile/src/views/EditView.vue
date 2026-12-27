@@ -29,17 +29,34 @@ import { v4 as uuidv4 } from 'uuid'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useInjiVerification } from '@/composables/useInjiVerification'
+import { usePageTitle } from '@/composables/usePageTitle'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
+import { useSyncService } from '@/store/syncService'
 
 const route = useRoute()
 const router = useRouter()
+const { setPageTitle } = usePageTitle()
+const syncService = useSyncService()
 const database = useDatabase()
 const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
 const storedEntityData = ref<unknown>()
 const formio = ref<unknown>()
+const isSubmitting = ref(false)
+const { formListeners } = useUnsavedChanges(isSubmitting)
 const inji = useInjiVerification()
 
-onUnmounted(() => inji.reset())
+onUnmounted(() => {
+  inji.reset()
+})
+
+const onCancel = () => {
+  if (window.history.state?.back) {
+    router.back()
+  } else {
+    navigateToDetail()
+  }
+}
 
 const navigateToDetail = () => {
   const appId = route.params.id as string
@@ -70,6 +87,7 @@ onMounted(async () => {
       return
     }
 
+    setPageTitle(entityForm.value.title ? `Edit ${entityForm.value.title}` : null)
     formio.value = entityForm.value.formio
 
     const entityData = await store.searchEntities([{ guid: route.params.guid }])
@@ -109,30 +127,38 @@ onMounted(async () => {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const onSubmit = async (submission: any) => {
-  const entityGuid = route.params.guid
-  const formDefs = tenantapp.value.entityForms.map((f: EntityForm) => ({
-    name: f.name,
-    dependsOn: f.dependsOn,
-  }))
-  const classification = FormClassifier.classifyForm(entityForm.value.name, formDefs)
+  if (isSubmitting.value) return
+  isSubmitting.value = true
+  try {
+    const entityGuid = route.params.guid
+    const formDefs = tenantapp.value.entityForms.map((f: EntityForm) => ({
+      name: f.name,
+      dependsOn: f.dependsOn,
+    }))
+    const classification = FormClassifier.classifyForm(entityForm.value.name, formDefs)
 
-  await store.submitForm({
-    guid: uuidv4(),
-    entityGuid: entityGuid as string,
-    type: classification.updateEventType,
-    data: {
-      ...submission.data,
-      ...(inji.serializeForSave() ?? {}),
-      entityName: entityForm.value.name,
-      _displayName: entityForm.value.nameField
-        ? (submission.data[entityForm.value.nameField] as string | undefined) || entityGuid
-        : (submission.data.name as string | undefined) || entityGuid,
-    },
-    timestamp: new Date().toISOString(),
-    userId: 'admin',
-    syncLevel: SyncLevel.LOCAL
-  })
-  navigateToDetail()
+    await store.submitForm({
+      guid: uuidv4(),
+      entityGuid: entityGuid as string,
+      type: classification.updateEventType,
+      data: {
+        ...submission.data,
+        ...(inji.serializeForSave() ?? {}),
+        entityName: entityForm.value.name,
+        _displayName: entityForm.value.nameField
+          ? (submission.data[entityForm.value.nameField] as string | undefined) || entityGuid
+          : (submission.data.name as string | undefined) || entityGuid,
+      },
+      timestamp: new Date().toISOString(),
+      userId: 'admin',
+      syncLevel: SyncLevel.LOCAL
+    })
+    void syncService.refreshCounts()
+    navigateToDetail()
+  } catch (error) {
+    isSubmitting.value = false
+    throw error
+  }
 }
 
 const onFormError = (error: unknown) => {
@@ -164,10 +190,14 @@ const onFormError = (error: unknown) => {
         <FormioWrapper
           :form="formio"
           :submission="{ data: storedEntityData }"
+          v-bind="formListeners"
           @submit="onSubmit"
           @error="onFormError"
         />
       </v-card-text>
+      <v-card-actions class="px-3 px-sm-5 pb-4 pt-0">
+        <v-btn variant="text" @click="onCancel">Cancel</v-btn>
+      </v-card-actions>
     </v-card>
   </v-container>
 </template>

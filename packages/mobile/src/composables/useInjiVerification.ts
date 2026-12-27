@@ -41,6 +41,7 @@ export interface InjiFormComponent {
   component?: { label?: string; properties?: Record<string, string> }
   getValue?: () => unknown
   setValue?: (value: unknown) => void
+  triggerChange?: (flags?: { modified?: boolean }) => void
   redraw?: () => void
 }
 
@@ -122,6 +123,17 @@ function isEmptyValue(v: unknown): boolean {
 
 function primitiveOrUndefined(v: unknown): string | number | boolean | undefined {
   return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : undefined
+}
+
+/**
+ * Set a value on the operator's behalf, so it counts as an unsaved edit. The
+ * change is flagged separately because Form.io radios treat a flagged
+ * `setValue` of their current value as a click that clears the selection.
+ */
+function setUserValue(c: InjiFormComponent, value: unknown): void {
+  c.setValue?.(value)
+  c.triggerChange?.({ modified: true })
+  c.redraw?.()
 }
 
 /**
@@ -216,8 +228,7 @@ function completeScan(vc: VerifiedVc, opts: { overwriteConfirmed?: boolean } = {
       if (!verifications[path]) continue
     }
 
-    c.setValue?.(value)
-    c.redraw?.()
+    setUserValue(c, value)
 
     verifications[path] = {
       vcDigest: digest,
@@ -262,8 +273,7 @@ function removeVerification(fieldPath: string, formRoot?: InjiFormRoot): void {
   delete verifications[fieldPath]
 
   const comp = formRoot?.getComponent?.(fieldPath)
-  comp?.setValue?.('')
-  comp?.redraw?.()
+  if (comp) setUserValue(comp, '')
 
   // Drop the credential only when nothing else still references its digest.
   const stillUsed = Object.values(verifications).some((v) => v.vcDigest === rec.vcDigest)

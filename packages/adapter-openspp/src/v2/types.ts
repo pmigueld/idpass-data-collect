@@ -185,6 +185,8 @@ export interface SearchResultMeta {
   total: number;
   count: number;
   offset: number;
+  warnings?: unknown[];
+  skipped?: number;
 }
 
 /**

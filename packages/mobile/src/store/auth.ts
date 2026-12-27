@@ -62,11 +62,12 @@ export const useAuthStore = defineStore('auth', () => {
     credentials: { email: string; password: string }
   ) => {
     // Preserve explicit scheme if provided; otherwise default to HTTPS
+    const normalizedServer = server.trim().replace(/\/+$/, '')
     let fullSyncServerUrl: string
-    if (server.startsWith('http://') || server.startsWith('https://')) {
-      fullSyncServerUrl = server
+    if (/^https?:\/\//i.test(normalizedServer)) {
+      fullSyncServerUrl = normalizedServer
     } else {
-      fullSyncServerUrl = `https://${server}`
+      fullSyncServerUrl = `https://${normalizedServer}`
     }
 
     const res = await axios.post(`${fullSyncServerUrl}/api/users/login`, {

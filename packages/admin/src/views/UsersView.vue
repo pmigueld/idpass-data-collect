@@ -18,7 +18,7 @@
 -->
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import {
   getUsers as getUsersApi,
   createUser as createUserApi,
@@ -27,7 +27,7 @@ import {
   getApps,
 } from '@/api'
 import type { AppListItem, AdminRoleAssignment } from '@/api'
-import type { SyncScopeOverride } from '@idpass/data-collect-core'
+import { SystemRole, type SyncScopeOverride } from '@idpass/data-collect-core'
 import { useFeatureFlag } from '@/composables/useFeatureFlag'
 import SyncScopeForm from '@/components/SyncScopeForm.vue'
 import { useSnackBarStore } from '@/stores/snackBar'
@@ -45,7 +45,10 @@ const snackBarStore = useSnackBarStore()
 const scopedSyncEnabled = useFeatureFlag('scopedSync')
 
 // State
-const userForm = ref<{ validate: () => Promise<{ valid: boolean }> } | null>(null)
+const userForm = ref<{
+  validate: () => Promise<{ valid: boolean }>
+  resetValidation: () => void
+} | null>(null)
 const loading = ref(false)
 const users = ref<UserRecord[]>([])
 const programs = ref<AppListItem[]>([])
@@ -63,6 +66,36 @@ const headers = [
 const itemActionsSlot = 'item.actions'
 
 const roles = ['ADMIN', 'USER']
+
+const programRoles = [
+  { title: 'System Admin', value: SystemRole.SYSTEM_ADMIN },
+  { title: 'Program Admin', value: SystemRole.PROGRAM_ADMIN },
+  { title: 'Supervisor', value: SystemRole.SUPERVISOR },
+  { title: 'Enumerator', value: SystemRole.ENUMERATOR },
+  { title: 'Viewer', value: SystemRole.VIEWER },
+]
+
+const VALID_SYSTEM_ROLES = new Set<string>(Object.values(SystemRole))
+
+function defaultProgramRole(accountRole: string): SystemRole {
+  return accountRole === 'ADMIN' ? SystemRole.SYSTEM_ADMIN : SystemRole.ENUMERATOR
+}
+
+function normalizeProgramRole(role: string | undefined, accountRole: string): SystemRole {
+  if (role && VALID_SYSTEM_ROLES.has(role)) {
+    return role as SystemRole
+  }
+  if (role === 'ADMIN') return SystemRole.SYSTEM_ADMIN
+  if (role === 'USER') return SystemRole.ENUMERATOR
+  return defaultProgramRole(accountRole)
+}
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/
+
+const emailRules = [
+  (v: string) => !!v?.trim() || 'Email is required',
+  (v: string) => EMAIL_REGEX.test((v ?? '').trim()) || 'Enter a valid email address',
+]
 
 const passwordRules = [
   (v: string) => {
@@ -135,14 +168,16 @@ function programLabel(programId: string): string {
 }
 
 // Methods
-const fetchUsers = async () => {
+const fetchUsers = async (): Promise<boolean> => {
   loading.value = true
   try {
     const response = await getUsersApi()
     users.value = response as UserRecord[]
+    return true
   } catch (error) {
     const msg = error instanceof AxiosError ? error.response?.data?.error || error.message : 'Failed to load users'
     snackBarStore.showSnackbar(msg, 'error')
+    return false
   } finally {
     loading.value = false
   }
@@ -163,22 +198,48 @@ function resetOverrideEditorState() {
   for (const key of Object.keys(overrideValid)) delete overrideValid[key]
 }
 
+function resetEditedItem() {
+  Object.assign(editedItem, {
+    ...defaultItem,
+    programIds: [],
+    roleAssignments: [],
+  })
+}
+
+const openCreateDialog = () => {
+  editedIndex.value = -1
+  resetEditedItem()
+  resetOverrideEditorState()
+  showCreateDialog.value = true
+  nextTick(() => userForm.value?.resetValidation())
+}
+
 const editUser = (item: UserRecord) => {
   editedIndex.value = users.value.indexOf(item)
-  // Deep-copy roleAssignments so override edits don't mutate the row in
-  // `users.value` until we successfully save.
-  const cloned: AdminRoleAssignment[] = (item.roleAssignments ?? []).map((ra) => ({
-    ...ra,
-    syncScopeOverride: ra.syncScopeOverride ? { ...ra.syncScopeOverride } : undefined,
-  }))
+  const programIds = [...(item.programIds ?? [])]
+  // Deep-copy and normalize roleAssignments so override edits don't mutate
+  // the row in `users.value` until we successfully save, and legacy 'USER'/'ADMIN'
+  // slugs map cleanly to valid SystemRole values.
+  const existingByProgram = new Map<string, AdminRoleAssignment>()
+  for (const ra of item.roleAssignments ?? []) {
+    existingByProgram.set(ra.programId, {
+      ...ra,
+      role: normalizeProgramRole(ra.role, item.role),
+      syncScopeOverride: ra.syncScopeOverride ? { ...ra.syncScopeOverride } : undefined,
+    })
+  }
+  const cloned: AdminRoleAssignment[] = programIds.map((pid) => {
+    return existingByProgram.get(pid) ?? { programId: pid, role: defaultProgramRole(item.role) }
+  })
   Object.assign(editedItem, {
     ...item,
     password: '',
-    programIds: item.programIds ?? [],
+    programIds,
     roleAssignments: cloned,
   })
   resetOverrideEditorState()
   showCreateDialog.value = true
+  nextTick(() => userForm.value?.resetValidation())
 }
 
 const confirmDelete = (item: UserRecord) => {
@@ -201,9 +262,16 @@ const deleteUser = async () => {
 
 const closeDialog = () => {
   showCreateDialog.value = false
-  Object.assign(editedItem, { ...defaultItem })
+  resetEditedItem()
+  userForm.value?.resetValidation()
   editedIndex.value = -1
   resetOverrideEditorState()
+}
+
+const onDialogModelUpdate = (val: boolean) => {
+  if (!val) {
+    closeDialog()
+  }
 }
 
 function setOverride(programId: string, override: SyncScopeOverride | null) {
@@ -255,9 +323,27 @@ const overrideErrorList = computed(() =>
  * program was removed.
  */
 function reconcileRoleAssignments() {
+  const selectedIds = new Set(editedItem.programIds)
+  for (const key of Object.keys(overrideErrors)) {
+    if (!selectedIds.has(key)) delete overrideErrors[key]
+  }
+  for (const key of Object.keys(overrideValid)) {
+    if (!selectedIds.has(key)) delete overrideValid[key]
+  }
+  for (const key of Object.keys(expandedOverrides)) {
+    if (!selectedIds.has(key)) delete expandedOverrides[key]
+  }
+
   const existing = new Map(editedItem.roleAssignments.map((ra) => [ra.programId, ra]))
   editedItem.roleAssignments = editedItem.programIds.map((pid) => {
-    return existing.get(pid) ?? { programId: pid, role: editedItem.role }
+    const prev = existing.get(pid)
+    if (prev) {
+      return {
+        ...prev,
+        role: normalizeProgramRole(prev.role, editedItem.role),
+      }
+    }
+    return { programId: pid, role: defaultProgramRole(editedItem.role) }
   })
 }
 
@@ -289,12 +375,13 @@ const saveUser = async () => {
   reconcileRoleAssignments()
 
   const isEditing = editedIndex.value > -1
+  const trimmedEmail = editedItem.email.trim()
   try {
-    if (editedIndex.value > -1) {
+    if (isEditing) {
       // Update existing user
       const payload: Parameters<typeof updateUserApi>[0] = {
         id: editedItem.id,
-        email: editedItem.email,
+        email: trimmedEmail,
         role: editedItem.role,
         programIds: editedItem.programIds,
         roleAssignments: editedItem.roleAssignments,
@@ -303,20 +390,35 @@ const saveUser = async () => {
         payload.password = editedItem.password
       }
       await updateUserApi(payload)
-      Object.assign(users.value[editedIndex.value], editedItem)
+      Object.assign(users.value[editedIndex.value], {
+        id: editedItem.id,
+        email: trimmedEmail,
+        role: editedItem.role,
+        programIds: [...editedItem.programIds],
+        roleAssignments: editedItem.roleAssignments.map((ra) => ({
+          ...ra,
+          syncScopeOverride: ra.syncScopeOverride ? { ...ra.syncScopeOverride } : undefined,
+        })),
+      })
+      closeDialog()
+      snackBarStore.showSnackbar('User updated', 'success')
     } else {
       // Create new user
       await createUserApi({
-        email: editedItem.email,
+        email: trimmedEmail,
         password: editedItem.password,
         role: editedItem.role,
         programIds: editedItem.programIds,
         roleAssignments: editedItem.roleAssignments,
       })
-      users.value.push({ ...editedItem })
+      closeDialog()
+      const refreshed = await fetchUsers()
+      if (refreshed) {
+        snackBarStore.showSnackbar('User created', 'success')
+      } else {
+        snackBarStore.showSnackbar('User created, but failed to refresh the user list', 'warning')
+      }
     }
-    closeDialog()
-    snackBarStore.showSnackbar(isEditing ? 'User updated' : 'User created', 'success')
   } catch (error) {
     const msg = error instanceof AxiosError ? error.response?.data?.error || error.message : 'Failed to save user'
     snackBarStore.showSnackbar(msg, 'error')
@@ -346,7 +448,7 @@ onMounted(() => {
           variant="flat"
           color="primary"
           prepend-icon="mdi-account-plus"
-          @click="showCreateDialog = true"
+          @click="openCreateDialog"
         >
           Create User
         </v-btn>
@@ -381,7 +483,7 @@ onMounted(() => {
         </v-data-table>
 
         <!-- Create/Edit User Dialog -->
-        <v-dialog v-model="showCreateDialog" :max-width="640">
+        <v-dialog v-model="showCreateDialog" :max-width="640" @update:model-value="onDialogModelUpdate">
           <v-card>
             <v-card-title class="text-h6">{{ formTitle }}</v-card-title>
 
@@ -395,6 +497,7 @@ onMounted(() => {
                   variant="outlined"
                   density="comfortable"
                   required
+                  :rules="emailRules"
                 />
                 <v-text-field
                   v-model="editedItem.password"
@@ -429,19 +532,18 @@ onMounted(() => {
                   @update:model-value="reconcileRoleAssignments"
                 />
 
-                <!-- Per-assignment sync scope override editor. Hidden
-                     when the scopedSync feature flag is off, so legacy admins
-                     keep the simple programs-only UI. -->
+                <!-- Per-program role assignments (and optional sync scope
+                     overrides when scopedSync feature flag is enabled). -->
                 <div
-                  v-if="scopedSyncEnabled && editedItem.programIds.length > 0"
+                  v-if="editedItem.programIds.length > 0"
                   class="role-assignments"
                   data-testid="role-assignments-section"
                 >
-                  <p class="role-assignments__label">Sync scope overrides</p>
-                  <p class="role-assignments__hint">
-                    By default each assignment inherits the program's sync scope.
-                    Override the scope here to narrow what this user receives for a
-                    specific program.
+                  <p class="role-assignments__label">Program role assignments</p>
+                  <p v-if="scopedSyncEnabled" class="role-assignments__hint">
+                    Choose a role for each assigned program. By default each assignment
+                    inherits the program's sync scope; expand Override scope to narrow
+                    what this user receives.
                   </p>
                   <div
                     v-for="ra in editedItem.roleAssignments"
@@ -452,37 +554,52 @@ onMounted(() => {
                     <div class="role-assignments__row-header">
                       <div class="role-assignments__row-meta">
                         <strong>{{ programLabel(ra.programId) }}</strong>
-                        <span class="role-assignments__role-chip">
-                          {{ ra.role }}<span v-if="ra.areaId"> · {{ ra.areaId }}</span>
+                        <span v-if="ra.areaId" class="role-assignments__role-chip">
+                          {{ ra.areaId }}
                         </span>
                       </div>
                       <div class="role-assignments__row-actions">
-                        <v-chip
-                          v-if="ra.syncScopeOverride"
-                          size="x-small"
-                          color="primary"
-                          variant="tonal"
-                          class="mr-2"
-                          :data-testid="`role-assignment-override-active-${ra.programId}`"
-                        >
-                          Override active
-                        </v-chip>
-                        <v-btn
-                          size="x-small"
-                          variant="text"
-                          :prepend-icon="
-                            expandedOverrides[ra.programId] ? 'mdi-chevron-up' : 'mdi-chevron-down'
-                          "
-                          :data-testid="`role-assignment-override-toggle-${ra.programId}`"
-                          @click="toggleOverride(ra.programId)"
-                        >
-                          {{ expandedOverrides[ra.programId] ? 'Hide' : 'Override scope' }}
-                        </v-btn>
+                        <v-select
+                          v-model="ra.role"
+                          :items="programRoles"
+                          item-title="title"
+                          item-value="value"
+                          label="Program Role"
+                          variant="outlined"
+                          density="compact"
+                          hide-details
+                          class="role-assignments__role-select"
+                          :data-testid="`role-assignment-role-${ra.programId}`"
+                        />
+                        <template v-if="scopedSyncEnabled">
+                          <v-chip
+                            v-if="ra.syncScopeOverride"
+                            size="x-small"
+                            color="primary"
+                            variant="tonal"
+                            class="ml-2"
+                            :data-testid="`role-assignment-override-active-${ra.programId}`"
+                          >
+                            Override active
+                          </v-chip>
+                          <v-btn
+                            size="x-small"
+                            variant="text"
+                            class="ml-1"
+                            :prepend-icon="
+                              expandedOverrides[ra.programId] ? 'mdi-chevron-up' : 'mdi-chevron-down'
+                            "
+                            :data-testid="`role-assignment-override-toggle-${ra.programId}`"
+                            @click="toggleOverride(ra.programId)"
+                          >
+                            {{ expandedOverrides[ra.programId] ? 'Hide' : 'Override scope' }}
+                          </v-btn>
+                        </template>
                       </div>
                     </div>
 
                     <div
-                      v-if="expandedOverrides[ra.programId]"
+                      v-if="scopedSyncEnabled && expandedOverrides[ra.programId]"
                       class="role-assignments__override-body"
                       :data-testid="`role-assignment-override-body-${ra.programId}`"
                     >
@@ -615,6 +732,11 @@ onMounted(() => {
 .role-assignments__row-actions {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
+}
+
+.role-assignments__role-select {
+  min-width: 165px;
 }
 
 .role-assignments__role-chip {

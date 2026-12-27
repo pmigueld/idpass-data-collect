@@ -885,5 +885,479 @@ describeIfPostgres("Sync route — scope advertisement & enforcement", () => {
       expect(rejectedGuids.has(createA2.guid)).toBe(true);
       expect(rejectedGuids.has(updateSame.guid)).toBe(true);
     });
+
+    test("GET /pull with entityTypes:['individual'] excludes group events (and vice versa)", async () => {
+      const currentApp = requireApp();
+      const indivOnlyConfig: AppConfig = {
+        ...baseConfig,
+        syncScope: { entityTypes: ["individual"] },
+      };
+      await currentApp.appConfigStore.saveConfig(indivOnlyConfig);
+      await currentApp.appInstanceStore.createAppInstance(indivOnlyConfig.id);
+
+      const manager = (await currentApp.appInstanceStore.getAppInstance(indivOnlyConfig.id))?.edm;
+      const indivEvent = buildCreateIndividual({
+        data: { name: "Individual A", age: 30, area_id: "A1" },
+        timestamp: "2026-01-01T00:00:00.000Z",
+      });
+      const groupEvent: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: uuidv4(),
+        type: "create-group",
+        data: { name: "Household A", area_id: "A1", members: [] },
+        timestamp: "2026-01-02T00:00:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      await manager?.submitForm(indivEvent);
+      await manager?.submitForm(groupEvent);
+
+      const pullIndiv = await request(currentApp.httpServer)
+        .get(`/api/sync/pull?configId=${indivOnlyConfig.id}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+
+      expect(pullIndiv.status).toBe(200);
+      expect(pullIndiv.body.events).toHaveLength(1);
+      expect(pullIndiv.body.events[0].entityGuid).toBe(indivEvent.entityGuid);
+      expect(pullIndiv.body.nextCursor).toBeNull();
+
+      // Switch policy to group-only and verify only group events are delivered.
+      const groupOnlyConfig: AppConfig = {
+        ...baseConfig,
+        syncScope: { entityTypes: ["group"] },
+      };
+      await currentApp.appConfigStore.saveConfig(groupOnlyConfig);
+      await currentApp.appInstanceStore.updateAppInstance(groupOnlyConfig.id);
+
+      const pullGroup = await request(currentApp.httpServer)
+        .get(`/api/sync/pull?configId=${groupOnlyConfig.id}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+
+      expect(pullGroup.status).toBe(200);
+      expect(pullGroup.body.events).toHaveLength(1);
+      expect(pullGroup.body.events[0].entityGuid).toBe(groupEvent.entityGuid);
+      expect(pullGroup.body.nextCursor).toBeNull();
+    });
+
+    test("GET /pull with combined { areaIds, entityTypes, timeWindow } intersects all active dimensions", async () => {
+      const currentApp = requireApp();
+      const combinedConfig: AppConfig = {
+        ...baseConfig,
+        syncScope: {
+          areaIds: ["A1"],
+          entityTypes: ["individual"],
+          timeWindow: { type: "fixed", floor: "2026-03-01T00:00:00.000Z" },
+        },
+      };
+      await currentApp.appConfigStore.saveConfig(combinedConfig);
+      await currentApp.appInstanceStore.createAppInstance(combinedConfig.id);
+
+      const manager = (await currentApp.appInstanceStore.getAppInstance(combinedConfig.id))?.edm;
+
+      // Matches all 3 dimensions
+      const match = buildCreateIndividual({
+        data: { name: "Match", age: 25, area_id: "A1" },
+        timestamp: "2026-04-01T00:00:00.000Z",
+      });
+      // Wrong area
+      const wrongArea = buildCreateIndividual({
+        data: { name: "WrongArea", age: 25, area_id: "A2" },
+        timestamp: "2026-04-02T00:00:00.000Z",
+      });
+      // Wrong type
+      const wrongType: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: uuidv4(),
+        type: "create-group",
+        data: { name: "WrongType", area_id: "A1", members: [] },
+        timestamp: "2026-04-03T00:00:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      // Before timeWindow floor
+      const tooOld = buildCreateIndividual({
+        data: { name: "TooOld", age: 25, area_id: "A1" },
+        timestamp: "2026-01-15T00:00:00.000Z",
+      });
+
+      await manager?.submitForm(tooOld);
+      await manager?.submitForm(match);
+      await manager?.submitForm(wrongArea);
+      await manager?.submitForm(wrongType);
+
+      const pullRes = await request(currentApp.httpServer)
+        .get(`/api/sync/pull?configId=${combinedConfig.id}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+
+      expect(pullRes.status).toBe(200);
+      expect(pullRes.body.events).toHaveLength(1);
+      expect(pullRes.body.events[0].entityGuid).toBe(match.entityGuid);
+      expect(pullRes.body.nextCursor).toBeNull();
+    });
+
+    test("timeWindow-only scope requires X-Device-Id and rejects out-of-window /push events", async () => {
+      const currentApp = requireApp();
+      const twConfig: AppConfig = {
+        ...baseConfig,
+        syncScope: {
+          timeWindow: { type: "fixed", floor: "2026-04-01T00:00:00.000Z" },
+        },
+      };
+      await currentApp.appConfigStore.saveConfig(twConfig);
+      await currentApp.appInstanceStore.createAppInstance(twConfig.id);
+
+      const noDeviceRes = await request(currentApp.httpServer)
+        .get(`/api/sync/pull?configId=${twConfig.id}`)
+        .set("Authorization", `Bearer ${adminToken}`);
+      expect(noDeviceRes.status).toBe(400);
+      expect(noDeviceRes.body.code).toBe("DEVICE_ID_REQUIRED");
+
+      const oldEvent = buildCreateIndividual({
+        data: { name: "BeforeFloor", age: 20 },
+        timestamp: "2026-02-01T00:00:00.000Z",
+      });
+      const newEvent = buildCreateIndividual({
+        data: { name: "AfterFloor", age: 21 },
+        timestamp: "2026-04-10T00:00:00.000Z",
+      });
+
+      const pushRes = await request(currentApp.httpServer)
+        .post("/api/sync/push")
+        .send({ events: [oldEvent, newEvent], configId: twConfig.id })
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+
+      expect(pushRes.status).toBe(207);
+      expect(pushRes.body.applied).toBe(1);
+      expect(pushRes.body.failed).toHaveLength(1);
+      expect(pushRes.body.failed[0]).toMatchObject({
+        guid: oldEvent.guid,
+        reason: "out_of_scope",
+      });
+    });
+
+    test("2nd-cycle scoped pull: advances watermark past trailing out-of-scope events with zero duplicates", async () => {
+      const currentApp = requireApp();
+      const scopedConfig: AppConfig = {
+        ...baseConfig,
+        syncScope: { areaIds: ["A1"], entityTypes: ["individual"] },
+      };
+      await currentApp.appConfigStore.saveConfig(scopedConfig);
+      await currentApp.appInstanceStore.createAppInstance(scopedConfig.id);
+
+      const manager = (await currentApp.appInstanceStore.getAppInstance(scopedConfig.id))?.edm;
+
+      // Cycle 1 seed: 1 in-scope event followed by 1 trailing out-of-scope event
+      const inScope1 = buildCreateIndividual({
+        data: { name: "InScope1", age: 30, area_id: "A1" },
+        timestamp: "2026-05-01T00:00:00.000Z",
+      });
+      const outOfScope1 = buildCreateIndividual({
+        data: { name: "OutOfScope1", age: 31, area_id: "A2" },
+        timestamp: "2026-05-01T00:01:00.000Z",
+      });
+      await manager?.submitForm(inScope1);
+      await manager?.submitForm(outOfScope1);
+
+      // Cycle 1 pull
+      const pull1 = await request(currentApp.httpServer)
+        .get(`/api/sync/pull?configId=${scopedConfig.id}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+
+      expect(pull1.status).toBe(200);
+      expect(pull1.body.events.map((e: { guid: string }) => e.guid)).toEqual([inScope1.guid]);
+      // Final page (< pageSize) MUST return nextCursor: null (no extra empty round-trip)
+      expect(pull1.body.nextCursor).toBeNull();
+      // syncCursor advances past the trailing out-of-scope event
+      expect(pull1.body.syncCursor).toBe(`${outOfScope1.timestamp}|${outOfScope1.guid}`);
+
+      // Push a new in-scope edit + a new trailing out-of-scope edit
+      const inScope2: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: inScope1.entityGuid,
+        type: "update-individual",
+        data: { name: "InScope1 Updated" },
+        timestamp: "2026-05-01T00:02:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      const outOfScope2 = buildCreateIndividual({
+        data: { name: "OutOfScope2", age: 32, area_id: "A2" },
+        timestamp: "2026-05-01T00:03:00.000Z",
+      });
+      await manager?.submitForm(inScope2);
+      await manager?.submitForm(outOfScope2);
+
+      // Cycle 2 pull starting from Cycle 1's syncCursor
+      const pull2 = await request(currentApp.httpServer)
+        .get(
+          `/api/sync/pull?configId=${scopedConfig.id}&since=${encodeURIComponent(pull1.body.syncCursor)}`,
+        )
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+
+      expect(pull2.status).toBe(200);
+      expect(pull2.body.events.map((e: { guid: string }) => e.guid)).toEqual([inScope2.guid]);
+      expect(pull2.body.nextCursor).toBeNull();
+      expect(pull2.body.syncCursor).toBe(`${outOfScope2.timestamp}|${outOfScope2.guid}`);
+    });
+
+    test("pre-floor entity updated post-floor is excluded on /pull (no orphaned update) and rejected on /push", async () => {
+      const currentApp = requireApp();
+      const twConfig: AppConfig = {
+        ...baseConfig,
+        syncScope: {
+          timeWindow: { type: "fixed", floor: "2026-04-01T00:00:00.000Z" },
+        },
+      };
+      await currentApp.appConfigStore.saveConfig(twConfig);
+      await currentApp.appInstanceStore.createAppInstance(twConfig.id);
+
+      const manager = (await currentApp.appInstanceStore.getAppInstance(twConfig.id))?.edm;
+
+      // Seed a pre-floor entity, then update it post-floor via admin/in-process path.
+      const preFloorCreate = buildCreateIndividual({
+        data: { name: "PreFloor", age: 40 },
+        timestamp: "2026-01-10T00:00:00.000Z",
+      });
+      const postFloorUpdate: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: preFloorCreate.entityGuid,
+        type: "update-individual",
+        data: { name: "PreFloor Updated Post-Floor" },
+        timestamp: "2026-04-15T00:00:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      await manager?.submitForm(preFloorCreate);
+      await manager?.submitForm(postFloorUpdate);
+
+      // /pull must NOT deliver the orphaned post-floor update for the pre-floor entity.
+      const pullRes = await request(currentApp.httpServer)
+        .get(`/api/sync/pull?configId=${twConfig.id}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+      expect(pullRes.status).toBe(200);
+      expect(pullRes.body.events).toHaveLength(0);
+
+      // /push must also reject a new post-floor update targeting that pre-floor entity.
+      const clientUpdate: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: preFloorCreate.entityGuid,
+        type: "update-individual",
+        data: { name: "Client Attempt" },
+        timestamp: "2026-04-20T00:00:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      const pushRes = await request(currentApp.httpServer)
+        .post("/api/sync/push")
+        .send({ events: [clientUpdate], configId: twConfig.id })
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+      expect(pushRes.status).toBe(422);
+      expect(pushRes.body.failed[0]).toMatchObject({
+        guid: clientUpdate.guid,
+        reason: "out_of_scope",
+      });
+    });
+
+    test("entityTypes-only scoped pull: delete-entity survives row removal on the second cycle", async () => {
+      const currentApp = requireApp();
+      const typeConfig: AppConfig = {
+        ...baseConfig,
+        syncScope: { entityTypes: ["individual"] },
+      };
+      await currentApp.appConfigStore.saveConfig(typeConfig);
+      await currentApp.appInstanceStore.createAppInstance(typeConfig.id);
+
+      const manager = (await currentApp.appInstanceStore.getAppInstance(typeConfig.id))?.edm;
+      const inScopeCreate = buildCreateIndividual({
+        data: { name: "WillDelete", age: 30, area_id: "A1" },
+        timestamp: "2026-06-01T00:00:00.000Z",
+      });
+      const outOfScopeCreate: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: uuidv4(),
+        type: "create-group",
+        data: { name: "Excluded Group", area_id: "A1", members: [] },
+        timestamp: "2026-06-01T00:01:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      await manager?.submitForm(inScopeCreate);
+      await manager?.submitForm(outOfScopeCreate);
+
+      const pull1 = await request(currentApp.httpServer)
+        .get(`/api/sync/pull?configId=${typeConfig.id}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+      expect(pull1.status).toBe(200);
+      expect(pull1.body.events.map((e: { guid: string }) => e.guid)).toEqual([inScopeCreate.guid]);
+      expect(pull1.body.syncCursor).toBe(`${outOfScopeCreate.timestamp}|${outOfScopeCreate.guid}`);
+
+      const inScopeDelete: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: inScopeCreate.entityGuid,
+        type: "delete-entity",
+        data: { name: "WillDelete" },
+        timestamp: "2026-06-01T00:02:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      const outOfScopeDelete: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: outOfScopeCreate.entityGuid,
+        type: "delete-entity",
+        data: { name: "Excluded Group" },
+        timestamp: "2026-06-01T00:03:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      await manager?.submitForm(inScopeDelete);
+      await manager?.submitForm(outOfScopeDelete);
+      await expect(manager?.getEntity(inScopeCreate.entityGuid)).rejects.toThrow();
+
+      const pull2 = await request(currentApp.httpServer)
+        .get(
+          `/api/sync/pull?configId=${typeConfig.id}&since=${encodeURIComponent(pull1.body.syncCursor)}`,
+        )
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+      expect(pull2.status).toBe(200);
+      expect(pull2.body.events.map((e: { guid: string }) => e.guid)).toEqual([inScopeDelete.guid]);
+      expect(pull2.body.nextCursor).toBeNull();
+      expect(pull2.body.syncCursor).toBe(`${outOfScopeDelete.timestamp}|${outOfScopeDelete.guid}`);
+    });
+
+    test("timeWindow-only scoped pull: delete-entity survives row removal on the second cycle", async () => {
+      const currentApp = requireApp();
+      const twConfig: AppConfig = {
+        ...baseConfig,
+        syncScope: {
+          timeWindow: { type: "fixed", floor: "2026-04-01T00:00:00.000Z" },
+        },
+      };
+      await currentApp.appConfigStore.saveConfig(twConfig);
+      await currentApp.appInstanceStore.createAppInstance(twConfig.id);
+
+      const manager = (await currentApp.appInstanceStore.getAppInstance(twConfig.id))?.edm;
+      const preFloorCreate = buildCreateIndividual({
+        data: { name: "BeforeFloor", age: 20 },
+        timestamp: "2026-01-10T00:00:00.000Z",
+      });
+      const inScopeCreate = buildCreateIndividual({
+        data: { name: "AfterFloor", age: 21 },
+        timestamp: "2026-04-10T00:00:00.000Z",
+      });
+      await manager?.submitForm(preFloorCreate);
+      await manager?.submitForm(inScopeCreate);
+
+      const pull1 = await request(currentApp.httpServer)
+        .get(`/api/sync/pull?configId=${twConfig.id}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+      expect(pull1.status).toBe(200);
+      expect(pull1.body.events.map((e: { guid: string }) => e.guid)).toEqual([inScopeCreate.guid]);
+      expect(pull1.body.syncCursor).toBe(`${inScopeCreate.timestamp}|${inScopeCreate.guid}`);
+
+      const inScopeDelete: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: inScopeCreate.entityGuid,
+        type: "delete-entity",
+        data: { name: "AfterFloor" },
+        timestamp: "2026-04-20T00:00:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      const preFloorDelete: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: preFloorCreate.entityGuid,
+        type: "delete-entity",
+        data: { name: "BeforeFloor" },
+        timestamp: "2026-04-21T00:00:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      await manager?.submitForm(inScopeDelete);
+      await manager?.submitForm(preFloorDelete);
+
+      const pull2 = await request(currentApp.httpServer)
+        .get(
+          `/api/sync/pull?configId=${twConfig.id}&since=${encodeURIComponent(pull1.body.syncCursor)}`,
+        )
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+      expect(pull2.status).toBe(200);
+      expect(pull2.body.events.map((e: { guid: string }) => e.guid)).toEqual([inScopeDelete.guid]);
+      expect(pull2.body.nextCursor).toBeNull();
+      expect(pull2.body.syncCursor).toBe(`${preFloorDelete.timestamp}|${preFloorDelete.guid}`);
+    });
+
+    test("areaIds-only scoped pull: delete-entity delivered only for in-scope entity", async () => {
+      const currentApp = requireApp();
+      const areaConfig: AppConfig = {
+        ...baseConfig,
+        syncScope: { areaIds: ["A1"] },
+      };
+      await currentApp.appConfigStore.saveConfig(areaConfig);
+      await currentApp.appInstanceStore.createAppInstance(areaConfig.id);
+
+      const manager = (await currentApp.appInstanceStore.getAppInstance(areaConfig.id))?.edm;
+      const inScopeCreate = buildCreateIndividual({
+        data: { name: "AreaOne", age: 30, area_id: "A1" },
+        timestamp: "2026-07-01T00:00:00.000Z",
+      });
+      const outOfScopeCreate = buildCreateIndividual({
+        data: { name: "AreaTwo", age: 31, area_id: "A2" },
+        timestamp: "2026-07-01T00:01:00.000Z",
+      });
+      await manager?.submitForm(inScopeCreate);
+      await manager?.submitForm(outOfScopeCreate);
+
+      const pull1 = await request(currentApp.httpServer)
+        .get(`/api/sync/pull?configId=${areaConfig.id}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+      expect(pull1.status).toBe(200);
+      expect(pull1.body.events.map((e: { guid: string }) => e.guid)).toEqual([inScopeCreate.guid]);
+      expect(pull1.body.syncCursor).toBe(`${outOfScopeCreate.timestamp}|${outOfScopeCreate.guid}`);
+
+      const inScopeDelete: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: inScopeCreate.entityGuid,
+        type: "delete-entity",
+        data: { name: "AreaOne" },
+        timestamp: "2026-07-01T00:02:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      const outOfScopeDelete: FormSubmission = {
+        guid: uuidv4(),
+        entityGuid: outOfScopeCreate.entityGuid,
+        type: "delete-entity",
+        data: { name: "AreaTwo" },
+        timestamp: "2026-07-01T00:03:00.000Z",
+        userId: "user-1",
+        syncLevel: SyncLevel.LOCAL,
+      };
+      await manager?.submitForm(inScopeDelete);
+      await manager?.submitForm(outOfScopeDelete);
+
+      const pull2 = await request(currentApp.httpServer)
+        .get(
+          `/api/sync/pull?configId=${areaConfig.id}&since=${encodeURIComponent(pull1.body.syncCursor)}`,
+        )
+        .set("Authorization", `Bearer ${adminToken}`)
+        .set("X-Device-Id", DEVICE_ID);
+      expect(pull2.status).toBe(200);
+      expect(pull2.body.events.map((e: { guid: string }) => e.guid)).toEqual([inScopeDelete.guid]);
+      expect(pull2.body.nextCursor).toBeNull();
+      expect(pull2.body.syncCursor).toBe(`${outOfScopeDelete.timestamp}|${outOfScopeDelete.guid}`);
+    });
   });
 });

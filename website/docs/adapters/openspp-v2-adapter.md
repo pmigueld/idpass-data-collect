@@ -38,7 +38,7 @@ The OpenSPP V2 adapter supports:
 
 ## Configuration
 
-The OpenSPP V2 adapter requires the following configuration in your app config file:
+The OpenSPP V2 adapter reads its adapter settings from `externalSync.adapterConfig` and field mappings from top-level `externalSync.fieldMappings`:
 
 ```json
 {
@@ -46,31 +46,28 @@ The OpenSPP V2 adapter requires the following configuration in your app config f
     "type": "openspp-v2-adapter",
     "url": "https://openspp.example.com",
     "auth": "oauth2",
-    "extraFields": [
+    "adapterConfig": {
+      "clientId": "your-client-id",
+      "clientSecret": "your-client-secret",
+      "identifierNamespace": "urn:openspp:vocab:id-type#",
+      "identifierType": "system_id",
+      "groupIdentifierType": "system_id",
+      "submitVia": "direct"
+    },
+    "fieldMappings": [
       {
-        "name": "clientId",
-        "value": "your-client-id"
-      },
-      {
-        "name": "clientSecret",
-        "value": "your-client-secret"
-      },
-      {
-        "name": "identifierSystem",
-        "value": "urn:gov:ph:psa:national-id"
-      },
-      {
-        "name": "groupIdentifierSystem",
-        "value": "urn:openspp:group"
-      },
-      {
-        "name": "fieldMappings",
-        "value": "[{\"formField\":\"first_name\",\"opensppField\":\"name.given\",\"transformer\":{\"type\":\"text\"}}]"
+        "formField": "first_name",
+        "opensppField": "name.given",
+        "transformer": { "type": "text" }
       }
     ]
   }
 }
 ```
+
+:::caution
+Do **not** place `fieldMappings` inside `extraFields` for OpenSPP V2. `OpenSppV2SyncAdapter` reads field mappings exclusively from top-level `externalSync.fieldMappings`.
+:::
 
 ## Configuration Parameters
 
@@ -80,17 +77,28 @@ The OpenSPP V2 adapter requires the following configuration in your app config f
 - `url`: The base URL of your OpenSPP instance (required)
 - `auth`: Authentication method, must be `"oauth2"` (required)
 
-### Extra Fields Array
+### `adapterConfig` Object
 
 | Field Name | Description | Required | Default |
 |---|---|---|---|
 | `clientId` | OAuth2 client ID from OpenSPP API Client | Yes | - |
 | `clientSecret` | OAuth2 client secret from OpenSPP API Client | Yes | - |
-| `identifierSystem` | Namespace URI for individual identifiers | No | `urn:openspp:individual` |
-| `groupIdentifierSystem` | Namespace URI for group identifiers | No | `urn:openspp:group` |
-| `fieldMappings` | JSON array of field mappings | No | `[]` |
+| `identifierNamespace` | Namespace URI prefix for external identifiers | No | `urn:openspp:vocab:id-type#` |
+| `identifierType` | Identifier type code for individual resources | No | `system_id` |
+| `groupIdentifierType` | Identifier type code for group resources | No | Falls back to `identifierType` |
+| `includeStudioExtensions` | Include OpenSPP Studio custom extension fields (`false` to disable) | No | `true` |
+| `submitVia` | Push mode: `"direct"` (write directly to registry) or `"change-request"` (submit through OpenSPP Change Request approval workflow) | No | `"direct"` |
 | `batchSize` | Number of entities to process per batch | No | 50 |
 | `batchDelayMs` | Delay between batches in milliseconds | No | 1000 |
+| `maxRetries` | Maximum retry attempts for failed entities | No | 2 |
+
+### Top-Level `fieldMappings`
+
+An array of `FieldMapping` objects placed directly under `externalSync.fieldMappings` (default: `[]`).
+
+### Change Request Push Mode
+
+Setting `adapterConfig.submitVia` to `"change-request"` routes entity pushes through OpenSPP's Change Request workflow instead of writing directly to `/Individual` or `/Group`. DataCollect creates and submits Change Requests, persists their references across restarts, and polls their status during pull sync without calling operator-only approval actions.
 
 ## Authentication Setup
 
@@ -217,19 +225,15 @@ Normalizes checkbox/dropdown values to boolean.
 
 ## Configuring Field Mappings via Admin UI
 
-The Admin UI provides a visual interface for configuring V2 field mappings:
+The Admin UI provides a visual interface in the program wizard:
 
-1. In the External Sync configuration section, select **OpenSPP V2** as the adapter type
-2. Enter your OpenSPP URL, Client ID, and Client Secret
+1. On the **Integration** step, select **OpenSPP v2** as the integration type
+2. Enter your OpenSPP URL, OAuth Client ID, and OAuth Client Secret
 3. Click **Test Connection** to verify credentials
-4. Click **Import Fields** to fetch available fields from your OpenSPP instance. This retrieves:
-   - Core Individual and Group fields
-   - Studio custom fields (if `spp_studio_api_v2` is installed)
-5. In the field mapping dialog:
-   - Select form fields from your configuration
-   - Select the corresponding OpenSPP V2 field
-   - Choose an appropriate transformer type
-6. Save the configuration
+4. Complete the **Entity Forms** step, then advance to the **Field Mapping** step (`MappingStep.vue`)
+5. Click **Fetch Fields** to load the 27 static core Individual/Group fields and fetch any `api_exposed_only=true` Studio custom fields (`extension.{technicalName}`) from your OpenSPP instance
+6. Click **Add Mapping** to map form fields to OpenSPP V2 fields and choose transformers in the inline mapping table
+7. Finish the wizard to save the configuration with top-level `externalSync.fieldMappings`
 
 ## External Identifiers
 
@@ -239,7 +243,7 @@ The V2 API never exposes internal database IDs. All resources use external ident
 urn:gov:ph:psa:national-id|PH-123456789
 ```
 
-When configuring the adapter, set `identifierSystem` to the namespace URI used by your deployment. This system URI is used when creating or looking up individuals and groups.
+When configuring the adapter, set `identifierNamespace` (default `urn:openspp:vocab:id-type#`), `identifierType` (default `system_id`), and optionally `groupIdentifierType` (defaults to `identifierType`). These values build the system URI used when creating or looking up individuals and groups.
 
 ## Sync Process
 
@@ -286,14 +290,32 @@ A complete example for syncing household and individual data:
     "type": "openspp-v2-adapter",
     "url": "https://openspp.example.com",
     "auth": "oauth2",
-    "extraFields": [
-      { "name": "clientId", "value": "datacollect-client" },
-      { "name": "clientSecret", "value": "your-secret" },
-      { "name": "identifierSystem", "value": "urn:gov:ph:psa:national-id" },
-      { "name": "groupIdentifierSystem", "value": "urn:openspp:group" },
+    "adapterConfig": {
+      "clientId": "datacollect-client",
+      "clientSecret": "your-secret",
+      "identifierNamespace": "urn:openspp:vocab:id-type#",
+      "identifierType": "system_id",
+      "groupIdentifierType": "system_id",
+      "submitVia": "direct"
+    },
+    "fieldMappings": [
       {
-        "name": "fieldMappings",
-        "value": "[{\"formField\":\"first_name\",\"opensppField\":\"name.given\",\"transformer\":{\"type\":\"text\"}},{\"formField\":\"last_name\",\"opensppField\":\"name.family\",\"transformer\":{\"type\":\"text\"}},{\"formField\":\"birth_date\",\"opensppField\":\"birthDate\",\"transformer\":{\"type\":\"date\",\"options\":{\"inputFormat\":\"auto\",\"outputFormat\":\"YYYY-MM-DD\"}}}]"
+        "formField": "first_name",
+        "opensppField": "name.given",
+        "transformer": { "type": "text" }
+      },
+      {
+        "formField": "last_name",
+        "opensppField": "name.family",
+        "transformer": { "type": "text" }
+      },
+      {
+        "formField": "birth_date",
+        "opensppField": "birthDate",
+        "transformer": {
+          "type": "date",
+          "options": { "inputFormat": "auto", "outputFormat": "YYYY-MM-DD" }
+        }
       }
     ]
   }
