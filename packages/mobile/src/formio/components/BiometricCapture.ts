@@ -295,7 +295,7 @@ export default class BiometricCapture extends getField() {
       fingers: sanitizedFingers,
       lastUpdated: new Date().toISOString()
     };
-    this.setValue(payload);
+    this.setValue(payload, { modified: true });
   }
 
   private buildSummaryText(): string {

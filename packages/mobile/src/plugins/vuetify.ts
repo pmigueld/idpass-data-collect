@@ -44,13 +44,16 @@ export default createVuetify({
     }
   },
   defaults: {
-    VBtn: { rounded: 'lg', minHeight: 48 },
+    VBtn: { rounded: 'lg' },
+    VForm: {
+      VBtn: { minHeight: 48 },
+    },
     VTextField: { variant: 'outlined', density: 'comfortable' },
     VCard: { rounded: 'lg' },
     VList: { rounded: 'lg' },
     VDialog: { rounded: 'lg' },
     VExpansionPanels: { rounded: 'lg' },
     VAlert: { rounded: 'lg' },
-    VBottomNavigation: { height: 64 },
+    VBottomNavigation: { height: 64, VBtn: { minHeight: 48 } },
   }
 })

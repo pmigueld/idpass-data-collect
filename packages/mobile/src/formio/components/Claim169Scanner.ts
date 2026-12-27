@@ -273,7 +273,7 @@ export default class Claim169Scanner extends getField() {
 
     // 2. Store original data if configured
     if (this.component.storeOriginalData) {
-      this.setValue(result);
+      this.setValue(result, { modified: true });
     } else {
       // If not storing original data, we just store minimal status metadata
       this.setValue({
@@ -286,7 +286,7 @@ export default class Claim169Scanner extends getField() {
           id: result.identity.id,
           fullName: result.identity.fullName // Minimal display info
         }
-      });
+      }, { modified: true });
     }
     
     this.redraw();
