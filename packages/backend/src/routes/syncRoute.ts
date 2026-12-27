@@ -32,7 +32,8 @@ import {
 import { summarizeCRs } from "@idpass/adapter-openspp";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import { AuthenticatedRequest, authenticateJWT, createDynamicAuthMiddleware, validateTenantAccess } from "../middlewares/authentication";
+import { AuthenticatedRequest, authenticateJWT, createDynamicAuthMiddleware, getAuthorizedConfigId, validateTenantAccess } from "../middlewares/authentication";
+import { verifyRoleFromDatabase } from "../middlewares/rbac";
 import { asyncHandler } from "../middlewares/errorHandlers";
 import { createScopeContextMiddleware, type ScopeAwareRequest } from "../middlewares/scopeContext";
 import { AppInstanceStore, Role } from "../types";
@@ -137,6 +138,7 @@ export function createSyncRouter(
   appInstanceStore: AppInstanceStore,
   postgresUrl?: string,
   telemetryStore?: SyncTelemetryStore,
+  userStore?: import("../types").UserStore,
 ): Router {
   const router = Router();
   const syncLimiter = createIpRateLimiter(RATE_LIMITS.sync);
@@ -244,11 +246,12 @@ export function createSyncRouter(
     createScopeContextMiddleware(appInstanceStore),
     asyncHandler(async (req, res) => {
       // get param timestamp
-      const { since, configId = "default", areaIds } = req.query;
+      const configId = getAuthorizedConfigId(req);
+      const { since, areaIds } = req.query;
       const sinceValue = (since as string) || new Date(0).toISOString();
 
       // check if duplicates exist
-      const appInstance = await appInstanceStore.getAppInstance(configId as string);
+      const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
         return res.status(404).json({ status: "error", message: "App instance not found" });
       }
@@ -367,7 +370,7 @@ export function createSyncRouter(
         const userId = String((req as AuthenticatedRequest).user?.id ?? "");
         void telemetryStore
           .recordPull({
-            tenantId: configId as string,
+            tenantId: configId,
             userId,
             deviceId,
             eventCount: result.events.length,
@@ -398,8 +401,8 @@ export function createSyncRouter(
     createDynamicAuthMiddleware(appInstanceStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const { configId = "default" } = req.query;
-      const appInstance = await appInstanceStore.getAppInstance(configId as string);
+      const configId = getAuthorizedConfigId(req);
+      const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
         return res.status(404).json({ status: "error", message: "App instance not found" });
       }
@@ -420,9 +423,9 @@ export function createSyncRouter(
       if (!parseResult.success) {
         return res.status(400).json({ status: "error", message: "Invalid payload", errors: parseResult.error.issues });
       }
-      const { events, configId } = parseResult.data;
+      const { events } = parseResult.data;
 
-      const tenantId = configId || "default";
+      const tenantId = getAuthorizedConfigId(req);
       const appInstance = await appInstanceStore.getAppInstance(tenantId);
       if (!appInstance) {
         return res.status(404).json({ status: "error", message: "App instance not found" });
@@ -664,15 +667,16 @@ export function createSyncRouter(
   router.post(
     "/push/audit-logs",
     authenticateJWT,
+    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
       const parseResult = AuditLogPushSchema.safeParse(req.body);
       if (!parseResult.success) {
         return res.status(400).json({ status: "error", message: "Invalid audit log payload", errors: parseResult.error.issues });
       }
-      const { auditLogs, configId } = parseResult.data;
+      const { auditLogs } = parseResult.data;
 
-      const appInstance = await appInstanceStore.getAppInstance(configId || "default");
+      const appInstance = await appInstanceStore.getAppInstance(getAuthorizedConfigId(req));
       if (!appInstance) {
         return res.status(404).json({ status: "error", message: "App instance not found" });
       }
@@ -693,12 +697,14 @@ export function createSyncRouter(
   router.get(
     "/pull/audit-logs",
     authenticateJWT,
+    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
       // get param timestamp
-      const { since, configId = "default" } = req.query;
+      const configId = getAuthorizedConfigId(req);
+      const { since } = req.query;
 
-      const appInstance = await appInstanceStore.getAppInstance(configId as string);
+      const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
         return res.status(404).json({ status: "error", message: "App instance not found" });
       }
@@ -711,12 +717,13 @@ export function createSyncRouter(
   router.get(
     "/status",
     authenticateJWT,
+    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const configId = req.query.configId as string;
-      if (!configId) {
+      if (!req.query.configId) {
         return res.status(400).json({ status: "error", message: "configId query parameter is required" });
       }
+      const configId = getAuthorizedConfigId(req);
 
       let isSyncing = false;
       const appInstance = await appInstanceStore.getAppInstance(configId);
@@ -764,12 +771,13 @@ export function createSyncRouter(
   router.get(
     "/events",
     authenticateJWT,
+    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const configId = req.query.configId as string;
-      if (!configId) {
+      if (!req.query.configId) {
         return res.status(400).json({ status: "error", message: "configId query parameter is required" });
       }
+      const configId = getAuthorizedConfigId(req);
 
       const events = syncEventStore ? await syncEventStore.getByConfigId(configId, 20) : [];
 
@@ -780,14 +788,15 @@ export function createSyncRouter(
   router.post(
     "/external",
     authenticateJWT,
+    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
       const parseResult = ExternalSyncCredentialsSchema.safeParse(req.body);
       if (!parseResult.success) {
         return res.status(400).json({ status: "error", message: "Invalid external sync payload", errors: parseResult.error.issues });
       }
-      const { configId, credentials } = parseResult.data;
-      const resolvedConfigId = (configId || "default") as string;
+      const { credentials } = parseResult.data;
+      const resolvedConfigId = getAuthorizedConfigId(req);
 
       // Check if a sync is already in progress for this config
       if (syncJobRegistry.getByConfigId(resolvedConfigId)) {
@@ -833,6 +842,7 @@ export function createSyncRouter(
   router.get(
     "/external/:jobId",
     authenticateJWT,
+    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
     asyncHandler(async (req, res) => {
       const { jobId } = req.params;
       if (!syncEventStore) {
@@ -856,18 +866,22 @@ export function createSyncRouter(
   router.post(
     "/external/:jobId/cancel",
     authenticateJWT,
+    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
     asyncHandler(async (req, res) => {
       const { jobId } = req.params;
 
-      // Verify tenant access via the job's configId
-      if (syncEventStore) {
-        const job = await syncEventStore.getByJobId(jobId);
-        if (job) {
-          const user = (req as AuthenticatedRequest).user;
-          if (user.role !== Role.ADMIN && !(user.tenantIds ?? []).includes(job.configId)) {
-            return res.status(403).json({ error: "Forbidden: No access to this tenant" });
-          }
-        }
+      // The program comes from the stored job. Without the job record the program
+      // cannot be checked, so the cancel is refused.
+      if (!syncEventStore) {
+        return res.status(503).json({ status: "error", message: "Sync event store not available" });
+      }
+      const job = await syncEventStore.getByJobId(jobId);
+      if (!job) {
+        return res.status(404).json({ status: "error", message: "Sync job not found" });
+      }
+      const user = (req as AuthenticatedRequest).user;
+      if (user.role !== Role.ADMIN && !(user.tenantIds ?? []).includes(job.configId)) {
+        return res.status(403).json({ error: "Forbidden: No access to this tenant" });
       }
 
       const cancelled = syncJobRegistry.cancel(jobId);
@@ -882,7 +896,7 @@ export function createSyncRouter(
   router.post(
     "/external/:jobId/retry",
     authenticateJWT,
-    validateTenantAccess,
+    ...(userStore ? [verifyRoleFromDatabase(userStore)] : []),
     asyncHandler(async (req, res) => {
       if (!syncEventStore) {
         return res.status(503).json({ status: "error", message: "Sync event store not available" });
@@ -894,7 +908,12 @@ export function createSyncRouter(
         return res.status(404).json({ status: "error", message: "Original sync job not found" });
       }
 
+      // The program comes from the stored job, so access is checked against that job.
       const resolvedConfigId = originalJob.configId;
+      const user = (req as AuthenticatedRequest).user;
+      if (user.role !== Role.ADMIN && !(user.tenantIds ?? []).includes(resolvedConfigId)) {
+        return res.status(403).json({ error: "Forbidden: No access to this tenant" });
+      }
 
       if (syncJobRegistry.getByConfigId(resolvedConfigId)) {
         return res.status(409).json({ status: "error", message: "A sync is already in progress for this configuration." });

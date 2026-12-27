@@ -22,9 +22,10 @@ import path from "path";
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
 import { AttachmentService, PostgresAttachmentStorageAdapter } from "@idpass/data-collect-core";
-import { authenticateJWT, validateTenantAccess } from "../middlewares/authentication";
+import { authenticateJWT, getAuthorizedConfigId, validateTenantAccess } from "../middlewares/authentication";
+import { verifyRoleFromDatabase } from "../middlewares/rbac";
 import { asyncHandler } from "../middlewares/errorHandlers";
-import { AppInstanceStore } from "../types";
+import { AppInstanceStore, UserStore } from "../types";
 import { createLogger } from "../utils/logger";
 
 const log = createLogger("attachmentRoutes");
@@ -55,16 +56,8 @@ function getAttachmentService(postgresUrl: string, tenantId: string): Attachment
   return service;
 }
 
-/**
- * Extracts configId from query string or request body, defaulting to "default".
- */
-function getConfigId(req: import("express").Request): string {
-  return (req.query.configId as string)
-    || ((req.body as Record<string, unknown>)?.configId as string)
-    || "default";
-}
 
-export function createAttachmentRoutes(appInstanceStore: AppInstanceStore, postgresUrl: string): Router {
+export function createAttachmentRoutes(appInstanceStore: AppInstanceStore, postgresUrl: string, userStore: UserStore): Router {
   const router = Router();
 
   // Initialize attachment tables on route creation
@@ -87,8 +80,10 @@ export function createAttachmentRoutes(appInstanceStore: AppInstanceStore, postg
   router.post(
     "/upload",
     authenticateJWT,
-    validateTenantAccess,
+    verifyRoleFromDatabase(userStore),
+    // configId arrives as a multipart field, so the guard runs once it is parsed.
     upload.single("file"),
+    validateTenantAccess,
     asyncHandler(async (req, res) => {
       if (!req.file) {
         return res.status(400).json({ error: "No file provided" });
@@ -100,7 +95,7 @@ export function createAttachmentRoutes(appInstanceStore: AppInstanceStore, postg
         return res.status(400).json({ error: "entityGuid is required" });
       }
 
-      const tenantId = getConfigId(req);
+      const tenantId = getAuthorizedConfigId(req);
 
       // Verify the app instance exists
       const appInstance = await appInstanceStore.getAppInstance(tenantId);
@@ -142,10 +137,11 @@ export function createAttachmentRoutes(appInstanceStore: AppInstanceStore, postg
   router.get(
     "/:guid",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
       const { guid } = req.params;
-      const configId = getConfigId(req);
+      const configId = getAuthorizedConfigId(req);
 
       const service = getAttachmentService(postgresUrl, configId);
       const result = await service.getAttachment(guid);
@@ -169,10 +165,11 @@ export function createAttachmentRoutes(appInstanceStore: AppInstanceStore, postg
   router.get(
     "/entity/:entityGuid",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
       const { entityGuid } = req.params;
-      const configId = getConfigId(req);
+      const configId = getAuthorizedConfigId(req);
 
       const service = getAttachmentService(postgresUrl, configId);
       const attachments = await service.listAttachments(entityGuid);
@@ -188,10 +185,11 @@ export function createAttachmentRoutes(appInstanceStore: AppInstanceStore, postg
   router.delete(
     "/:guid",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
       const { guid } = req.params;
-      const configId = getConfigId(req);
+      const configId = getAuthorizedConfigId(req);
 
       const service = getAttachmentService(postgresUrl, configId);
 

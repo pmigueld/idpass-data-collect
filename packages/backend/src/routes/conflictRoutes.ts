@@ -23,10 +23,11 @@ import { ConflictService } from "@idpass/data-collect-core";
 import {
   AuthenticatedRequest,
   createDynamicAuthMiddleware,
-  validateTenantAccess,
+  getAuthorizedConfigId, validateTenantAccess,
 } from "../middlewares/authentication";
 import { asyncHandler } from "../middlewares/errorHandlers";
-import { AppInstanceStore } from "../types";
+import { verifyRoleFromDatabase } from "../middlewares/rbac";
+import { AppInstanceStore, UserStore } from "../types";
 import { createLogger } from "../utils/logger";
 import { createIpRateLimiter, RATE_LIMITS } from "../middlewares/rateLimit";
 
@@ -60,7 +61,7 @@ const ResolvePayloadSchema = z
  * pins to the bound tenantId) and again at the route level via
  * `validateTenantAccess`, which resolves `configId` from the query string.
  */
-export function createConflictRouter(appInstanceStore: AppInstanceStore): Router {
+export function createConflictRouter(appInstanceStore: AppInstanceStore, userStore: UserStore): Router {
   const router = Router();
   const conflictLimiter = createIpRateLimiter(RATE_LIMITS.conflicts);
 
@@ -68,9 +69,10 @@ export function createConflictRouter(appInstanceStore: AppInstanceStore): Router
     "/",
     conflictLimiter,
     createDynamicAuthMiddleware(appInstanceStore),
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const configId = (req.query.configId as string) || "default";
+      const configId = getAuthorizedConfigId(req);
       const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
         return res.status(404).json({ status: "error", message: "App instance not found" });
@@ -85,9 +87,10 @@ export function createConflictRouter(appInstanceStore: AppInstanceStore): Router
     "/:guid",
     conflictLimiter,
     createDynamicAuthMiddleware(appInstanceStore),
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const configId = (req.query.configId as string) || "default";
+      const configId = getAuthorizedConfigId(req);
       const { guid } = req.params;
       const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
@@ -106,9 +109,10 @@ export function createConflictRouter(appInstanceStore: AppInstanceStore): Router
     "/:guid/resolve",
     conflictLimiter,
     createDynamicAuthMiddleware(appInstanceStore),
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const configId = (req.query.configId as string) || "default";
+      const configId = getAuthorizedConfigId(req);
       const { guid } = req.params;
       const parsed = ResolvePayloadSchema.safeParse(req.body);
       if (!parsed.success) {

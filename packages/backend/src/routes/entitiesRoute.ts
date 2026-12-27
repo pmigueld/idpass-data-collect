@@ -20,9 +20,10 @@
 import { Router } from "express";
 import { GroupDoc } from "@idpass/data-collect-core";
 import { getCR, listAllCRs, type CRRecord } from "@idpass/adapter-openspp";
-import { authenticateJWT, validateTenantAccess } from "../middlewares/authentication";
+import { authenticateJWT, getAuthorizedConfigId, validateTenantAccess } from "../middlewares/authentication";
 import { asyncHandler } from "../middlewares/errorHandlers";
-import { AppInstanceStore } from "../types";
+import { verifyRoleFromDatabase } from "../middlewares/rbac";
+import { AppInstanceStore, UserStore } from "../types";
 
 type PublicCRRecord = Pick<
   CRRecord,
@@ -43,16 +44,17 @@ function toPublicCR(record: CRRecord | null): PublicCRRecord | null {
   return pub;
 }
 
-export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router {
+export function createEntitiesRouter(appInstanceStore: AppInstanceStore, userStore: UserStore): Router {
   const router = Router();
 
   router.get(
     "/count",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const { configId = "default" } = req.query;
-      const appInstance = await appInstanceStore.getAppInstance(configId as string);
+      const configId = getAuthorizedConfigId(req);
+      const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
         return res.status(404).json({ error: "Tenant not found", configId });
       }
@@ -64,10 +66,11 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
   router.get(
     "/count-by-form",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const { configId = "default" } = req.query;
-      const appInstance = await appInstanceStore.getAppInstance(configId as string);
+      const configId = getAuthorizedConfigId(req);
+      const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
         return res.status(404).json({ error: "Tenant not found", configId });
       }
@@ -88,10 +91,12 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
   router.get(
     "/",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const { configId = "default", limit = "100" } = req.query;
-      const appInstance = await appInstanceStore.getAppInstance(configId as string);
+      const configId = getAuthorizedConfigId(req);
+      const { limit = "100" } = req.query;
+      const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
         return res.status(404).json({ error: "Tenant not found", configId });
       }
@@ -132,10 +137,12 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
   router.post(
     "/search",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const { configId = "default", criteria = [], limit = 50 } = req.body;
-      const appInstance = await appInstanceStore.getAppInstance(configId as string);
+      const configId = getAuthorizedConfigId(req);
+      const { criteria = [], limit = 50 } = req.body;
+      const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
         return res.status(404).json({ error: "Tenant not found", configId });
       }
@@ -186,11 +193,12 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
   router.get(
     "/:guid/members",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const { configId = "default" } = req.query;
+      const configId = getAuthorizedConfigId(req);
       const { guid } = req.params;
-      const appInstance = await appInstanceStore.getAppInstance(configId as string);
+      const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
         return res.status(404).json({ error: "Tenant not found", configId });
       }
@@ -220,12 +228,13 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
   router.get(
     "/:guid",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const { configId = "default" } = req.query;
+      const configId = getAuthorizedConfigId(req);
       const { guid } = req.params;
 
-      const appInstance = await appInstanceStore.getAppInstance(configId as string);
+      const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
         return res.status(404).json({ error: "Tenant not found", configId });
       }
@@ -256,12 +265,13 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
   router.get(
     "/:guid/events",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const { configId = "default" } = req.query;
+      const configId = getAuthorizedConfigId(req);
       const { guid } = req.params;
 
-      const appInstance = await appInstanceStore.getAppInstance(configId as string);
+      const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
         return res.status(404).json({ error: "Tenant not found", configId });
       }

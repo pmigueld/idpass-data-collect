@@ -20,20 +20,22 @@
 import { Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import { SyncLevel } from "@idpass/data-collect-core";
-import { AuthenticatedRequest, authenticateJWT, validateTenantAccess } from "../middlewares/authentication";
+import { AuthenticatedRequest, authenticateJWT, getAuthorizedConfigId, validateTenantAccess } from "../middlewares/authentication";
+import { verifyRoleFromDatabase } from "../middlewares/rbac";
 import { asyncHandler } from "../middlewares/errorHandlers";
-import { AppInstanceStore } from "../types";
+import { AppInstanceStore, UserStore } from "../types";
 
-export function createPotentialDuplicatesRoute(appInstanceStore: AppInstanceStore): Router {
+export function createPotentialDuplicatesRoute(appInstanceStore: AppInstanceStore, userStore: UserStore): Router {
   const router = Router();
 
   router.get(
     "/",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const { configId } = req.query;
-      const appInstance = await appInstanceStore.getAppInstance(configId as string);
+      const configId = getAuthorizedConfigId(req);
+      const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
         return res.json({ status: "error", message: "App instance not found" });
       }
@@ -47,11 +49,13 @@ export function createPotentialDuplicatesRoute(appInstanceStore: AppInstanceStor
   router.post(
     "/resolve",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     asyncHandler(async (req, res) => {
-      const { newItem, existingItem, shouldDeleteNewItem, configId } = req.body;
+      const configId = getAuthorizedConfigId(req);
+      const { newItem, existingItem, shouldDeleteNewItem } = req.body;
 
-      const appInstance = await appInstanceStore.getAppInstance(configId as string);
+      const appInstance = await appInstanceStore.getAppInstance(configId);
       if (!appInstance) {
         return res.json({ status: "error", message: "App instance not found" });
       }

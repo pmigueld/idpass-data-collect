@@ -239,15 +239,15 @@ export async function run(config: SyncServerConfig): Promise<SyncServerInstance>
   });
 
   app.use("/api/apps", createAppConfigRoutes(appConfigStore, appInstanceStore, userStore));
-  app.use("/api/conflicts", createConflictRouter(appInstanceStore));
-  app.use("/api/entities", createEntitiesRouter(appInstanceStore));
-  app.use("/api/sync", createSyncRouter(appInstanceStore, config.postgresUrl, telemetryStore));
+  app.use("/api/conflicts", createConflictRouter(appInstanceStore, userStore));
+  app.use("/api/entities", createEntitiesRouter(appInstanceStore, userStore));
+  app.use("/api/sync", createSyncRouter(appInstanceStore, config.postgresUrl, telemetryStore, userStore));
   app.use("/api/users", createUserRoutes(userStore));
   app.use("/api/openspp-fields", createOpenSppFieldRoutes());
-  app.use("/api/potential-duplicates", createPotentialDuplicatesRoute(appInstanceStore));
+  app.use("/api/potential-duplicates", createPotentialDuplicatesRoute(appInstanceStore, userStore));
   app.use("/api/auth", createSelfServiceRouter(otpStore, appInstanceStore, reviewStore));
   app.use("/api/reviews", createReviewRoutes(appInstanceStore, reviewStore, userStore));
-  app.use("/api/attachments", createAttachmentRoutes(appInstanceStore, config.postgresUrl));
+  app.use("/api/attachments", createAttachmentRoutes(appInstanceStore, config.postgresUrl, userStore));
   if (telemetryStore) {
     app.use("/api/admin/devices", createAdminDevicesRouter(userStore, telemetryStore));
   }

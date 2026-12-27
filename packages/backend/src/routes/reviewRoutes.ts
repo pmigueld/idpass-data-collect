@@ -94,6 +94,7 @@ export function createReviewRoutes(appInstanceStore: AppInstanceStore, reviewSto
   router.get(
     "/",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     requireAction("read"),
     asyncHandler(async (req, res) => {
@@ -135,6 +136,7 @@ export function createReviewRoutes(appInstanceStore: AppInstanceStore, reviewSto
   router.post(
     "/submit",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     requireAction("create"),
     asyncHandler(async (req, res) => {
@@ -186,8 +188,8 @@ export function createReviewRoutes(appInstanceStore: AppInstanceStore, reviewSto
   router.post(
     "/:id/approve",
     authenticateJWT,
-    validateTenantAccess,
     verifyRoleFromDatabase(userStore),
+    validateTenantAccess,
     requireAction("approve"),
     asyncHandler(async (req, res) => {
       const { id } = req.params;
@@ -235,8 +237,8 @@ export function createReviewRoutes(appInstanceStore: AppInstanceStore, reviewSto
   router.post(
     "/:id/reject",
     authenticateJWT,
-    validateTenantAccess,
     verifyRoleFromDatabase(userStore),
+    validateTenantAccess,
     requireAction("approve"),
     asyncHandler(async (req, res) => {
       const { id } = req.params;
@@ -287,8 +289,8 @@ export function createReviewRoutes(appInstanceStore: AppInstanceStore, reviewSto
   router.post(
     "/bulk-approve",
     authenticateJWT,
-    validateTenantAccess,
     verifyRoleFromDatabase(userStore),
+    validateTenantAccess,
     requireAction("approve"),
     asyncHandler(async (req, res) => {
       const { reviewIds } = req.body;
@@ -348,6 +350,7 @@ export function createReviewRoutes(appInstanceStore: AppInstanceStore, reviewSto
   router.get(
     "/config/:tenantId",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     requireAction("read"),
     asyncHandler(async (req, res) => {
@@ -370,6 +373,7 @@ export function createReviewRoutes(appInstanceStore: AppInstanceStore, reviewSto
   router.put(
     "/config/:tenantId/:eventType",
     authenticateJWT,
+    verifyRoleFromDatabase(userStore),
     validateTenantAccess,
     requireAction("manage-config"),
     asyncHandler(async (req, res) => {
