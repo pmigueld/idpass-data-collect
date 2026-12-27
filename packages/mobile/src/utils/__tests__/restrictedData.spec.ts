@@ -35,9 +35,15 @@ const field = (key: string, options: Component = {}): Component => ({
   ...options,
 })
 
-const form = (name: string, components: Component[], entityType?: string) => ({
+const form = (
+  name: string,
+  components: Component[],
+  entityType?: string,
+  version?: string,
+) => ({
   name,
   entityType,
+  version,
   formio: { components },
 })
 
@@ -53,6 +59,7 @@ const event = (
   timestamp: string
   userId: string
   syncLevel: number
+  formVersion?: string
   data: Record<string, unknown>
 } => ({
   guid: `event-${index}`,
@@ -481,6 +488,315 @@ describe('restricted data redaction', () => {
     })
     expect(JSON.stringify(redacted)).not.toMatch(/secret/)
     expect(created.data.phrase).toBe('payload-secret')
+  })
+
+
+  it('hides restricted, conditional and untraceable children under system-named containers', () => {
+    const components = [
+      field('name'),
+      field('visible'),
+      {
+        key: 'status',
+        type: 'container',
+        input: true,
+        components: [
+          field('note', { type: 'password' }),
+          field('memo', {
+            mask: true,
+            conditional: { show: true, when: 'visible', eq: 'yes' },
+          }),
+        ],
+      },
+    ]
+    const rawData = {
+      name: 'Ana',
+      visible: 'no',
+      status: {
+        note: 'CONTAINER-PASSWORD-SECRET',
+        memo: 'CONTAINER-CONDITIONAL-SECRET',
+        extra: 'CONTAINER-EXTRA-SECRET',
+      },
+      entityName: 'person',
+    }
+    const created = event('create-individual', 'person', rawData)
+    const source = {
+      forms: [form('person', components)],
+      openedAs: 'person',
+      events: [created],
+    }
+    const expectedData = {
+      name: 'Ana',
+      visible: 'no',
+      status: {
+        note: HIDDEN_VALUE,
+        memo: HIDDEN_VALUE,
+        extra: HIDDEN_VALUE,
+      },
+      entityName: 'person',
+    }
+
+    expect(redactEntityData(rawData, source)).toEqual(expectedData)
+    const redacted = redactEvent(created, source) as {
+      data: Record<string, unknown>
+      guid: string
+    }
+    expect(redacted.data).toEqual(expectedData)
+    expect(redacted.guid).toBe(created.guid)
+    expect(
+      JSON.stringify(redactSyncPayload({ events: [created] }, [form('person', components)])),
+    ).not.toMatch(/SECRET/)
+
+    const eventWithObjectMetadata = {
+      ...created,
+      status: { note: 'EVENT-METADATA-OBJECT-SECRET' },
+    }
+    const redactedMetadata = redactEvent(eventWithObjectMetadata, source)
+    expect(redactedMetadata.status).toBe(HIDDEN_VALUE)
+    expect(JSON.stringify(redactedMetadata)).not.toContain('EVENT-METADATA-OBJECT-SECRET')
+  })
+
+  it('hides nested untraceable system keys in containers, rows and selectboxes', () => {
+    const components = [
+      field('name'),
+      {
+        key: 'contact',
+        type: 'container',
+        input: true,
+        components: [field('street')],
+      },
+      {
+        key: 'members',
+        type: 'editgrid',
+        input: true,
+        components: [field('name')],
+      },
+      {
+        key: 'needs',
+        type: 'selectboxes',
+        input: true,
+        values: [{ label: 'Food', value: 'food' }],
+      },
+    ]
+    const data = {
+      name: 'Ana',
+      contact: {
+        street: 'Main',
+        id: 'NESTED-ID-SECRET',
+        status: 'NESTED-STATUS-SECRET',
+        externalId: 'NESTED-EXT-SECRET',
+      },
+      members: [{ name: 'Ben', id: 'ROW-ID-SECRET', status: 'ROW-STATUS-SECRET' }],
+      needs: { food: true, id: 'SELECT-ID-SECRET', type: 'SELECT-TYPE-SECRET' },
+      status: { note: 'TOP-LEVEL-SYSTEM-OBJECT-SECRET' },
+      entityName: 'person',
+    }
+    const { source } = record(
+      [form('person', components)],
+      [{ type: 'create-individual', entityName: 'person', data }],
+    )
+
+    const redacted = redactEntityData(data, source)
+
+    expect(redacted).toEqual({
+      name: 'Ana',
+      contact: {
+        street: 'Main',
+        id: HIDDEN_VALUE,
+        status: HIDDEN_VALUE,
+        externalId: HIDDEN_VALUE,
+      },
+      members: [{ name: 'Ben', id: HIDDEN_VALUE, status: HIDDEN_VALUE }],
+      needs: { food: true, id: HIDDEN_VALUE, type: HIDDEN_VALUE },
+      status: HIDDEN_VALUE,
+      entityName: 'person',
+    })
+    expect(JSON.stringify(redacted)).not.toMatch(/SECRET/)
+  })
+
+  it('redacts object values under system names in sync diagnostic payloads', () => {
+    const created = event('create-individual', 'person', {
+      name: 'Ana',
+      phrase: 'SYNC-EVENT-SECRET',
+      entityName: 'person',
+    })
+    const redacted = redactSyncPayload(
+      {
+        id: 'PAYLOAD-ID',
+        status: { phrase: 'PHRASE-IN-STATUS-SECRET' },
+        type: { nested: { secret: 'TYPE-OBJECT-SECRET' } },
+        response: {
+          id: { deep: 'ID-OBJECT-SECRET' },
+          status: { phrase: 'NESTED-STATUS-SECRET' },
+        },
+        events: [created],
+      },
+      [form('person', [field('name'), field('phrase', { type: 'password' })])],
+    ) as {
+      id: string
+      status: { phrase: string }
+      type: { nested: { secret: string } }
+      response: { id: { deep: string }; status: { phrase: string } }
+      events: Array<{ data: Record<string, unknown> }>
+    }
+
+    expect(redacted.id).toBe('PAYLOAD-ID')
+    expect(redacted.status).toEqual({ phrase: HIDDEN_VALUE })
+    expect(redacted.type).toEqual({ nested: { secret: HIDDEN_VALUE } })
+    expect(redacted.response).toEqual({
+      id: { deep: HIDDEN_VALUE },
+      status: { phrase: HIDDEN_VALUE },
+    })
+    expect(redacted.events[0].data).toEqual({
+      name: 'Ana',
+      phrase: HIDDEN_VALUE,
+      entityName: 'person',
+    })
+    expect(JSON.stringify(redacted)).not.toMatch(/SECRET/)
+  })
+
+  it('uses the current record data for conditional visibility in older events', () => {
+    const components = [
+      field('name'),
+      field('employed'),
+      field('occupation', { conditional: { show: true, when: 'employed', eq: 'yes' } }),
+    ]
+    const created = event('create-individual', 'person', {
+      name: 'Ana',
+      employed: 'yes',
+      occupation: 'OCCUPATION-OLD-EVENT-SECRET',
+    })
+    const updated = event(
+      'update-individual',
+      'person',
+      {
+        name: 'Ana',
+        employed: 'no',
+        occupation: 'OCCUPATION-OLD-EVENT-SECRET',
+      },
+      1,
+    )
+    const source = {
+      forms: [form('person', components)],
+      openedAs: 'person',
+      currentData: { ...updated.data },
+      events: [created, updated],
+    }
+
+    expect(redactEntityData(source.currentData, source).occupation).toBe(HIDDEN_VALUE)
+    const redacted = redactEvent(created, source) as { data: Record<string, unknown> }
+    expect(redacted.data).toEqual({
+      name: 'Ana',
+      employed: 'yes',
+      occupation: HIDDEN_VALUE,
+      entityName: 'person',
+    })
+    expect(JSON.stringify(redacted)).not.toContain('OCCUPATION-OLD-EVENT-SECRET')
+  })
+
+  it('hides fields with no save event origin instead of guessing from entityName', () => {
+    const forms = [
+      form('person', [field('name')]),
+      form('other', [field('name'), field('memo')]),
+    ]
+    const redacted = redactEntityData(
+      {
+        name: 'Ana',
+        memo: 'MEMO-VALUE',
+        entityName: 'other',
+        guid: 'record-1',
+        sync_status: 'synced',
+        type: 'individual',
+        version: 2,
+      },
+      { forms, openedAs: 'person', events: [] },
+    )
+    expect(redacted).toEqual({
+      name: HIDDEN_VALUE,
+      memo: HIDDEN_VALUE,
+      entityName: 'other',
+      guid: 'record-1',
+      sync_status: 'synced',
+      type: 'individual',
+      version: 2,
+    })
+
+    const injected = redactEntityData(
+      { name: 'Ana', memo: 'INJECTED-MEMO', entityName: 'other' },
+      {
+        forms,
+        openedAs: 'person',
+        events: [event('create-individual', 'person', { name: 'Ana' })],
+      },
+    )
+    expect(injected).toEqual({
+      name: 'Ana',
+      memo: HIDDEN_VALUE,
+      entityName: 'other',
+    })
+  })
+
+  it('resolves archived form versions and keeps archived restrictions', () => {
+    const active = form(
+      'person',
+      [field('name'), field('secret'), field('currentOnly')],
+      undefined,
+      '2.0.0',
+    )
+    const archived = form(
+      'person',
+      [field('name'), field('secret', { protected: true }), field('legacyOnly')],
+      undefined,
+      '1.0.0',
+    )
+    const history = [archived]
+    const currentEvent = {
+      ...event(
+        'create-individual',
+        'person',
+        {
+          name: 'Ana',
+          secret: 'ARCHIVED-RESTRICTION-SECRET',
+          legacyOnly: 'LEGACY-UNTRACEABLE',
+        },
+      ),
+      formVersion: '2.0.0',
+    }
+
+    const current = redactEntityData(currentEvent.data, {
+      forms: [active],
+      entityFormHistory: history,
+      openedAs: 'person',
+      formVersion: '2.0.0',
+      events: [currentEvent],
+    })
+    expect(current).toEqual({
+      name: 'Ana',
+      secret: HIDDEN_VALUE,
+      legacyOnly: HIDDEN_VALUE,
+      entityName: 'person',
+    })
+
+    const legacyEvent = {
+      ...event(
+        'create-individual',
+        'person',
+        { name: 'Ana', legacyOnly: 'LEGACY-VISIBLE', secret: 'OLD-SECRET' },
+      ),
+      formVersion: '1.0.0',
+    }
+    const legacy = redactEntityData(legacyEvent.data, {
+      forms: [active],
+      entityFormHistory: history,
+      openedAs: 'person',
+      formVersion: '1.0.0',
+      events: [legacyEvent],
+    })
+    expect(legacy).toEqual({
+      name: 'Ana',
+      legacyOnly: 'LEGACY-VISIBLE',
+      secret: HIDDEN_VALUE,
+      entityName: 'person',
+    })
   })
 
   it('does not modify the stored record or event objects', () => {

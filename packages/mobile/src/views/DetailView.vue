@@ -281,7 +281,10 @@ const getSyncColor = (syncLevel: SyncLevel) => {
 
 const summarySource = computed(() => ({
   forms: tenantapp.value?.entityForms ?? [],
+  entityFormHistory: tenantapp.value?.entityFormHistory ?? [],
   openedAs: route.params.entity as string,
+  formVersion: storedEntityData.value?.[0]?.modified?.formVersion,
+  currentData: storedEntityData.value?.[0]?.modified?.data as Record<string, unknown> | undefined,
   events: events.value,
 }))
 
