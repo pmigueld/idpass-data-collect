@@ -96,7 +96,8 @@ Here's a complete example of an external sync configuration with detailed field 
   - `clientId`: OAuth2 client ID registered on the mock registry (required)
   - `clientSecret`: OAuth2 client secret (required)
   - `identifierScheme`: Identifier scheme URI (default: `urn:mock:vocab:id-type`)
-  - `identifierType`: Identifier type for DC-pushed entities (default: `system_id`)
+  - `dcIdentifierType`: Identifier type that carries the DataCollect GUID on registry records (default: `dc_guid`)
+  - `useJsonLd`: Ask for JSON-LD responses (default: `false`)
   - `timeout`: HTTP request timeout in milliseconds (optional)
 
   **For Custom Adapters:**
@@ -116,7 +117,7 @@ Here's a complete example of an external sync configuration with detailed field 
     "clientId": "mock-client",
     "clientSecret": "mock-secret",
     "identifierScheme": "urn:mock:vocab:id-type",
-    "identifierType": "system_id"
+    "dcIdentifierType": "dc_guid"
   }
 }
 ```
@@ -208,8 +209,8 @@ The Admin interface provides a user-friendly way to configure external sync sett
 
 OAuth2 HTTP client for the reference [mock registry server](https://github.com/idpass/idpass-datacollect/tree/main/examples/mock-server) (Python + Litestar + SQLite). Used as the canonical reference V2 adapter and for end-to-end sync testing without OpenSPP.
 
-- **Pull**: `GET /v1/persons` and `GET /v1/groups` with `updated_since` watermark
-- **Push**: `POST`/`PATCH` of individuals and groups, `system_id` identifier for DC-originated entities
+- **Pull**: `GET /v1/persons`, `GET /v1/groups` and `GET /v1/enrollments` with `updated_since`, one cursor per feed
+- **Push**: `POST`/`PATCH` of individuals, groups and enrollments, with the DataCollect GUID as a `dc_guid` identifier
 - **Auth**: OAuth2 client credentials (JWT, 1-hour TTL, auto-refresh)
 - **Conflict handling**: maps HTTP 412 Precondition Failed to `ConflictError`
 
@@ -222,7 +223,7 @@ OAuth2 HTTP client for the reference [mock registry server](https://github.com/i
     "clientId": "mock-client",
     "clientSecret": "mock-secret",
     "identifierScheme": "urn:mock:vocab:id-type",
-    "identifierType": "system_id"
+    "dcIdentifierType": "dc_guid"
   }
 }
 ```

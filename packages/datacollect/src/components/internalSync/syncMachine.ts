@@ -468,7 +468,7 @@ export function createSyncMachine(
             for (const event of sorted) {
               pageEntityGuids.push(event.entityGuid);
               if (await eventStore.isEventExisted(event.guid)) continue;
-              await eventApplierService.submitForm({ ...event, syncLevel: SyncLevel.REMOTE });
+              await eventApplierService.submitForm({ ...event, syncLevel: SyncLevel.REMOTE }, { replay: true });
             }
             if (syncCursor && isCursorAfter(syncCursor, latestEventTimestamp)) {
               latestEventTimestamp = syncCursor;

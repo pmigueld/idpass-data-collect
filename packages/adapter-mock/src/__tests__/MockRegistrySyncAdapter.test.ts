@@ -29,18 +29,18 @@ jest.mock("../../../datacollect/src/utils/logger", () => ({
   }),
 }));
 
-import type { EntityPair, EventStore } from "@idpass/data-collect-core";
+import type { EntityDoc, EntityPair, EventStore, FormSubmission } from "@idpass/data-collect-core";
 import { EntityType } from "@idpass/data-collect-core";
 import { EventApplierService } from "@idpass/data-collect-core";
-import { MockRegistrySyncAdapter } from "../MockRegistrySyncAdapter";
+import { MockRegistrySyncAdapter } from "../MockRegistrySyncAdapter.js";
 import {
   ConflictError,
   MockRegistryClient,
   NotFoundError,
   PreconditionFailedError,
   RetryableError,
-} from "../MockRegistryClient";
-import type { Group, PaginatedResponse, Person } from "../types";
+} from "../MockRegistryClient.js";
+import type { Group, PaginatedResponse, Person } from "../types.js";
 
 // Mock the client module so we can drive the adapter without real HTTP.
 jest.mock("../MockRegistryClient", () => {
@@ -70,6 +70,10 @@ type ClientMock = {
   deleteGroup: jest.Mock;
   addMember: jest.Mock;
   removeMember: jest.Mock;
+  listEnrollments: jest.Mock;
+  getEnrollment: jest.Mock;
+  createEnrollment: jest.Mock;
+  updateEnrollment: jest.Mock;
 };
 
 function emptyPersonPage(): PaginatedResponse<Person> {
@@ -98,11 +102,26 @@ function createClientMock(): ClientMock {
     deleteGroup: jest.fn(),
     addMember: jest.fn(),
     removeMember: jest.fn(),
+    listEnrollments: jest.fn().mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 100,
+      offset: 0,
+      next_offset: null,
+    }),
+    getEnrollment: jest.fn(),
+    createEnrollment: jest.fn(),
+    updateEnrollment: jest.fn(),
   };
 }
 
 function createEventStoreMock(): jest.Mocked<EventStore> {
+  const metadata = new Map<string, string>();
   return {
+    getMetadataValue: jest.fn(async (key: string) => metadata.get(key) ?? null),
+    setMetadataValue: jest.fn(async (key: string, value: string) => {
+      metadata.set(key, value);
+    }),
     getLastPushExternalSyncTimestamp: jest.fn().mockResolvedValue(""),
     setLastPushExternalSyncTimestamp: jest.fn().mockResolvedValue(undefined),
     getLastPullExternalSyncTimestamp: jest.fn().mockResolvedValue(""),
@@ -112,17 +131,37 @@ function createEventStoreMock(): jest.Mocked<EventStore> {
   } as unknown as jest.Mocked<EventStore>;
 }
 
+/**
+ * Entity store that remembers what is saved. A test may override single methods.
+ * Entities it lists through an override can also be read by GUID.
+ */
 function createEventApplierServiceMock(entityStoreOverrides: Record<string, jest.Mock> = {}) {
+  const saved = new Map<string, EntityPair>();
   const entityStore = {
     getAllEntities: jest.fn().mockResolvedValue([]),
     getModifiedEntitiesSince: jest.fn().mockResolvedValue([]),
-    getEntity: jest.fn().mockResolvedValue(null),
+    getEntity: jest.fn(async (guid: string): Promise<EntityPair | null> => {
+      const listed = [...(await entityStore.getAllEntities()), ...(await entityStore.getModifiedEntitiesSince(""))];
+      return saved.get(guid) ?? listed.find((pair: EntityPair) => pair.guid === guid) ?? null;
+    }),
     getEntityByExternalId: jest.fn().mockResolvedValue(null),
-    saveEntity: jest.fn().mockResolvedValue(undefined),
+    saveEntity: jest.fn(async (initial: EntityDoc | null, modified: EntityDoc): Promise<void> => {
+      saved.set(modified.guid, { guid: modified.guid, initial, modified });
+    }),
     ...entityStoreOverrides,
   };
 
-  const submitForm = jest.fn();
+  const submitForm = jest.fn(async (form: FormSubmission) => {
+    const entity = {
+      ...saved.get(form.entityGuid)?.modified,
+      guid: form.entityGuid,
+      version: (saved.get(form.entityGuid)?.modified.version ?? 0) + 1,
+      data: { ...form.data },
+    } as EntityDoc;
+    if (entity.externalSync) entity.externalSync = { ...entity.externalSync, version: entity.version };
+    saved.set(form.entityGuid, { guid: form.entityGuid, initial: entity, modified: entity });
+    return entity;
+  });
   const eas = {
     submitForm,
     getEntityStore: jest.fn().mockReturnValue(entityStore),
@@ -157,7 +196,7 @@ describe("MockRegistrySyncAdapter", () => {
       );
       const desc = adapter.descriptor();
       expect(desc.type).toBe("mock");
-      expect(desc.version).toBe("2.0.0");
+      expect(desc.version).toBe("2.1.0");
       expect(desc.capabilities).toEqual(["push", "pull"]);
       expect(desc.configSchema).toBeDefined();
     });
@@ -170,6 +209,19 @@ describe("MockRegistrySyncAdapter", () => {
         createEventApplierServiceMock().eventApplierService,
       );
       await expect(adapter.initialize(VALID_CONFIG)).resolves.not.toThrow();
+    });
+
+    it.each([
+      [true, true],
+      ["true", true],
+      ["false", false],
+    ])("reads useJsonLd %p as %p", async (value, expected) => {
+      const adapter = new MockRegistrySyncAdapter(
+        createEventStoreMock(),
+        createEventApplierServiceMock().eventApplierService,
+      );
+      await adapter.initialize({ ...VALID_CONFIG, useJsonLd: value });
+      expect(MockRegistryClient).toHaveBeenCalledWith(expect.objectContaining({ useJsonLd: expected }));
     });
 
     it("rejects config missing clientId", async () => {
@@ -284,10 +336,10 @@ describe("MockRegistrySyncAdapter", () => {
         expect.objectContaining({
           type: "create-individual",
           data: expect.objectContaining({
-            firstName: "Ada",
-            lastName: "Lovelace",
-            dateOfBirth: "1815-12-10",
-            gender: "female",
+            given_name: "Ada",
+            family_name: "Lovelace",
+            date_of_birth: "1815-12-10",
+            gender: "2",
             // externalId is the server-issued uuid (not any business identifier
             // from identifiers[]). This anchors round-trip reconciliation on a
             // stable key — see personToFormSubmission for rationale.
@@ -457,6 +509,9 @@ describe("MockRegistrySyncAdapter", () => {
         };
       });
 
+      const { initial, modified } = (await entityStore.getEntityByExternalId("uuid-1"))!;
+      await entityStore.saveEntity(initial, modified);
+
       const adapter = new MockRegistrySyncAdapter(createEventStoreMock(), eventApplierService);
       await adapter.initialize(VALID_CONFIG);
 
@@ -560,6 +615,8 @@ describe("MockRegistrySyncAdapter", () => {
         };
       });
       entityStore.getEntityByExternalId = lookupSpy;
+      const { initial, modified } = await lookupSpy("remote-1");
+      await entityStore.saveEntity(initial, modified);
 
       const adapter = new MockRegistrySyncAdapter(createEventStoreMock(), eventApplierService);
       await adapter.initialize(VALID_CONFIG);
@@ -670,7 +727,7 @@ describe("MockRegistrySyncAdapter", () => {
           gender: "2",
           identifiers: expect.arrayContaining([
             expect.objectContaining({
-              identifier_type: "system_id",
+              identifier_type: "dc_guid",
               identifier_value: "dc-guid-1",
             }),
           ]),
@@ -940,10 +997,7 @@ describe("MockRegistrySyncAdapter", () => {
       expect(eventStore.setLastPushExternalSyncTimestamp).not.toHaveBeenCalled();
     });
 
-    it("regression (M5): 409 Conflict on create is mapped to skipped (not failed)", async () => {
-      // 409 on create means the identifier already exists remotely. Retrying
-      // won't fix it, but failing the whole sync would permanently block the
-      // watermark and all subsequent pushes. Map to skipped instead.
+    it("reports a create conflict as failed without acknowledging the write", async () => {
       const eventStore = createEventStoreMock();
       const pair = makeIndividualPair();
       const { eventApplierService } = createEventApplierServiceMock({
@@ -961,14 +1015,15 @@ describe("MockRegistrySyncAdapter", () => {
 
       const result = await adapter.push([]);
       expect(result.pushed).toBe(0);
-      expect(result.skipped).toBe(1);
-      expect(result.failed).toBe(0);
-      // With zero failures, watermark must advance so the blocker entity is
-      // skipped permanently and does not break future syncs.
-      expect(eventStore.setLastPushExternalSyncTimestamp).toHaveBeenCalledTimes(1);
+      expect(result.skipped).toBe(0);
+      expect(result.failed).toBe(1);
+      expect(result.errors[0]).toMatchObject({ code: "PUSH_CONFLICT", retryable: true });
+      // A 409 on create is retried, so the watermark stays and the entity is
+      // selected again even though it is not a new edit.
+      expect(eventStore.setLastPushExternalSyncTimestamp).not.toHaveBeenCalled();
     });
 
-    it("regression (M5): 409 Conflict on update is mapped to skipped", async () => {
+    it("reports a update conflict as failed without acknowledging the write", async () => {
       const pair = makeIndividualPair({
         version: 2,
         externalId: "remote-uuid-1",
@@ -994,8 +1049,8 @@ describe("MockRegistrySyncAdapter", () => {
 
       const result = await adapter.push([]);
       expect(result.pushed).toBe(0);
-      expect(result.skipped).toBe(1);
-      expect(result.failed).toBe(0);
+      expect(result.skipped).toBe(0);
+      expect(result.failed).toBe(1);
     });
 
     it("second sync (re-pull) is idempotent: pulled entities are not re-pushed", async () => {

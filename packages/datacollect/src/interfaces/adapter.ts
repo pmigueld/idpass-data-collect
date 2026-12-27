@@ -103,6 +103,13 @@ export interface AdapterDescriptor {
   capabilities: SyncCapability[];
   /** Zod schema for validating adapter configuration */
   configSchema: z.ZodSchema;
+  /**
+   * Set when the adapter stores its own pull position, for example the external
+   * system's modification times. `ExternalSyncManager` then leaves the pull
+   * timestamp alone. Without it the manager records local wall time after each
+   * successful pull.
+   */
+  managesPullCursor?: boolean;
 }
 
 /**

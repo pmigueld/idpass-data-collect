@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from httpx import AsyncClient
 
 
@@ -144,3 +145,49 @@ async def test_add_identity_document(client: AsyncClient, auth_headers: dict[str
     fetched = (await client.get(f"/v1/persons/{person['uuid']}", headers=auth_headers)).json()
     assert len(fetched["identity_documents"]) == 1
     assert fetched["identity_documents"][0]["identifier"]["identifier_value"] == "PP-ABC-123"
+
+
+@pytest.mark.asyncio
+async def test_create_person_with_identifiers_and_vocab_validation(client, auth_headers):
+    # Non-system_id identifiers are persisted on create
+    resp = await client.post(
+        "/v1/persons",
+        json={
+            "given_name": "Katherine",
+            "family_name": "Johnson",
+            "preferred_name": "Kat",
+            "gender": "2",
+            "nationality": "US",
+            "marital_status": "married",
+            "identifiers": [
+                {"identifier_type": "dc_guid", "identifier_value": "dc-person-001"},
+                {"identifier_type": "national_id_number", "identifier_value": "NID-KJ-001"},
+            ],
+        },
+        headers=auth_headers,
+    )
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert body["name"] == "Katherine Johnson"
+    assert body["preferred_name"] == "Kat"
+    id_types = {i["identifier_type"] for i in body["identifiers"]}
+    assert {"system_id", "dc_guid", "national_id_number"}.issubset(id_types)
+
+    # Reject system_id in CreatePerson.identifiers with 403
+    forbidden = await client.post(
+        "/v1/persons",
+        json={
+            "given_name": "Bad",
+            "identifiers": [{"identifier_type": "system_id", "identifier_value": "spoof"}],
+        },
+        headers=auth_headers,
+    )
+    assert forbidden.status_code == 403
+
+    # Reject invalid ISO 5218 gender with 422
+    bad_gender = await client.post(
+        "/v1/persons",
+        json={"given_name": "Bad", "gender": "female"},
+        headers=auth_headers,
+    )
+    assert bad_gender.status_code == 422
