@@ -33,17 +33,24 @@ import {
 } from "@idpass/data-collect-core";
 import { Pool } from "pg";
 import { v4 as uuidv4 } from "uuid";
-import { AppConfigStore, AppInstance, AppInstanceStore } from "../types";
+import { AppConfig, AppConfigStore, AppInstance, AppInstanceStore } from "../types";
 import { InMemoryAuthStorageAdapter } from "../auth/InMemoryAuthStorageAdapter";
 import { ConflictStorePg } from "./ConflictStorePg";
 
 const log = createLogger("AppInstanceStore");
 
+/** Closes everything, even when one of them fails, and then reports the first failure. */
+async function closeAll(closers: Array<() => Promise<void> | undefined>): Promise<void> {
+  const results = await Promise.allSettled(closers.map(async (close) => close()));
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure) throw failure.reason;
+}
+
 export class AppInstanceStoreImpl implements AppInstanceStore {
   private instances: Record<string, AppInstance> = {};
   /**
    * Per-instance pg Pool dedicated to the ConflictStorePg. Tracked separately
-   * so it can be closed in `clearAppInstance` / `closeConnection`. Kept apart
+   * so it can be closed together with its instance. Kept apart
    * from the event/entity adapters' internal pools (which they own and close
    * themselves) to avoid cross-coupling lifecycles.
    *
@@ -54,7 +61,10 @@ export class AppInstanceStoreImpl implements AppInstanceStore {
    * ConflictStorePg should accept an existing pool/Drizzle handle from
    * the event adapter rather than constructing its own.
    */
-  private conflictPools: Record<string, Pool> = {};
+  private conflictPools = new WeakMap<AppInstance, Pool>();
+  /** Last queued change per program. See `enqueue`. */
+  private queues = new Map<string, Promise<unknown>>();
+  private closed = false;
 
   constructor(
     private appConfigStore: AppConfigStore,
@@ -80,17 +90,77 @@ export class AppInstanceStoreImpl implements AppInstanceStore {
     }
   }
 
+  /**
+   * Runs changes to one program's instance one after another. Overlapping ones would close the same
+   * pools twice, or lose track of pools that are still open. Other programs do not wait.
+   */
+  private enqueue<T>(configId: string, change: () => Promise<T>): Promise<T> {
+    const previous = this.queues.get(configId) ?? Promise.resolve();
+    const result = previous.then(() => {
+      if (this.closed) throw new Error("App instance store is closed");
+      return change();
+    });
+    // A failure belongs to the caller of this change, not to the next one in line.
+    const settled = result
+      .catch(() => undefined)
+      .then(() => {
+        if (this.queues.get(configId) === settled) this.queues.delete(configId);
+      });
+    this.queues.set(configId, settled);
+    return result;
+  }
+
+  /** Starts an instance from the stored config, in place of the running one if there is one. */
   async createAppInstance(configId: string = "default"): Promise<AppInstance> {
+    return this.enqueue(configId, () => this.replaceInstance(configId));
+  }
+
+  /**
+   * The running instance keeps serving until its replacement is ready, and stays if that fails.
+   * Only call this from a queued change.
+   */
+  private async replaceInstance(configId: string): Promise<AppInstance> {
+    const previous = this.instances[configId];
+    const instance = await this.buildInstance(configId);
+    this.instances[configId] = instance;
+    if (previous) {
+      await this.closeInstance(previous);
+    }
+    return instance;
+  }
+
+  private async closeInstance(instance: AppInstance): Promise<void> {
+    await closeAll([() => instance.edm.closeConnection(), () => this.conflictPools.get(instance)?.end()]);
+  }
+
+  private async buildInstance(configId: string): Promise<AppInstance> {
     const config = await this.appConfigStore.getConfig(configId);
+    const eventStore = new EventStoreImpl(new PostgresEventStorageAdapter(this.postgresUrl, configId));
+    const entityStore = new EntityStoreImpl(new PostgresEntityStorageAdapter(this.postgresUrl, configId));
+    try {
+      return await this.startInstance(config, eventStore, entityStore);
+    } catch (error) {
+      // The caller gets this error. One from closing would hide it.
+      await closeAll([() => eventStore.closeConnection(), () => entityStore.closeConnection()]).catch((err) =>
+        log.warn({ err, configId }, "Could not close an instance that failed to start"),
+      );
+      throw error;
+    }
+  }
+
+  private async startInstance(
+    config: AppConfig,
+    eventStore: EventStoreImpl,
+    entityStore: EntityStoreImpl,
+  ): Promise<AppInstance> {
+    const configId = config.id;
     const defaultExternalSyncConfig = {
       type: "default",
       url: "",
       extraFields: [],
     };
 
-    const eventStore = new EventStoreImpl(new PostgresEventStorageAdapter(this.postgresUrl, configId));
     await eventStore.initialize();
-    const entityStore = new EntityStoreImpl(new PostgresEntityStorageAdapter(this.postgresUrl, configId));
     await entityStore.initialize();
     let authManager: AuthManager | undefined;
     if (config.authConfigs && config.authConfigs.length > 0) {
@@ -105,7 +175,6 @@ export class AppInstanceStoreImpl implements AppInstanceStore {
     const conflictPool = new Pool({ connectionString: this.postgresUrl });
     const conflictStore = new ConflictStorePg(conflictPool, configId);
     const conflictService = new ConflictService(conflictStore);
-    this.conflictPools[configId] = conflictPool;
 
     const eventApplierService = new EventApplierService(
       eventStore,
@@ -143,35 +212,30 @@ export class AppInstanceStoreImpl implements AppInstanceStore {
       undefined,
       authManager,
     );
-    this.instances[configId] = {
+    const instance: AppInstance = {
       configId,
       config,
       edm: manager,
       conflictStore,
       eventStore,
     };
-    return this.instances[configId];
+    this.conflictPools.set(instance, conflictPool);
+    return instance;
   }
 
   async updateAppInstance(configId: string): Promise<void> {
-    const instance = this.instances[configId];
-    if (instance) {
-      instance.edm.closeConnection();
-      await this.closeConflictPool(configId);
-      const newInstance = await this.createAppInstance(configId);
-      this.instances[configId] = newInstance;
-    }
-  }
-
-  private async closeConflictPool(configId: string): Promise<void> {
-    const pool = this.conflictPools[configId];
-    if (pool) {
-      await pool.end();
-      delete this.conflictPools[configId];
-    }
+    await this.enqueue(configId, async () => {
+      if (this.instances[configId]) {
+        await this.replaceInstance(configId);
+      }
+    });
   }
 
   async loadEntityData(configId: string = "default"): Promise<void> {
+    await this.enqueue(configId, () => this.submitEntityData(configId));
+  }
+
+  private async submitEntityData(configId: string): Promise<void> {
     const config = await this.appConfigStore.getConfig(configId);
     const manager = this.instances[configId].edm;
     if (!config.entityData) {
@@ -249,22 +313,23 @@ export class AppInstanceStoreImpl implements AppInstanceStore {
   }
 
   async closeConnection(): Promise<void> {
-    for (const instance of Object.values(this.instances)) {
-      await instance.edm.closeConnection();
-    }
-    for (const configId of Object.keys(this.conflictPools)) {
-      await this.closeConflictPool(configId);
-    }
+    this.closed = true;
+    // Changes that are already running finish first. The ones behind them are refused.
+    await Promise.all(this.queues.values());
+    const instances = Object.values(this.instances);
     this.instances = {};
+    await closeAll(instances.map((instance) => () => this.closeInstance(instance)));
   }
 
   async clearAppInstance(configId: string): Promise<void> {
-    const instance = this.instances[configId];
-    if (instance) {
-      await instance.edm.clearStore();
-      await this.closeConflictPool(configId);
-      delete this.instances[configId];
-    }
+    await this.enqueue(configId, async () => {
+      const instance = this.instances[configId];
+      if (instance) {
+        await instance.edm.clearStore();
+        delete this.instances[configId];
+        await this.closeInstance(instance);
+      }
+    });
   }
 
   async clearStore(): Promise<void> {
