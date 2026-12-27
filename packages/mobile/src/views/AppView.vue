@@ -20,13 +20,14 @@
 <script setup lang="ts">
 import { TenantAppData } from '@/schemas/tenantApp.schema'
 import { EntityForm } from '@/utils/formIoUtils'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTenantStore } from '@/store/tenant'
-import { isOnline, onNetworkChange } from '@/utils/networkUtils'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useSyncService } from '@/store/syncService'
+import { useSyncStatus } from '@/composables/useSyncStatus'
+import { usePageTitle } from '@/composables/usePageTitle'
 import SyncScopeBadge from '@/components/SyncScopeBadge.vue'
 import EntityTypeFilter, { type EntityTypeChip } from '@/components/EntityTypeFilter.vue'
 import NewEntitySheet, { type NewEntityFormOption } from '@/components/NewEntitySheet.vue'
@@ -47,12 +48,12 @@ const router = useRouter()
 
 const tenantapp = ref<TenantAppData>()
 const topLevelForms = ref<EntityForm[]>([])
-const isOffline = ref(false)
 const tenantStore = useTenantStore()
 const claim169Config = useClaim169Config()
 const syncService = useSyncService()
+const { isOffline, updateNetworkStatus } = useSyncStatus()
+const { setPageTitle } = usePageTitle()
 const { submissions: allSubmissions, load: loadAllSubmissions } = useEntitySubmissions()
-let networkCleanup: (() => void) | null = null
 const { showError, showSuccess } = useSnackbar()
 const { handleError, handleAuthError } = useErrorHandler(route.params.id as string)
 
@@ -63,38 +64,39 @@ const showNewSheet = ref(false)
 const appId = computed(() => route.params.id as string)
 
 const statsSummary = computed(() => ({
-  synced: syncService.syncedCount,
-  pending: syncService.pendingCount,
+  synced: syncService.countsLoaded ? syncService.syncedCount : '—',
+  pending: syncService.countsLoaded ? syncService.pendingCount : '—',
   total: syncService.totalEntities,
 }))
 
 const syncWithErrorHandling = async (): Promise<boolean> => {
-  const success = await syncService.startSync(appId.value)
-  if (!success && syncService.lastSyncError) {
-    const errorResult = await handleError(new Error(syncService.lastSyncError), appId.value)
-    if (errorResult.handled) {
+  // The user can open another program while this one syncs.
+  const programId = appId.value
+  const { success, error, outdated } = await syncService.startSync(programId)
+  if (error) {
+    const errorResult = await handleError(new Error(error), programId)
+    if (errorResult.handled && !outdated) {
       showError(errorResult.message)
     }
   }
   return success
 }
 
-onMounted(async () => {
-  isOffline.value = !(await isOnline())
+watch(isOffline, (offline, wasOffline) => {
+  if (wasOffline && !offline && !syncService.isSynced) {
+    syncWithErrorHandling()
+  }
+})
 
-  networkCleanup = onNetworkChange((online) => {
-    isOffline.value = !online
-    if (online && !syncService.isSynced) {
-      syncWithErrorHandling()
-    }
-  })
+onMounted(async () => {
+  await updateNetworkStatus()
 
   const tenant = await tenantStore.getTenant(appId.value)
   tenantapp.value = tenant
+  setPageTitle(tenant.name)
   topLevelForms.value = tenantapp.value.entityForms.filter((entity) => !entity.dependsOn)
 
   await loadAllSubmissions()
-  await syncService.refreshCounts()
 
   if (!isOffline.value) {
     await syncWithErrorHandling()
@@ -104,13 +106,8 @@ onMounted(async () => {
   }
 })
 
-onUnmounted(() => {
-  if (networkCleanup) {
-    networkCleanup()
-  }
-})
-
 const onLogout = async () => {
+  syncService.$reset()
   await handleAuthError(appId.value)
 }
 
@@ -127,19 +124,6 @@ const onSync = async () => {
 }
 
 const formattedVersion = computed(() => `v${tenantapp.value?.version ?? '—'}`)
-
-const statusLabel = computed(() => {
-  if (isOffline.value) return 'Offline mode'
-  if (syncService.isSyncing) return 'Syncing...'
-  if (syncService.isSynced) return 'Synced'
-  return 'Pending sync'
-})
-
-const statusColor = computed(() => {
-  if (isOffline.value) return 'warning'
-  if (syncService.isSynced) return 'success'
-  return 'info'
-})
 
 const stats = computed(() => [
   { label: 'Synced', value: statsSummary.value.synced, hint: 'records available', color: 'success' },
@@ -347,7 +331,7 @@ const onQuickScan = async () => {
         timestamp: isoVerifiedAt,
         userId: 'mobile-quick-scan',
         syncLevel: SyncLevel.LOCAL,
-      }).catch((err: unknown) => {
+      }).then(() => syncService.refreshCounts()).catch((err: unknown) => {
         console.error('[quick-scan] failed to write provenance event', err)
       })
 
@@ -376,7 +360,6 @@ watch(filterChips, (chips) => {
         prepend-icon="mdi-sync"
         color="secondary"
         variant="flat"
-        size="small"
         :disabled="syncService.isSyncing || isOffline"
         :loading="syncService.isSyncing"
         :title="isOffline ? 'Sync requires an online connection' : 'Sync with server'"
@@ -387,7 +370,6 @@ watch(filterChips, (chips) => {
       <v-btn
         prepend-icon="mdi-logout"
         variant="tonal"
-        size="small"
         @click="onLogout"
       >
         Logout
@@ -404,20 +386,6 @@ watch(filterChips, (chips) => {
           <v-chip size="small" color="primary" variant="tonal">{{ formattedVersion }}</v-chip>
         </div>
         <div class="mt-3 d-flex flex-wrap ga-2">
-          <v-chip
-            size="small"
-            :color="statusColor"
-            variant="tonal"
-            :prepend-icon="
-              isOffline
-                ? 'mdi-wifi-off'
-                : syncService.isSynced
-                ? 'mdi-check-circle'
-                : 'mdi-sync'
-            "
-          >
-            {{ statusLabel }}
-          </v-chip>
           <SyncScopeBadge :app-id="appId" />
         </div>
       </v-card-text>
@@ -438,6 +406,7 @@ watch(filterChips, (chips) => {
         v-model="searchTerm"
         prepend-inner-icon="mdi-magnify"
         placeholder="Search by name, ID, village..."
+        aria-label="Search records"
         variant="solo-filled"
         flat
         density="compact"
@@ -453,6 +422,7 @@ watch(filterChips, (chips) => {
         color="secondary"
         variant="flat"
         size="default"
+        aria-label="Scan Claim-169 QR to find individual"
         :title="'Scan Claim-169 to verify identity and jump to the record'"
         @click="onQuickScan"
       />

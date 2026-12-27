@@ -194,6 +194,14 @@ export class EntityDataManager {
   }
 
   /**
+   * Resolves when the external sync that is in progress ends, whether it succeeds or fails.
+   * Resolves right away when there is none.
+   */
+  async waitForExternalSync(): Promise<void> {
+    await this.externalSyncManager?.waitForSync();
+  }
+
+  /**
    * Submits a form to create or modify entities through the event sourcing system.
    *
    * All modifications go through events (FormSubmissions) which are applied to create the new state.

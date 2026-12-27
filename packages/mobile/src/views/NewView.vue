@@ -28,6 +28,9 @@ import { v4 as uuidv4 } from 'uuid'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useInjiVerification } from '@/composables/useInjiVerification'
+import { usePageTitle } from '@/composables/usePageTitle'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
+import { useSyncService } from '@/store/syncService'
 
 const props = defineProps<{
   id: string
@@ -37,18 +40,32 @@ const props = defineProps<{
 
 const route = useRoute()
 const router = useRouter()
+const { setPageTitle } = usePageTitle()
+const syncService = useSyncService()
 const database = useDatabase()
 const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
 const formio = ref<unknown>()
 const isGroup = ref(false)
 const entityTypeLabel = ref('')
+const isSubmitting = ref(false)
+const { formListeners } = useUnsavedChanges(isSubmitting)
 const inji = useInjiVerification()
 
 // Clear any staged Inji verifications when leaving the form so they never
 // bleed into the next entry. New entries start with a fresh session.
 inji.reset()
-onUnmounted(() => inji.reset())
+onUnmounted(() => {
+  inji.reset()
+})
+
+const onCancel = () => {
+  if (window.history.state?.back) {
+    router.back()
+  } else {
+    navigateToEntityList()
+  }
+}
 
 type FormSubmissionEvent = {
   data: Record<string, unknown>
@@ -75,6 +92,7 @@ onMounted(async () => {
     entityForm.value = tenantapp.value.entityForms.find(
       (entity) => entity.name === route.params.entity
     )
+    setPageTitle(entityForm.value?.title ? `New ${entityForm.value.title}` : null)
     formio.value = entityForm.value.formio
 
     const formDefs = tenantapp.value.entityForms.map((f: EntityForm) => ({
@@ -93,40 +111,48 @@ onMounted(async () => {
 })
 
 const onSubmit = async (submission: FormSubmissionEvent) => {
-  const entityGuid = uuidv4()
-  const formDefs = tenantapp.value.entityForms.map((f: EntityForm) => ({
-    name: f.name,
-    dependsOn: f.dependsOn,
-    entityType: f.entityType,
-  }))
-  const classification = FormClassifier.classifyForm(entityForm.value.name, formDefs)
+  if (isSubmitting.value) return
+  isSubmitting.value = true
+  try {
+    const entityGuid = uuidv4()
+    const formDefs = tenantapp.value.entityForms.map((f: EntityForm) => ({
+      name: f.name,
+      dependsOn: f.dependsOn,
+      entityType: f.entityType,
+    }))
+    const classification = FormClassifier.classifyForm(entityForm.value.name, formDefs)
 
-  await store.submitForm({
-    guid: uuidv4(),
-    entityGuid,
-    type: classification.createEventType,
-    data: {
-      ...submission.data,
-      ...(inji.serializeForSave() ?? {}),
-      parentGuid: props.parentGuid,
-      entityName: entityForm.value.name,
-      _displayName: entityForm.value.nameField
-        ? (submission.data[entityForm.value.nameField] as string | undefined) || entityGuid
-        : (submission.data.name as string | undefined) || entityGuid,
-    },
-    timestamp: new Date().toISOString(),
-    userId: 'admin',
-    syncLevel: SyncLevel.LOCAL
-  })
-  navigateToEntityList()
+    await store.submitForm({
+      guid: uuidv4(),
+      entityGuid,
+      type: classification.createEventType,
+      data: {
+        ...submission.data,
+        ...(inji.serializeForSave() ?? {}),
+        parentGuid: props.parentGuid,
+        entityName: entityForm.value.name,
+        _displayName: entityForm.value.nameField
+          ? (submission.data[entityForm.value.nameField] as string | undefined) || entityGuid
+          : (submission.data.name as string | undefined) || entityGuid,
+      },
+      timestamp: new Date().toISOString(),
+      userId: 'admin',
+      syncLevel: SyncLevel.LOCAL
+    })
+    void syncService.refreshCounts()
+    navigateToEntityList()
+  } catch (error) {
+    isSubmitting.value = false
+    throw error
+  }
 }
 
 </script>
 
 <template>
-  <v-container v-if="tenantapp && formio" fluid class="pa-4">
+  <v-container v-if="tenantapp && formio" fluid class="pa-2 pa-sm-4">
     <v-card elevation="0" class="form-shell">
-      <v-card-text class="px-5 pt-5 pb-2">
+      <v-card-text class="px-3 px-sm-5 pt-4 pb-2">
         <div class="d-flex align-center justify-space-between ga-3">
           <div class="form-title-block">
             <h2 class="form-title">{{ entityForm?.title }}</h2>
@@ -144,10 +170,13 @@ const onSubmit = async (submission: FormSubmissionEvent) => {
           </v-chip>
         </div>
       </v-card-text>
-      <v-divider class="mx-5" />
-      <v-card-text class="px-5 pt-4 pb-5">
-        <FormioWrapper :form="formio" @submit="onSubmit" />
+      <v-divider class="mx-3 mx-sm-5" />
+      <v-card-text class="px-3 px-sm-5 pt-3 pb-4">
+        <FormioWrapper :form="formio" v-bind="formListeners" @submit="onSubmit" />
       </v-card-text>
+      <v-card-actions class="px-3 px-sm-5 pb-4 pt-0">
+        <v-btn variant="text" @click="onCancel">Cancel</v-btn>
+      </v-card-actions>
     </v-card>
   </v-container>
 </template>
