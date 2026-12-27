@@ -31,9 +31,15 @@ export type FormioBuilderEvent =
   | 'removeComponent'
 
 export interface FormioBuilderInstance {
-  schema: { components: unknown[]; [key: string]: unknown }
-  setForm(schema: object): Promise<void>
-  options?: { noDefaultSubmitButton?: boolean }
+  schema: { components: { key?: string }[]; [key: string]: unknown }
+  /** The live definition, with every Form.io default filled in. `schema` is the compact version. */
+  form: { components: { key?: string }[] }
+  /** The open component settings dialog. It is attached to the page, not to the builder. */
+  dialog?: { close(): void } | null
+  /** The component being moved with the keyboard. */
+  selectedComponent?: { element?: HTMLElement } | null
+  stopMoving(component: object): void
+  updateComponentPlacement(up: boolean): void
   on(event: FormioBuilderEvent, handler: (event: unknown) => void): void
   destroy(): Promise<void> | void
 }

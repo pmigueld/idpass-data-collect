@@ -36,6 +36,7 @@ const schema = (label: string) => ({
       input: true,
       validate: { shared: true, onlyA: true, onlyB: true },
     },
+    { type: 'button', key: 'submit', label: 'Submit', action: 'submit', input: true },
   ],
 })
 
@@ -77,6 +78,7 @@ async function mountBuilder(id: string) {
       options: extensions(id),
     },
   })
+  await flushPromises()
   const builder = await spy.mock.results.at(-1)!.value
   spy.mockRestore()
   await flushPromises()
@@ -167,33 +169,33 @@ describe('FormioBuilder with the installed Form.io runtime', () => {
         },
       },
     })
-    const builder = await spy.mock.results[0].value
-    const setForm = vi.spyOn(builder, 'setForm')
     const timerTurn = async () => {
       await flushPromises()
       await new Promise((resolve) => setTimeout(resolve, 0))
       await flushPromises()
     }
     try {
+      await timerTurn()
       await wrapper.get('[data-testid="builder-mode-json"]').trigger('click')
       const editor = wrapper.get('textarea')
       const accepted = schema('Accepted')
       await editor.setValue(JSON.stringify(accepted))
       await timerTurn()
       expect(updates).toEqual([accepted])
-      expect(builder.form.components.map((c: { label: string }) => c.label)).toEqual(['Accepted'])
+      const builder = await spy.mock.results.at(-1)!.value
+      expect(builder.form.components[0].label).toBe('Accepted')
 
-      // Begin the real setForm, then invalidate the draft before it resolves.
+      // Begin loading the draft, then invalidate it before it finishes.
       const valid = editor.setValue(JSON.stringify(schema('Stale')))
       await Promise.resolve()
-      expect(setForm).toHaveBeenCalledTimes(2)
+      expect(spy).toHaveBeenCalledTimes(3)
       await editor.setValue('{')
       await valid
       await timerTurn()
       expect(wrapper.get('[data-testid="builder-json-error"]').text()).not.toBe('')
       expect(updates).toEqual([accepted])
       expect(wrapper.props('modelValue')).toEqual(accepted)
-      expect(setForm).toHaveBeenCalledTimes(3)
+      expect(spy).toHaveBeenCalledTimes(3)
       await wrapper.get('[data-testid="builder-mode-design"]').trigger('click')
       expect(wrapper.get('.formio-builder-host .formarea label').text()).toBe('Accepted')
       await wrapper.get('[data-testid="builder-mode-preview"]').trigger('click')
