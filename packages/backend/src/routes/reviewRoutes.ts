@@ -18,10 +18,10 @@
  */
 
 import { Router } from "express";
-import { FormSubmission, ReviewService, EventApplierService } from "@idpass/data-collect-core";
+import { FormSubmission, SyncLevel, ReviewService, EventApplierService } from "@idpass/data-collect-core";
 import { authenticateJWT, AuthenticatedRequest, validateTenantAccess } from "../middlewares/authentication";
 import { requireAction, verifyRoleFromDatabase, canPerformActionInTenant } from "../middlewares/rbac";
-import { asyncHandler } from "../middlewares/errorHandlers";
+import { AppError, asyncHandler } from "../middlewares/errorHandlers";
 import { stripServerManagedEventFields } from "../utils/eventSanitize";
 import { AppInstanceStore, UserStore } from "../types";
 import { ReviewStore } from "../stores/ReviewStore";
@@ -68,7 +68,19 @@ export async function getReviewService(
         // Review submissions are client-originated; strip server-managed
         // identifier fields before applying on approval so an approved review
         // can't re-inject a confused-deputy externalId (#41).
-        return appInstance.edm.submitForm(stripServerManagedEventFields(formData));
+        const stripped = stripServerManagedEventFields({ ...formData, syncLevel: SyncLevel.LOCAL });
+        if (!stripped.data || Object.keys(stripped.data).length === 0) {
+          const error = new Error("Form submission has no data") as Error & { statusCode?: number };
+          error.statusCode = 400;
+          throw error;
+        }
+        // Look the instance up each time: this service outlives it, because saving
+        // the program replaces and closes the running instance.
+        const current = await appInstanceStore.getAppInstance(tenantId);
+        if (!current) {
+          throw new AppError("App instance not found", 404);
+        }
+        return current.edm.submitForm(stripped);
       },
     } as InstanceType<typeof EventApplierService>,
   );
@@ -160,7 +172,11 @@ export function createReviewRoutes(appInstanceStore: AppInstanceStore, reviewSto
         return res.status(404).json({ error: "Tenant not found" });
       }
 
-      const review = await reviewService.submitForReview(tenantId, formData as FormSubmission);
+      const submission = stripServerManagedEventFields({ ...formData, syncLevel: SyncLevel.LOCAL });
+      if (!submission.data || Object.keys(submission.data).length === 0) {
+        return res.status(400).json({ error: "Form submission has no data" });
+      }
+      const review = await reviewService.submitForReview(tenantId, submission);
 
       // Persist review to database
       await reviewStore.saveReview({
@@ -174,7 +190,7 @@ export function createReviewRoutes(appInstanceStore: AppInstanceStore, reviewSto
         rejectionReason: review.rejectionReason || undefined,
         eventType: review.eventType,
         entityGuid: review.entityGuid,
-        data: formData,
+        data: submission,
         createdAt: new Date(review.createdAt),
       });
 

@@ -130,6 +130,48 @@ describe("ExternalSyncManager", () => {
     });
   });
 
+  describe("pull timestamp ownership", () => {
+    async function synchronizeWith(managesPullCursor?: boolean) {
+      const result = { success: true, pushed: 0, pulled: 1, failed: 0, skipped: 0, errors: [], duration: 0 };
+      const type = `cursor-adapter-${managesPullCursor}`;
+      const adapter: ExternalSyncAdapterV2 = {
+        descriptor: () => ({
+          type,
+          version: "1.0.0",
+          capabilities: ["push", "pull"],
+          configSchema: { safeParse: () => ({ success: true }) } as never,
+          managesPullCursor,
+        }),
+        initialize: jest.fn(),
+        healthCheck: jest.fn(),
+        push: jest.fn().mockResolvedValue({ ...result, pulled: 0 }),
+        pull: jest.fn().mockResolvedValue(result),
+        disconnect: jest.fn(),
+      };
+      adapterRegistry.register(type, () => adapter);
+      const manager = new ExternalSyncManager(mockEventStore, mockEventApplierService, {
+        type,
+        url: "http://test.example.com",
+      });
+      (mockEventStore.getLastPullExternalSyncTimestamp as jest.Mock).mockResolvedValue("2024-01-01T00:00:00.000Z");
+      await manager.initialize();
+      await manager.synchronize();
+      return adapter;
+    }
+
+    test("the manager records wall time for adapters without a cursor", async () => {
+      const adapter = await synchronizeWith();
+      expect(adapter.pull).toHaveBeenCalledWith("2024-01-01T00:00:00.000Z");
+      expect(mockEventStore.setLastPullExternalSyncTimestamp).toHaveBeenCalledTimes(1);
+    });
+
+    test("the manager neither passes nor records a time for adapters that manage their cursor", async () => {
+      const adapter = await synchronizeWith(true);
+      expect(adapter.pull).toHaveBeenCalledWith(undefined);
+      expect(mockEventStore.setLastPullExternalSyncTimestamp).not.toHaveBeenCalled();
+    });
+  });
+
   describe("healthCheck() should return a result, not throw, when not initialized", () => {
     test("healthCheck() should return { healthy: false } instead of throwing", async () => {
       const config: ExternalSyncConfig = {
@@ -231,6 +273,40 @@ describe("ExternalSyncManager", () => {
       // The manager should report as unhealthy since no adapter was loaded
       const health = await manager.healthCheck();
       expect(health.healthy).toBe(false);
+    });
+  });
+
+  describe("waitForSync()", () => {
+    test.each(["succeeds", "fails"])("resolves once the running sync %s", async (outcome) => {
+      const done = { success: true, pushed: 0, pulled: 0, failed: 0, skipped: 0, errors: [], duration: 0 };
+      let settle = () => {};
+      const push = new Promise<typeof done>((resolve, reject) => {
+        settle = () => (outcome === "succeeds" ? resolve(done) : reject(new Error("no connection")));
+      });
+      const type = `slow-adapter-${outcome}`;
+      adapterRegistry.register(type, () => ({
+        descriptor: jest.fn().mockReturnValue({ type, version: "1.0.0", capabilities: ["push", "pull"] }),
+        initialize: jest.fn().mockResolvedValue(undefined),
+        healthCheck: jest.fn().mockResolvedValue({ healthy: true }),
+        push: jest.fn().mockReturnValue(push),
+        pull: jest.fn().mockResolvedValue(done),
+        disconnect: jest.fn(),
+      }));
+      const manager = new ExternalSyncManager(mockEventStore, mockEventApplierService, { type, url: "http://test.example.com" });
+      await manager.initialize();
+      await manager.waitForSync();
+
+      const sync = manager.synchronize().catch((error: Error) => error.message);
+      let waited = false;
+      const wait = manager.waitForSync().then(() => (waited = true));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect([manager.isSyncing, waited]).toEqual([true, false]);
+      await expect(manager.synchronize()).rejects.toThrow("already in progress");
+
+      settle();
+      await wait;
+      expect(await sync).toEqual(outcome === "succeeds" ? expect.objectContaining({ success: true }) : "no connection");
+      expect(manager.isSyncing).toBe(false);
     });
   });
 });

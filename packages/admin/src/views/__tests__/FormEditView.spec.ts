@@ -114,7 +114,7 @@ describe('FormEditView', () => {
   it('splices the edited schema into the right form and PUTs the full config', async () => {
     const wrapper = await mountView()
 
-    const editedSchema = { components: [{ key: 'age', type: 'number', input: true }, { key: 'gender', type: 'select', input: true }] }
+    const editedSchema = { components: [{ key: 'age', type: 'number', input: true }, { key: 'gender', type: 'select', input: true }, { key: 'submit', type: 'button', action: 'submit', input: true }] }
     wrapper.findComponent({ name: 'FormioBuilder' }).vm.$emit('update:modelValue', editedSchema)
     await flushPromises()
 

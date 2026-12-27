@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import date
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from mock_server.schemas.identifier import IdentifierOut
+from mock_server.vocabularies import DOCUMENT_TYPES, validate_vocab
 
 
 class IdentityDocumentOut(BaseModel):
@@ -38,3 +39,10 @@ class CreateIdentityDocument(BaseModel):
     identifier_value: str = Field(min_length=1, max_length=255)
     identifier_scheme_id: str | None = None
     identifier_scheme_name: str | None = None
+
+    @field_validator("document_type")
+    @classmethod
+    def _validate_document_type(cls, v: str) -> str:
+        validated = validate_vocab(v, DOCUMENT_TYPES, "document_type")
+        assert validated is not None
+        return validated

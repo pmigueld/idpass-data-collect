@@ -11,18 +11,26 @@
   <div>
     <p class="eyebrow">Group</p>
     <h2>{{ title }}.</h2>
-    <p class="lede">Groups collect persons into a shared context — households, families, case files. Add members after creation.</p>
+    <p class="lede">Groups collect persons into a shared context — households, families, cooperatives. Add members after creation.</p>
   </div>
 </div>
+
+{% set v = form or group %}
+{% if error %}
+<div class="alert error">{{ error }}</div>
+{% endif %}
 
 <form class="form" method="post" action="{{ action }}">
   <div class="field">
     <label for="name">Name <span class="req">*</span></label>
-    <input id="name" name="name" value="{{ group.name if group else '' }}" required autofocus>
+    <input id="name" name="name" value="{{ v.name if v else '' }}" required autofocus>
   </div>
   <div class="field">
-    <label for="group_type">Type <span class="hint">household · family · case</span></label>
-    <input id="group_type" name="group_type" value="{{ group.group_type if group else 'household' }}" required>
+    <label for="group_type">Type <span class="hint">{{ group_types | join(' · ') }} · or a <code>urn:</code> URI</span></label>
+    <input id="group_type" name="group_type" list="group_types" value="{{ v.group_type if v else 'household' }}" required>
+    <datalist id="group_types">
+      {% for t in group_types %}<option value="{{ t }}"></option>{% endfor %}
+    </datalist>
   </div>
 
   <div class="form-actions">

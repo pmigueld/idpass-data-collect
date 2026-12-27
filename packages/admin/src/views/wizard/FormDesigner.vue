@@ -18,12 +18,13 @@
 -->
 
 <script setup lang="ts">
-import { ref, computed, inject, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, inject, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import type { RouteLocationNormalized, NavigationGuardNext } from 'vue-router'
 import { useProgramDraftStore } from '@/stores/programDraft'
 import { useSnackBarStore } from '@/stores/snackBar'
 import FormioBuilder from '@/components/FormioBuilder.vue'
+import { ensureSubmitButton } from '@/formio/submitButton'
 
 const route = useRoute()
 const router = useRouter()
@@ -39,13 +40,19 @@ const initialSchema = computed<object>(() =>
 const schema = ref<object>(initialSchema.value)
 
 // Register actions with the wizard topbar via provide/inject
-const designerActions = inject<{ save: (() => void) | null; cancel: (() => void) | null }>(
-  'designerActions',
-  { save: null, cancel: null },
-)
+const designerActions = inject<{
+  save: (() => void) | null
+  cancel: (() => void) | null
+  busy: boolean
+}>('designerActions', { save: null, cancel: null, busy: false })
+
+/** The latest design is still loading, so `schema` may be out of date. */
+const isBuilderBusy = ref(false)
+watch(isBuilderBusy, (busy) => (designerActions.busy = busy), { flush: 'sync' })
 
 const saveAndGoBack = async () => {
-  draftStore.updateEntityForm(formIndex.value, { formio: schema.value })
+  if (isBuilderBusy.value) return
+  draftStore.updateEntityForm(formIndex.value, { formio: ensureSubmitButton(schema.value) })
   snackBarStore.showSnackbar('Form design saved', 'success')
   skipGuard.value = true
   router.push({ name: 'wizard-forms' })
@@ -71,6 +78,7 @@ const confirmLeave = () => {
 }
 
 const confirmSaveAndLeave = async () => {
+  if (isBuilderBusy.value) return
   showLeaveDialog.value = false
   skipGuard.value = true
   await saveAndGoBack()
@@ -105,6 +113,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   designerActions.save = null
   designerActions.cancel = null
+  designerActions.busy = false
 })
 </script>
 
@@ -112,6 +121,7 @@ onBeforeUnmount(() => {
   <div class="form-designer">
     <FormioBuilder
       v-model="schema"
+      v-model:busy="isBuilderBusy"
       :credential-templates="draftStore.draft.inji.credentialTemplates"
       class="form-builder-host"
     />
@@ -126,7 +136,14 @@ onBeforeUnmount(() => {
           <v-btn variant="text" @click="cancelLeave">Keep Editing</v-btn>
           <v-spacer />
           <v-btn variant="text" color="error" @click="confirmLeave">Discard</v-btn>
-          <v-btn color="primary" variant="tonal" @click="confirmSaveAndLeave">Save & Exit</v-btn>
+          <v-btn
+            color="primary"
+            variant="tonal"
+            :disabled="isBuilderBusy"
+            @click="confirmSaveAndLeave"
+          >
+            Save & Exit
+          </v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

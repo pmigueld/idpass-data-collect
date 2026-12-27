@@ -19,26 +19,20 @@
 
 import { SyncLevel, type FormSubmission } from "@idpass/data-collect-core";
 import { v4 as uuidv4 } from "uuid";
-import type { Group, Identifier } from "../types";
-import { MOCK_SYNC_USER_ID } from "./personToFormSubmission";
+import { withUtcZone } from "../timestamps.js";
+import type { Group } from "../types.js";
+import { MOCK_SYNC_USER_ID, realIdentifiers, setField } from "./personToFormSubmission.js";
 
 /**
- * Transform a mock-registry `Group` into a DC `FormSubmission`.
+ * Transform a mock-registry `Group` / `Household` into a DC `FormSubmission`.
  *
- * The external identifier is always `group.uuid` (server-issued). See the
- * matching comment on `personToFormSubmission` for why we anchor on the server
- * UUID rather than any business identifier.
- *
- * Memberships are preserved on the form data payload so downstream consumers
- * can reconcile them. Applying membership as separate events is left to the
- * caller (`MockRegistrySyncAdapter.pull`) so both create and update paths
- * share the same transformer.
+ * Emits canonical PublicSchema keys (`name`, `group_type`, `formation_date`,
+ * `address`, `member_count`). Honors `fieldMappings` when configured.
  */
 export function groupToFormSubmission(
   group: Group,
-  _identifierScheme: string,
-  _identifierType: string,
   existingEntityGuid?: string,
+  fieldMappings?: Record<string, string>,
 ): FormSubmission | null {
   if (!group.uuid) {
     return null;
@@ -49,24 +43,14 @@ export function groupToFormSubmission(
   const data: Record<string, unknown> = {
     entityName: "group",
     name: group.name,
-    groupName: group.name,
   };
 
-  if (group.group_type) {
-    data.groupType = group.group_type;
-  }
-
-  const realIdentifiers = (group.identifiers ?? []).filter(
-    (id): id is Identifier =>
-      !!id && id.identifier_type !== "system_id" && !!id.identifier_value,
-  );
-  if (realIdentifiers.length > 0) {
-    data.identifiers = realIdentifiers;
-  }
-
-  if (group.memberships && group.memberships.length > 0) {
-    data.memberships = group.memberships;
-  }
+  setField(data, "group_type", group.group_type, fieldMappings);
+  setField(data, "formation_date", group.formation_date, fieldMappings);
+  setField(data, "address", group.address, fieldMappings);
+  setField(data, "member_count", group.member_count);
+  setField(data, "identifiers", realIdentifiers(group.identifiers));
+  setField(data, "memberships", group.memberships);
 
   data.externalId = externalId;
 
@@ -77,7 +61,7 @@ export function groupToFormSubmission(
     entityGuid,
     type: existingEntityGuid ? "update-group" : "create-group",
     data,
-    timestamp: group.updated_at ?? new Date().toISOString(),
+    timestamp: group.updated_at ? withUtcZone(group.updated_at) : new Date().toISOString(),
     userId: MOCK_SYNC_USER_ID,
     syncLevel: SyncLevel.EXTERNAL,
   };

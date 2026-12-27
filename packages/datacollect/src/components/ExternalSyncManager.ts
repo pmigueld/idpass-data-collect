@@ -182,7 +182,7 @@ const log = createLogger("ExternalSyncManager");
 export class ExternalSyncManager {
   private adapter: ExternalSyncAdapter | null = null;
   private v2Adapter: ExternalSyncAdapterV2 | null = null;
-  private _isSyncing = false;
+  private currentSync: Promise<SyncResult> | null = null;
 
   /**
    * Creates a new ExternalSyncManager instance.
@@ -327,14 +327,15 @@ export class ExternalSyncManager {
    * ```
    */
   async synchronize(credentials?: ExternalSyncCredentials, options?: SyncOptions): Promise<SyncResult> {
-    if (this._isSyncing) {
+    if (this.currentSync) {
       throw new SyncAlreadyInProgressError();
     }
-    this._isSyncing = true;
+    const sync = this.performSync(credentials, options);
+    this.currentSync = sync;
     try {
-      return await this.performSync(credentials, options);
+      return await sync;
     } finally {
-      this._isSyncing = false;
+      this.currentSync = null;
     }
   }
 
@@ -342,7 +343,15 @@ export class ExternalSyncManager {
    * Whether an external sync is currently in progress.
    */
   get isSyncing(): boolean {
-    return this._isSyncing;
+    return this.currentSync !== null;
+  }
+
+  /**
+   * Resolves when the sync that is in progress ends, whether it succeeds or fails.
+   * Resolves right away when there is none.
+   */
+  async waitForSync(): Promise<void> {
+    await this.currentSync?.catch(() => undefined);
   }
 
   /**
@@ -359,7 +368,12 @@ export class ExternalSyncManager {
       // Pull first so remote changes are ingested before local data is pushed,
       // preventing stale local data from overwriting newer remote edits.
       options?.onProgress?.({ phase: 'pulling', pushed: 0, pulled: 0, failed: 0, skipped: 0 });
-      const since = await this.eventStore.getLastPullExternalSyncTimestamp();
+
+      // An adapter that manages its own cursor reads and stores a position in the
+      // external system's time. It gets no start time here, and local wall time
+      // must not replace the position it stored.
+      const adapterOwnsCursor = this.v2Adapter.descriptor().managesPullCursor === true;
+      const since = adapterOwnsCursor ? undefined : await this.eventStore.getLastPullExternalSyncTimestamp();
       const pullResult = await this.v2Adapter.pull(since || undefined);
 
       // Advance the pull watermark whenever no records failed. Skipped records
@@ -368,7 +382,7 @@ export class ExternalSyncManager {
       // subsequent sync re-fetches the same batch and skips the same record
       // forever. On a fresh first sync that pulled nothing, keep the watermark
       // at the epoch so the second sync will do a full sweep.
-      if (pullResult.failed === 0 && (pullResult.pulled > 0 || since)) {
+      if (!adapterOwnsCursor && pullResult.failed === 0 && (pullResult.pulled > 0 || since)) {
         await this.eventStore.setLastPullExternalSyncTimestamp(new Date().toISOString());
       }
 
