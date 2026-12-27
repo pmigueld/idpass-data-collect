@@ -109,7 +109,8 @@ export const storeModule = {
       async () => listFor(events).filter((event) => event.syncLevel === SyncLevel.LOCAL).length
     ),
     searchEntities: vi.fn(async ([{ guid }]: [{ guid: string }]) =>
-      listFor(records).filter((record) => record.guid === guid)
+      // A copy, like the real store: a page keeps the record as it was when read.
+      listFor(records).filter((record) => record.guid === guid).map((record) => ({ ...record }))
     ),
     submitForm: vi.fn(submitForm),
     syncWithSyncServer: vi.fn(async () => {

@@ -21,7 +21,7 @@ import { computed } from 'vue'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { useSyncService } from '@/store/syncService'
 
-/** `idle` means no program's counts are loaded, so nothing can be claimed about them. */
+/** `idle` means the counts are not known, so nothing can be claimed about them. */
 export type UnifiedSyncState = 'offline' | 'syncing' | 'error' | 'idle' | 'pending' | 'synced'
 
 export function useSyncStatus() {
@@ -40,7 +40,7 @@ export function useSyncStatus() {
   const label = computed(() => {
     switch (state.value) {
       case 'offline':
-        return syncService.pendingCount > 0
+        return syncService.countsLoaded && syncService.pendingCount > 0
           ? `Offline · ${syncService.pendingCount} pending`
           : 'Offline'
       case 'syncing':
@@ -48,7 +48,7 @@ export function useSyncStatus() {
       case 'error':
         return 'Sync error'
       case 'idle':
-        return 'No program open'
+        return syncService.currentAppId ? 'Not available' : 'No program open'
       case 'pending':
         return `${syncService.pendingCount} pending`
       case 'synced':

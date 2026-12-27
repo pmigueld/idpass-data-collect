@@ -98,13 +98,82 @@ describe('syncService program status', () => {
     const b = sync.startSync('b')
     syncA.reject(new Error('Session expired'))
 
-    expect(await a).toBe(false)
+    expect(await a).toMatchObject({ success: false, error: 'Session expired', outdated: true })
     expect(sync).toMatchObject({ isSyncing: true, lastSyncError: null, syncHistory: [] })
 
     syncB.resolve()
-    expect(await b).toBe(true)
+    expect(await b).toEqual({ success: true })
     expect(sync).toMatchObject({ isSyncing: false, currentAppId: 'b' })
     expect(sync.syncHistory).toHaveLength(1)
+  })
+
+  it('takes the counts from the latest read, whichever finishes last', async () => {
+    const sync = useSyncService()
+    const slow = deferred<unknown[]>()
+    entityStore.getAllEntities.mockReturnValueOnce(slow.promise)
+    const opening = sync.activate('a')
+
+    countsAre(1, 1)
+    await sync.refreshCounts()
+    slow.resolve([])
+    await opening
+
+    expect(sync).toMatchObject({ countsLoaded: true, totalEntities: 1, pendingCount: 1, isSynced: false })
+  })
+
+  it('does not know the counts after a write until they are read again', async () => {
+    const sync = useSyncService()
+    await sync.activate('a')
+    expect(sync.isSynced).toBe(true)
+
+    const fresh = deferred<unknown[]>()
+    entityStore.getAllEntities.mockReturnValueOnce(fresh.promise)
+    entityStore.getUnsyncedEventsCount.mockResolvedValueOnce(1)
+    const reading = sync.refreshCounts()
+    expect(sync).toMatchObject({ countsLoaded: false, isSynced: false })
+
+    fresh.resolve([{}])
+    await reading
+    expect(sync).toMatchObject({ countsLoaded: true, pendingCount: 1 })
+  })
+
+  it('does not fall back to an older read when the latest one fails', async () => {
+    const sync = useSyncService()
+    const slow = deferred<unknown[]>()
+    entityStore.getAllEntities.mockReturnValueOnce(slow.promise)
+    const opening = sync.activate('a')
+
+    entityStore.getAllEntities.mockRejectedValueOnce(new Error('storage unavailable'))
+    await sync.refreshCounts()
+    slow.resolve([])
+    await opening
+    expect(sync.countsLoaded).toBe(false)
+
+    countsAre(1, 1)
+    await sync.refreshCounts()
+    expect(sync).toMatchObject({ countsLoaded: true, pendingCount: 1 })
+  })
+
+  it.each([
+    ['succeeds', (push: ReturnType<typeof deferred<void>>) => push.resolve()],
+    ['fails', (push: ReturnType<typeof deferred<void>>) => push.reject(new Error('HTTP 500'))],
+  ])('reads the counts again when an earlier sync of the reopened program %s', async (_how, finish) => {
+    const sync = useSyncService()
+    const push = deferred<void>()
+    entityStore.syncWithSyncServer.mockReturnValueOnce(push.promise)
+    countsAre(1, 1)
+    await sync.activate('a')
+    const earlier = sync.startSync('a')
+    await sync.activate('b')
+    await sync.activate('a')
+    expect(sync.pendingCount).toBe(1)
+
+    countsAre(1, 0)
+    finish(push)
+    await earlier
+
+    await vi.waitFor(() => expect(sync).toMatchObject({ countsLoaded: true, pendingCount: 0 }))
+    expect(sync).toMatchObject({ isSyncing: false, lastSyncTime: null, lastSyncError: null, syncHistory: [] })
   })
 
   it('keeps the last sync result when the same program is opened again', async () => {

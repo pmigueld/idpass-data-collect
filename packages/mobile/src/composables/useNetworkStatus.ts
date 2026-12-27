@@ -24,8 +24,13 @@ const isOffline = ref(false)
 let subscribers = 0
 let stopListening: (() => void) | null = null
 
+// Bumped by every probe and network event, so a slow probe cannot undo newer news.
+let latestReading = 0
+
 const updateNetworkStatus = async () => {
-  isOffline.value = !(await isOnline())
+  const reading = ++latestReading
+  const online = await isOnline()
+  if (reading === latestReading) isOffline.value = !online
 }
 
 /**
@@ -37,6 +42,7 @@ export function useNetworkStatus() {
     subscribers += 1
     if (!stopListening) {
       stopListening = onNetworkChange((online) => {
+        latestReading += 1
         isOffline.value = !online
       })
       void updateNetworkStatus()

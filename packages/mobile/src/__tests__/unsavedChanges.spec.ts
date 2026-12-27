@@ -35,7 +35,7 @@ import { registerCustomComponents } from '@/formio'
 import { useInjiVerification } from '@/composables/useInjiVerification'
 import { Claim169ScannerService } from '@/services/Claim169ScannerService'
 import { PROGRAM_A, addRecord, resetFakeData, storeModule } from './helpers/fakeData'
-import { mountApp, unmountApps } from './helpers/mountApp'
+import { mountApp, press, unmountApps } from './helpers/mountApp'
 
 /** The forms here are rendered by Form.io itself, which decides what counts as a user's change. */
 const FORM = {
@@ -49,6 +49,13 @@ const FORM = {
       values: [{ label: 'Male', value: 'Male' }, { label: 'Female', value: 'Female' }],
       properties: { injiTemplate: 'id-card', injiClaimPath: '$.gender' },
     },
+    {
+      type: 'select', key: 'status', label: 'Status', input: true, widget: 'html5',
+      data: { values: [{ label: 'Active', value: 'active' }, { label: 'Moved', value: 'moved' }] },
+    },
+    { type: 'textfield', key: 'movedTo', label: 'Moved to', input: true, conditional: { show: true, when: 'status', eq: 'moved' } },
+    { type: 'textfield', key: 'phones', label: 'Phones', input: true, multiple: true },
+    { type: 'textfield', key: 'openedOn', label: 'Opened on', input: true, calculateValue: 'value = document.title' },
     { type: 'datagrid', key: 'members', label: 'Members', input: true, components: [{ type: 'textfield', key: 'member', label: 'Member', input: true }] },
     { type: 'biometricCapture', key: 'prints', label: 'Prints', input: true },
     { type: 'claim169Scanner', key: 'identity', label: 'Identity', input: true },
@@ -68,6 +75,8 @@ const type = (key: string, value: string) => {
   input.value = value
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
+type OpenForm = { emit: (name: string, value: unknown) => void; triggerChange: (flags: object) => void }
+const openForms = () => Object.values((Formio as unknown as { forms: Record<string, OpenForm> }).forms)
 const checkedGender = () => document.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value
 
 /** Form.io reports changes on a 100ms debounce, so give it time to report everything it will. */
@@ -90,7 +99,7 @@ describe('unsaved form changes', { timeout: 20000 }, () => {
 
   beforeEach(async () => {
     resetFakeData(FORM)
-    await addRecord(PROGRAM_A, 'h1', { name: 'Alice', village: 'Riverside', gender: 'Male', members: [{ member: 'Ben' }] })
+    await addRecord(PROGRAM_A, 'h1', { name: 'Alice', village: 'Riverside', gender: 'Male', status: 'active', movedTo: 'Hilltop', phones: ['111', '222'], members: [{ member: 'Ben' }] })
     window.confirm = () => false
     confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   })
@@ -149,6 +158,65 @@ describe('unsaved form changes', { timeout: 20000 }, () => {
     expect(app.path()).toBe(EDIT)
   })
 
+  it.each([
+    ['an edit left at once', () => type('name', 'Alicia')],
+    ['clearing a choice with the Delete key', () => press(document.querySelector('select[name="data[status]"]')!, 'Delete')],
+    ['removing one of several values', () => click('.formio-component-phones [ref="removeRow"]')],
+  ])('counts %s as a change, before and after Form.io reports it', async (_what, change) => {
+    const app = await openForm(EDIT, 'Hello Alice')
+    change()
+
+    app.button('Cancel').click()
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
+    await settle()
+    await app.router.push('/tools')
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(app.path()).toBe(EDIT)
+  })
+
+  it.each([
+    ['another record', EDIT, 'Hello Alice', `${LIST}/h2/edit`],
+    ['another form', NEW, 'Hello nobody', `/app/${PROGRAM_A}/person/new`],
+  ])('asks before moving to %s on the same route', async (_what, path, greeting, other) => {
+    await addRecord(PROGRAM_A, 'h2', { name: 'Bo' })
+    const app = await openForm(path, greeting)
+    type('name', 'Alicia')
+
+    await app.router.push(other)
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(app.path()).toBe(path)
+
+    confirm.mockReturnValue(true)
+    await app.router.push(other)
+    expect(app.path()).toBe(other)
+  })
+
+  it('lets the user leave after using a form without changing an answer', async () => {
+    const app = await openForm(EDIT, 'Hello Alice')
+    click('input[name="data[name]"]')
+    press(field('name')!, 'Tab')
+    document.title = 'Recalculated'
+    openForms().at(-1)!.triggerChange({})
+    await vi.waitFor(() => expect(field('openedOn')?.value).toBe('Recalculated'))
+    await settle()
+
+    await app.router.push('/tools')
+    expect(confirm).not.toHaveBeenCalled()
+    expect(app.path()).toBe('/tools')
+  })
+
+  it('lets the user leave after tapping a record that was still loading', async () => {
+    const app = await mountApp(EDIT)
+    await vi.waitFor(() => {
+      field('name')?.click()
+      expect(field('greeting')?.value).toBe('Hello Alice')
+    }, { timeout: 5000, interval: 1 })
+    await settle()
+
+    await app.router.push('/tools')
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
   it('counts verifying an answer as a change and keeps the matching choice selected', async () => {
     const app = await openForm(EDIT, 'Hello Alice')
     expect(checkedGender()).toBe('Male')
@@ -181,8 +249,7 @@ describe('unsaved form changes', { timeout: 20000 }, () => {
     submitForm.mockClear()
     app.button('Submit').click()
     await vi.waitFor(() => expect(submitForm).toHaveBeenCalledTimes(1))
-    const form = Object.values((Formio as unknown as { forms: Record<string, { emit: (name: string, value: unknown) => void }> }).forms).at(-1)!
-    form.emit('submit', { data: { name: 'Alicia' } })
+    openForms().at(-1)!.emit('submit', { data: { name: 'Alicia' } })
     finishSaving()
 
     await vi.waitFor(() => expect(app.path()).toBe(DETAIL))

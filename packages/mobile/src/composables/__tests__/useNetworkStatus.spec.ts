@@ -22,11 +22,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const network = vi.hoisted(() => ({
   online: true,
+  probe: null as (() => Promise<boolean>) | null,
   listeners: new Set<(online: boolean) => void>(),
 }))
 
 vi.mock('@/utils/networkUtils', () => ({
-  isOnline: async () => network.online,
+  isOnline: async () => (network.probe ? network.probe() : network.online),
   onNetworkChange: (listener: (online: boolean) => void) => {
     network.listeners.add(listener)
     return () => network.listeners.delete(listener)
@@ -64,6 +65,7 @@ describe('useNetworkStatus', () => {
 
   beforeEach(() => {
     network.online = true
+    network.probe = null
   })
 
   afterEach(() => {
@@ -97,6 +99,41 @@ describe('useNetworkStatus', () => {
 
     second.unmount()
     expect(network.listeners.size).toBe(0)
+  })
+
+  describe('with a check still running', () => {
+    /** Starts a check that answers only when told to. */
+    const slowCheck = (update: () => Promise<void>) => {
+      let answer!: (online: boolean) => void
+      network.probe = () => new Promise((resolve) => (answer = resolve))
+      const done = update()
+      network.probe = null
+      return (online: boolean) => {
+        answer(online)
+        return done
+      }
+    }
+
+    it('keeps the status of a network event that came after it', async () => {
+      const { status } = mount()
+      await settle()
+      const answer = slowCheck(status.updateNetworkStatus)
+
+      goOnline(false)
+      await answer(true)
+      expect(status.isOffline.value).toBe(true)
+    })
+
+    it('keeps the answer of a later check', async () => {
+      const { status } = mount()
+      await settle()
+      const answer = slowCheck(status.updateNetworkStatus)
+
+      network.online = false
+      await status.updateNetworkStatus()
+      await answer(true)
+      expect(status.isOffline.value).toBe(true)
+    })
   })
 
   it('leaves no listener behind when a component closes before the first check returns', async () => {

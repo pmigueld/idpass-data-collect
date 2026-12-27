@@ -64,16 +64,18 @@ const showNewSheet = ref(false)
 const appId = computed(() => route.params.id as string)
 
 const statsSummary = computed(() => ({
-  synced: syncService.syncedCount,
-  pending: syncService.pendingCount,
+  synced: syncService.countsLoaded ? syncService.syncedCount : '—',
+  pending: syncService.countsLoaded ? syncService.pendingCount : '—',
   total: syncService.totalEntities,
 }))
 
 const syncWithErrorHandling = async (): Promise<boolean> => {
-  const success = await syncService.startSync(appId.value)
-  if (!success && syncService.lastSyncError) {
-    const errorResult = await handleError(new Error(syncService.lastSyncError), appId.value)
-    if (errorResult.handled) {
+  // The user can open another program while this one syncs.
+  const programId = appId.value
+  const { success, error, outdated } = await syncService.startSync(programId)
+  if (error) {
+    const errorResult = await handleError(new Error(error), programId)
+    if (errorResult.handled && !outdated) {
       showError(errorResult.message)
     }
   }

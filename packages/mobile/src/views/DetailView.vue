@@ -284,8 +284,8 @@ const getEntityName = () => {
     <!-- Entity header -->
     <v-card elevation="2" class="mb-4">
       <v-card-text>
-        <div class="d-flex justify-space-between align-start ga-3">
-          <div class="flex-grow-1">
+        <div class="d-flex flex-wrap justify-space-between align-start ga-3">
+          <div class="entity-heading">
             <div class="text-h6 font-weight-bold">{{ getEntityName() }}</div>
             <div class="d-flex align-center ga-2 flex-wrap mt-2">
               <v-chip size="x-small" variant="tonal">
@@ -329,7 +329,7 @@ const getEntityName = () => {
               </v-chip>
             </div>
           </div>
-          <div class="d-flex ga-2 flex-shrink-0">
+          <div class="d-flex ga-2 flex-shrink-0 ms-auto">
             <v-btn icon="mdi-pencil" color="secondary" variant="flat" @click="router.push('edit')" aria-label="Edit" />
             <v-btn icon="mdi-eye" variant="tonal" @click="openViewDialog = true" aria-label="View JSON" />
           </div>
@@ -576,6 +576,13 @@ const getEntityName = () => {
 </template>
 
 <style scoped>
+.entity-heading {
+  min-width: 0;
+  /* The basis reserves room for the name; actions that no longer fit wrap below it. */
+  flex: 1 1 12rem;
+  overflow-wrap: anywhere;
+}
+
 .provenance-grid {
   display: grid;
   grid-template-columns: 96px 1fr;

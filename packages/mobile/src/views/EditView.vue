@@ -27,9 +27,10 @@ import FormioWrapper from '@/components/FormioWrapper.vue'
 import { SyncLevel, FormClassifier } from '@idpass/data-collect-core'
 import { v4 as uuidv4 } from 'uuid'
 import { onMounted, onUnmounted, ref } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useInjiVerification } from '@/composables/useInjiVerification'
 import { usePageTitle } from '@/composables/usePageTitle'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import { useSyncService } from '@/store/syncService'
 
 const route = useRoute()
@@ -41,26 +42,13 @@ const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
 const storedEntityData = ref<unknown>()
 const formio = ref<unknown>()
-const isDirty = ref(false)
 const isSubmitting = ref(false)
+const { formListeners } = useUnsavedChanges(isSubmitting)
 const inji = useInjiVerification()
 
 onUnmounted(() => {
   inji.reset()
 })
-
-onBeforeRouteLeave(() => {
-  if (isDirty.value && !isSubmitting.value) {
-    return window.confirm('You have unsaved changes. Leave without saving?')
-  }
-  return true
-})
-
-// Form.io flags what the user changed. Loading a record, applying defaults, and
-// recalculating values raise the same events without the flag.
-const onComponentChange = (changed?: { flags?: { modified?: boolean } }) => {
-  if (changed?.flags?.modified) isDirty.value = true
-}
 
 const onCancel = () => {
   if (window.history.state?.back) {
@@ -166,7 +154,6 @@ const onSubmit = async (submission: any) => {
       syncLevel: SyncLevel.LOCAL
     })
     void syncService.refreshCounts()
-    isDirty.value = false
     navigateToDetail()
   } catch (error) {
     isSubmitting.value = false
@@ -203,7 +190,7 @@ const onFormError = (error: unknown) => {
         <FormioWrapper
           :form="formio"
           :submission="{ data: storedEntityData }"
-          @component-change="onComponentChange"
+          v-bind="formListeners"
           @submit="onSubmit"
           @error="onFormError"
         />

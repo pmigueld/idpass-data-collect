@@ -26,9 +26,10 @@ import FormioWrapper from '@/components/FormioWrapper.vue'
 import { SyncLevel, FormClassifier } from '@idpass/data-collect-core'
 import { v4 as uuidv4 } from 'uuid'
 import { onMounted, onUnmounted, ref } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useInjiVerification } from '@/composables/useInjiVerification'
 import { usePageTitle } from '@/composables/usePageTitle'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import { useSyncService } from '@/store/syncService'
 
 const props = defineProps<{
@@ -47,8 +48,8 @@ const entityForm = ref<EntityForm>()
 const formio = ref<unknown>()
 const isGroup = ref(false)
 const entityTypeLabel = ref('')
-const isDirty = ref(false)
 const isSubmitting = ref(false)
+const { formListeners } = useUnsavedChanges(isSubmitting)
 const inji = useInjiVerification()
 
 // Clear any staged Inji verifications when leaving the form so they never
@@ -57,19 +58,6 @@ inji.reset()
 onUnmounted(() => {
   inji.reset()
 })
-
-onBeforeRouteLeave(() => {
-  if (isDirty.value && !isSubmitting.value) {
-    return window.confirm('You have unsaved changes. Leave without saving?')
-  }
-  return true
-})
-
-// Form.io flags what the user changed. Loading a record, applying defaults, and
-// recalculating values raise the same events without the flag.
-const onComponentChange = (changed?: { flags?: { modified?: boolean } }) => {
-  if (changed?.flags?.modified) isDirty.value = true
-}
 
 const onCancel = () => {
   if (window.history.state?.back) {
@@ -152,7 +140,6 @@ const onSubmit = async (submission: FormSubmissionEvent) => {
       syncLevel: SyncLevel.LOCAL
     })
     void syncService.refreshCounts()
-    isDirty.value = false
     navigateToEntityList()
   } catch (error) {
     isSubmitting.value = false
@@ -185,7 +172,7 @@ const onSubmit = async (submission: FormSubmissionEvent) => {
       </v-card-text>
       <v-divider class="mx-3 mx-sm-5" />
       <v-card-text class="px-3 px-sm-5 pt-3 pb-4">
-        <FormioWrapper :form="formio" @component-change="onComponentChange" @submit="onSubmit" />
+        <FormioWrapper :form="formio" v-bind="formListeners" @submit="onSubmit" />
       </v-card-text>
       <v-card-actions class="px-3 px-sm-5 pb-4 pt-0">
         <v-btn variant="text" @click="onCancel">Cancel</v-btn>

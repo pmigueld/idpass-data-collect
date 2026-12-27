@@ -17,7 +17,7 @@
  * under the License.
  */
 
-import { createApp } from 'vue'
+import { createApp, effectScope } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { describe, expect, it } from 'vitest'
 import { usePageTitle } from '@/composables/usePageTitle'
@@ -32,7 +32,11 @@ const setup = async (start: string) => {
   })
   await router.push(start)
   const app = createApp(page).use(router)
-  const openView = () => app.runWithContext(() => usePageTitle())
+  const openView = () => {
+    const scope = effectScope()
+    const view = scope.run(() => app.runWithContext(() => usePageTitle()))!
+    return { ...view, close: () => scope.stop() }
+  }
   const header = openView()
   return { router, openView, title: () => header.pageTitle.value }
 }
@@ -61,6 +65,33 @@ describe('usePageTitle', () => {
     leaving.setPageTitle('Program B')
 
     expect(title()).toBeNull()
+  })
+
+  it('ignores an earlier view of the same path that finishes loading late', async () => {
+    const { router, openView, title } = await setup('/app/a/household/h1/detail')
+    const earlier = openView()
+
+    await router.push('/app/a/household/h1/edit')
+    earlier.close()
+    await router.push('/app/a/household/h1/detail')
+    openView().setPageTitle('Alicia')
+    earlier.setPageTitle('Alice')
+
+    expect(title()).toBe('Alicia')
+  })
+
+  it('releases the title when its view closes', async () => {
+    const { openView, title } = await setup('/app/a')
+    const earlier = openView()
+    earlier.setPageTitle('Program A')
+
+    earlier.close()
+    expect(title()).toBeNull()
+
+    const later = openView()
+    later.setPageTitle('Program A, renamed')
+    earlier.close()
+    expect(title()).toBe('Program A, renamed')
   })
 
   it('falls back to the route title when the view has no name to show', async () => {

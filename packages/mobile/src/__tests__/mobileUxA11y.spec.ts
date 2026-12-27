@@ -107,6 +107,25 @@ describe('mobile app shell and accessibility', () => {
 
       expect(app.title()).toBe('Settings')
     })
+
+    it('keeps the current name when an earlier visit to the record finishes loading late', async () => {
+      await addRecord(PROGRAM_A, 'h1', { name: 'Alice' })
+      let finishLoading!: () => void
+      storeModule.store.getAllEvents.mockReturnValueOnce(
+        new Promise((resolve) => (finishLoading = () => resolve([])))
+      )
+      const app = await mountApp(`${A}/household/h1/detail`)
+      await vi.waitFor(() => expect(storeModule.store.getAllEvents).toHaveBeenCalled())
+
+      await app.router.push(`${A}/household/h1/edit`)
+      await addRecord(PROGRAM_A, 'h1', { name: 'Alicia' })
+      await app.router.push(`${A}/household/h1/detail`)
+      await vi.waitFor(() => expect(app.title()).toBe('Alicia'))
+      finishLoading()
+      await new Promise((resolve) => setTimeout(resolve))
+
+      expect(app.title()).toBe('Alicia')
+    })
   })
 
   it('hides the bottom navigation on forms only', async () => {
@@ -136,6 +155,9 @@ describe('mobile app shell and accessibility', () => {
       expect(shown()).toEqual(['syncing', 'Syncing...'])
       setOffline(true)
       expect(shown()).toEqual(['offline', 'Offline · 3 pending'])
+      sync.countsLoaded = false
+      expect(shown()).toEqual(['offline', 'Offline'])
+      sync.countsLoaded = true
       sync.pendingCount = 0
       expect(shown()).toEqual(['offline', 'Offline'])
       scope.stop()
@@ -177,6 +199,21 @@ describe('mobile app shell and accessibility', () => {
 
       await app.router.push(`${B}/household`)
       await vi.waitFor(() => expect(app.chip()).toBe('Sync status: Synced'))
+    })
+
+    it('claims nothing after a save whose counts cannot be read', async () => {
+      await addRecord(PROGRAM_A, 'p1', { name: 'Pia' }, 'person')
+      await storeModule.store.syncWithSyncServer()
+      const app = await mountApp(`${A}/person/p1/detail`)
+      await vi.waitFor(() => expect(app.chip()).toBe('Sync status: Synced'))
+
+      storeModule.store.getUnsyncedEventsCount.mockRejectedValueOnce(new Error('storage unavailable'))
+      app.button('Enroll in Program').click()
+      await vi.waitFor(() => app.find('.v-dialog .v-list-item').click())
+      await vi.waitFor(() => expect(app.chip()).toBeNull())
+      setOffline(true)
+      await nextTick()
+      expect(app.chip()).toBe('Sync status: Offline')
     })
 
     it('counts an enrolment as soon as it is made', async () => {

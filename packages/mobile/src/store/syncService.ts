@@ -38,6 +38,14 @@ export interface SyncHistoryEntry {
   debug?: SyncDebugDetail
 }
 
+export interface SyncResult {
+  success: boolean
+  /** Why this sync failed. */
+  error?: string
+  /** The user opened another program meanwhile, so the status no longer describes this sync. */
+  outdated?: boolean
+}
+
 function extractDebugDetail(error: unknown): SyncDebugDetail | undefined {
   if (!isDev) return undefined
 
@@ -79,7 +87,10 @@ export const useSyncService = defineStore('syncService', () => {
   // the previous program cannot write into the next one's status.
   let session = 0
 
-  const isSynced = computed(() => pendingCount.value === 0)
+  // Counts are known only while the latest read is the one that succeeded.
+  let latestRefresh = 0
+
+  const isSynced = computed(() => countsLoaded.value && pendingCount.value === 0)
 
   const syncedCount = computed(() =>
     Math.max(totalEntities.value - pendingCount.value, 0)
@@ -94,14 +105,17 @@ export const useSyncService = defineStore('syncService', () => {
     await refreshCounts()
   }
 
+  /** Read the counts again. Until that succeeds they are unknown, so call it after every write. */
   async function refreshCounts() {
     const startedIn = session
+    const refresh = ++latestRefresh
+    countsLoaded.value = false
     try {
       const [entities, unsynced] = await Promise.all([
         entityStore.getAllEntities(),
         entityStore.getUnsyncedEventsCount()
       ])
-      if (startedIn !== session) return
+      if (startedIn !== session || refresh !== latestRefresh) return
       totalEntities.value = entities.length
       pendingCount.value = unsynced
       countsLoaded.value = true
@@ -110,9 +124,15 @@ export const useSyncService = defineStore('syncService', () => {
     }
   }
 
-  async function startSync(appId: string): Promise<boolean> {
+  /** The status moved on without this sync, but the program's counts may have changed. */
+  function outdatedResult(appId: string, error?: string): SyncResult {
+    if (currentAppId.value === appId) void refreshCounts()
+    return { success: false, error, outdated: true }
+  }
+
+  async function startSync(appId: string): Promise<SyncResult> {
     if (isSyncing.value) {
-      return false
+      return { success: false }
     }
 
     const startedIn = session
@@ -122,15 +142,15 @@ export const useSyncService = defineStore('syncService', () => {
 
     try {
       await entityStore.syncWithSyncServer()
-      if (startedIn !== session) return false
+      if (startedIn !== session) return outdatedResult(appId)
       lastSyncTime.value = new Date().toISOString()
 
       addHistoryEntry({ timestamp: lastSyncTime.value, success: true })
       await refreshCounts()
-      return true
+      return { success: true }
     } catch (error) {
-      if (startedIn !== session) return false
       const message = error instanceof Error ? error.message : 'Sync failed'
+      if (startedIn !== session) return outdatedResult(appId, message)
       lastSyncError.value = message
 
       addHistoryEntry({
@@ -139,7 +159,7 @@ export const useSyncService = defineStore('syncService', () => {
         error: message,
         debug: extractDebugDetail(error)
       })
-      return false
+      return { success: false, error: message }
     } finally {
       if (startedIn === session) isSyncing.value = false
     }
