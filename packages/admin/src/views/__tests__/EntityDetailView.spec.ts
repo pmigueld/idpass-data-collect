@@ -95,4 +95,31 @@ describe('EntityDetailView', () => {
     const headerChip = wrapper.find('.detail-header').findComponent({ name: 'v-chip' })
     expect(headerChip.text()).toBe('individual')
   })
+
+  it('renders read-only Change Request status card when entity.changeRequest is present', async () => {
+    const { getEntities } = await import('@/api')
+    vi.mocked(getEntities).mockResolvedValueOnce([
+      {
+        guid: 'entity-abc',
+        id: 'entity-abc',
+        name: 'Amina',
+        type: 'individual',
+        data: { firstName: 'Amina' },
+        lastUpdated: '2026-05-15T00:00:00Z',
+        changeRequest: {
+          reference: 'CR/2026/00042',
+          status: 'rejected',
+          submittedAt: '2026-05-15T00:00:00Z',
+          lastPolledAt: '2026-05-15T01:00:00Z',
+          rejectionReason: 'Missing national ID',
+        },
+      },
+    ] as never)
+
+    const wrapper = await mountAndWait()
+    expect(wrapper.find('[data-testid="entity-change-request-section"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="entity-cr-reference"]').text()).toContain('CR/2026/00042')
+    expect(wrapper.find('[data-testid="entity-cr-status"]').text()).toContain('rejected')
+    expect(wrapper.find('[data-testid="entity-cr-rejection-reason"]').text()).toContain('Missing national ID')
+  })
 })

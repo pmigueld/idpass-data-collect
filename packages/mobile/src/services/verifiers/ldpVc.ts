@@ -31,6 +31,7 @@
  * SHA-256(canonical credentialDoc)`, Ed25519-verified against the issuer key.
  */
 import * as jsonldMod from 'jsonld'
+import sodium from 'libsodium-wrappers'
 import { createOfflineDocumentLoader } from './jsonldContexts'
 import type { InjiTrustedIssuer } from '@/utils/formIoUtils'
 import { VcRejectReason, type VcResult } from '../injiVcService'
@@ -63,22 +64,12 @@ function base58Decode(s: string): Uint8Array {
 }
 
 async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
-  return new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes as BufferSource))
-}
-
-/** Import a raw Ed25519 public key (base64url JWK `x`) as a WebCrypto verify key. */
-async function importEd25519(x: string): Promise<CryptoKey | null> {
-  try {
-    return await globalThis.crypto.subtle.importKey(
-      'jwk',
-      { kty: 'OKP', crv: 'Ed25519', x: normalizeB64url(x) },
-      { name: 'Ed25519' },
-      false,
-      ['verify']
-    )
-  } catch {
-    return null
+  const subtle = globalThis.crypto?.subtle
+  if (subtle) {
+    return new Uint8Array(await subtle.digest('SHA-256', bytes as BufferSource))
   }
+  await sodium.ready
+  return sodium.crypto_hash_sha256(bytes)
 }
 
 function normalizeB64url(s: string): string {
@@ -87,6 +78,80 @@ function normalizeB64url(s: string): string {
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=+$/, '')
+}
+
+function decodeB64url(s: string): Uint8Array {
+  const b64 = normalizeB64url(s).replace(/-/g, '+').replace(/_/g, '/')
+  const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4))
+  const padded = b64 + pad
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(padded)) {
+    throw new Error('invalid base64url')
+  }
+  const bin = atob(padded)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i)
+  }
+  return out
+}
+
+function parseEd25519PublicKeyBytes(x: string): Uint8Array | null {
+  try {
+    const bytes = decodeB64url(x)
+    return bytes.length === 32 ? bytes : null
+  } catch {
+    return null
+  }
+}
+
+function isEd25519UnsupportedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const name = (err as { name?: string }).name
+  if (name === 'DataError' || name === 'OperationError') return false
+  if (name === 'NotSupportedError') return true
+  const msg = (err as { message?: string }).message?.toLowerCase() ?? ''
+  return msg.includes('not supported') || msg.includes('unrecognized')
+}
+
+/**
+ * Verify an Ed25519 signature using WebCrypto when available, falling back to
+ * `libsodium-wrappers` on older Chromium/Android WebViews where `crypto.subtle`
+ * is missing or does not support Ed25519 (`NotSupportedError`).
+ */
+async function verifyEd25519(
+  publicKeyB64: string,
+  publicKeyBytes: Uint8Array,
+  signatureBytes: Uint8Array,
+  verifyDataBytes: Uint8Array
+): Promise<boolean> {
+  const subtle = globalThis.crypto?.subtle
+  if (subtle) {
+    try {
+      const key = await subtle.importKey(
+        'jwk',
+        { kty: 'OKP', crv: 'Ed25519', x: normalizeB64url(publicKeyB64) },
+        { name: 'Ed25519' },
+        false,
+        ['verify']
+      )
+      return await subtle.verify(
+        { name: 'Ed25519' },
+        key,
+        signatureBytes as BufferSource,
+        verifyDataBytes as BufferSource
+      )
+    } catch (err) {
+      if (!isEd25519UnsupportedError(err)) {
+        throw err
+      }
+    }
+  }
+
+  await sodium.ready
+  if (signatureBytes.length !== sodium.crypto_sign_BYTES) {
+    return false
+  }
+  return sodium.crypto_sign_verify_detached(signatureBytes, verifyDataBytes, publicKeyBytes)
 }
 
 type Json = Record<string, unknown>
@@ -181,8 +246,8 @@ export async function verifyLdp(
     return { ok: false, reason: VcRejectReason.UNKNOWN_ISSUER }
   }
 
-  const key = await importEd25519(issuer.publicKey.ed25519)
-  if (!key) {
+  const publicKeyBytes = parseEd25519PublicKeyBytes(issuer.publicKey.ed25519)
+  if (!publicKeyBytes) {
     return { ok: false, reason: VcRejectReason.UNKNOWN_ISSUER }
   }
 
@@ -190,7 +255,7 @@ export async function verifyLdp(
   try {
     const data = await buildVerifyData(doc, proof)
     const sig = base58Decode((proof.proofValue as string).slice(1))
-    ok = await globalThis.crypto.subtle.verify({ name: 'Ed25519' }, key, sig as BufferSource, data as BufferSource)
+    ok = await verifyEd25519(issuer.publicKey.ed25519, publicKeyBytes, sig, data)
   } catch {
     // Canonicalization failure (un-bundled context) or malformed signature.
     return { ok: false, reason: VcRejectReason.INVALID_SIGNATURE }
@@ -230,8 +295,8 @@ export async function verifyLdp(
 }
 
 async function sha256Hex(input: string): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
-  return Array.from(new Uint8Array(digest))
+  const digest = await sha256(new TextEncoder().encode(input))
+  return Array.from(digest)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('')
 }

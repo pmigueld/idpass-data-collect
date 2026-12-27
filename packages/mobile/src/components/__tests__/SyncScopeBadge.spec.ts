@@ -140,4 +140,22 @@ describe('SyncScopeBadge', () => {
     expect(text).toContain('since')
     expect(text).toMatch(/\d/)
   })
+
+  it('renders a compound time window with both rolling days and fixed floor', async () => {
+    scopeRef.value = {
+      areaIds: null,
+      entityTypes: null,
+      timeWindow: {
+        type: 'compound',
+        rollingDays: 30,
+        fixedFloor: '2026-01-15T00:00:00.000Z',
+      },
+      hash: 'h',
+    }
+    const container = await renderBadge()
+    const badge = container.querySelector('[data-testid="sync-scope-badge"]')
+    const text = badge!.textContent ?? ''
+    expect(text).toContain('last 30d')
+    expect(text).toContain('since')
+  })
 })

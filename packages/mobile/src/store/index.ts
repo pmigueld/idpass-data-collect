@@ -104,7 +104,8 @@ export const initStore = async (
     if (!refreshToken) {
       throw new Error('No stored refresh token available for re-authentication')
     }
-    const response = await fetch(`${syncServerUrl}/api/users/refresh`, {
+    const normalizedSyncUrl = (syncServerUrl ?? '').trim().replace(/\/+$/, '')
+    const response = await fetch(`${normalizedSyncUrl}/api/users/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken }),

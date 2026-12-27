@@ -37,7 +37,7 @@
     "seed": "bash scripts/seed.sh",
     "lint": "pnpm -r --if-present run lint",
     "type-check": "pnpm -r --if-present run type-check",
-    "ci:install": "pnpm install",
+    "ci:install": "pnpm install --frozen-lockfile",
     "prepare": "[ \"$CI\" != \"true\" ] && husky install || echo 'Skipping husky in CI'",
     "pr-check": "./scripts/pr-check.sh",
     "test:e2e:mobile": "pnpm --filter @idpass/data-collect-mobile test:e2e",

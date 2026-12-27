@@ -20,42 +20,27 @@ The OpenSPP adapter supports:
 
 ## Configuration Requirements
 
-The OpenSPP adapter requires the following configuration in your app config file:
+The OpenSPP V1 adapter requires `"openspp-v1-adapter"` for backend sync (`syncServer.ts` only registers `"openspp-v1-adapter"` and `"openspp-v2-adapter"`; the deprecated `"openspp-adapter"` value is a config-schema-only legacy alias and must be migrated to `"openspp-v1-adapter"`). Configure it with `adapterConfig` and top-level `fieldMappings`:
 
 ```json
 {
   "externalSync": {
-    "type": "openspp-adapter",
+    "type": "openspp-v1-adapter",
     "url": "https://openspp.example.com",
     "auth": "basic",
-    "extraFields": [
+    "adapterConfig": {
+      "database": "openspp",
+      "username": "admin",
+      "password": "your-password",
+      "batchSize": 50,
+      "batchDelayMs": 1000,
+      "maxRetries": 2
+    },
+    "fieldMappings": [
       {
-        "name": "database",
-        "value": "openspp"
-      },
-      {
-        "name": "username",
-        "value": "admin"
-      },
-      {
-        "name": "password",
-        "value": "your-password"
-      },
-      {
-        "name": "batchSize",
-        "value": "50"
-      },
-      {
-        "name": "batchDelayMs",
-        "value": "1000"
-      },
-      {
-        "name": "maxRetries",
-        "value": "2"
-      },
-      {
-        "name": "fieldMappings",
-        "value": "[{\"formField\":\"first_name\",\"opensppField\":\"firstname\",\"transformer\":{\"type\":\"text\"}}]"
+        "formField": "first_name",
+        "opensppField": "firstname",
+        "transformer": { "type": "text" }
       }
     ]
   }
@@ -66,13 +51,13 @@ The OpenSPP adapter requires the following configuration in your app config file
 
 ### Required Fields
 
-- `type`: Must be set to `"openspp-adapter"` (required)
+- `type`: Must be `"openspp-v1-adapter"` for backend sync (the deprecated `"openspp-adapter"` alias is config-schema-only and must be migrated to `"openspp-v1-adapter"`)
 - `url`: The base URL of your OpenSPP/Odoo instance (required)
 - `auth`: Authentication method, typically `"basic"` (required)
 
-### Extra Fields Array
+### `adapterConfig` Object
 
-The `extraFields` array allows you to configure additional parameters:
+Adapter-specific parameters live under `externalSync.adapterConfig` (the legacy `extraFields` array is deprecated/optional):
 
 | Field Name      | Description                                    | Required | Default | Notes                                                      |
 | --------------- | ---------------------------------------------- | -------- | ------- | ---------------------------------------------------------- |
@@ -82,7 +67,10 @@ The `extraFields` array allows you to configure additional parameters:
 | `batchSize`     | Number of entities to process per batch        | No       | 50      | Controls how many records are sent in each batch          |
 | `batchDelayMs`  | Delay between batches in milliseconds          | No       | 1000    | Prevents overwhelming the API with rapid requests          |
 | `maxRetries`    | Maximum retry attempts for failed entities     | No       | 2       | Number of times to retry failed sync operations            |
-| `fieldMappings` | JSON array of field mappings                   | No       | []      | Field mappings with transformers (see Field Mapping below) |
+
+### Top-Level `fieldMappings`
+
+An array of `FieldMapping` objects under `externalSync.fieldMappings` (default: `[]`).
 
 ## Field Mapping
 
@@ -190,20 +178,13 @@ Normalizes checkbox/dropdown values to boolean with configurable truthy/falsy va
 
 ### Configuring Field Mappings via Admin UI
 
-The Admin UI provides a visual interface for configuring field mappings:
+The Admin UI provides a visual interface in the program wizard:
 
-1. **Import OpenSPP Fields**: Use the "Import OpenSPP Fields" button to fetch field metadata from:
-   - Uploaded JSON file (sample OpenSPP payload)
-   - Pasted JSON payload
-   - Direct API fetch from OpenSPP/Odoo instance
-
-2. **Map Fields**: In the field mapping dialog:
-   - Select form fields from your configuration
-   - Select corresponding OpenSPP fields
-   - Choose appropriate transformer type
-   - Configure transformer options if needed
-
-3. **Save Mappings**: Mappings are saved as JSON in the `fieldMappings` extraField
+1. On the **Integration** step, select **OpenSPP V1** and enter the API URL, database name, username, and password.
+2. Complete the **Entity Forms** step, then advance to the **Field Mapping** step (`MappingStep.vue`).
+3. Click **Fetch Fields** to retrieve field metadata directly from your OpenSPP/Odoo instance via `POST /api/openspp-fields/fetch`.
+4. Click **Add Mapping** to map form fields to OpenSPP fields and configure transformers in the inline mapping table.
+5. Finish the wizard to save mappings under top-level `externalSync.fieldMappings`.
 
 ## Backend API Endpoints
 
@@ -324,7 +305,7 @@ Fetch field metadata directly from an OpenSPP/Odoo instance using the `fields_ge
 
 A Postman collection for testing OpenSPP JSON-RPC API endpoints is available at:
 
-`packages/backend/api/openspp-jsonrpc.postman_collection.json`
+`website/static/api/openspp-jsonrpc.postman_collection.json`
 
 This collection includes examples for:
 - Authentication
@@ -366,15 +347,15 @@ After all retries are exhausted, the entity is marked as failed and included in 
 
 ### Batch Processing Configuration
 
-Configure batch processing parameters in the `extraFields` array:
+Configure batch processing parameters in `adapterConfig`:
 
 ```json
 {
-  "extraFields": [
-    { "name": "batchSize", "value": "50" },
-    { "name": "batchDelayMs", "value": "1000" },
-    { "name": "maxRetries", "value": "2" }
-  ]
+  "adapterConfig": {
+    "batchSize": 50,
+    "batchDelayMs": 1000,
+    "maxRetries": 2
+  }
 }
 ```
 
@@ -449,29 +430,38 @@ Here's a complete example configuration for syncing individual beneficiary data:
     }
   ],
   "externalSync": {
-    "type": "openspp-adapter",
+    "type": "openspp-v1-adapter",
     "url": "https://openspp.example.com",
     "auth": "basic",
-    "extraFields": [
+    "adapterConfig": {
+      "database": "openspp",
+      "username": "admin",
+      "password": "secure-password",
+      "batchSize": 50
+    },
+    "fieldMappings": [
       {
-        "name": "database",
-        "value": "openspp"
+        "formField": "first_name",
+        "opensppField": "firstname",
+        "transformer": { "type": "text" }
       },
       {
-        "name": "username",
-        "value": "admin"
+        "formField": "last_name",
+        "opensppField": "lastname",
+        "transformer": { "type": "text" }
       },
       {
-        "name": "password",
-        "value": "secure-password"
+        "formField": "birth_date",
+        "opensppField": "birthdate",
+        "transformer": {
+          "type": "date",
+          "options": { "inputFormat": "auto", "outputFormat": "YYYY-MM-DD" }
+        }
       },
       {
-        "name": "batchSize",
-        "value": "50"
-      },
-      {
-        "name": "fieldMappings",
-        "value": "[{\"formField\":\"first_name\",\"opensppField\":\"firstname\",\"transformer\":{\"type\":\"text\"}},{\"formField\":\"last_name\",\"opensppField\":\"lastname\",\"transformer\":{\"type\":\"text\"}},{\"formField\":\"birth_date\",\"opensppField\":\"birthdate\",\"transformer\":{\"type\":\"date\",\"options\":{\"inputFormat\":\"auto\",\"outputFormat\":\"YYYY-MM-DD\"}}},{\"formField\":\"gender\",\"opensppField\":\"gender_id\",\"transformer\":{\"type\":\"id\"}}]"
+        "formField": "gender",
+        "opensppField": "gender_id",
+        "transformer": { "type": "id" }
       }
     ]
   }

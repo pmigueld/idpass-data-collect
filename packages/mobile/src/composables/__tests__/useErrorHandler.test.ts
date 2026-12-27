@@ -284,6 +284,17 @@ describe('useErrorHandler', () => {
       expect(message).toBe('Network failed')
     })
 
+    it('should include syncServerUrl in actionable network error diagnostics', () => {
+      const error = { message: 'Network Error' }
+      vi.mocked(isNetworkError).mockReturnValue(true)
+
+      const message = errorHandler.getErrorMessage(error, {
+        syncServerUrl: 'https://sync.example.org',
+      })
+      expect(message).toContain('https://sync.example.org')
+      expect(message).toContain('Unable to reach sync server')
+    })
+
     it('should return generic message for unknown errors', () => {
       const message = errorHandler.getErrorMessage({})
       expect(message).toBe('An unexpected error occurred. Please try again.')

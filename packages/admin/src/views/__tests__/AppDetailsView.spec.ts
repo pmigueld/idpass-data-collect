@@ -93,8 +93,19 @@ describe('AppDetailsView', () => {
       expect(tabLabels).toContain('Entities')
       expect(tabLabels).toContain('Forms')
       expect(tabLabels).toContain('Integration')
+      expect(tabLabels).toContain('Inji Verify')
       expect(tabLabels).toContain('Field Mapping')
       expect(tabLabels).toContain('Authentication')
+    })
+
+    it('renders InjiCard inside the Inji Verify tab', async () => {
+      const wrapper = await mountAndWait()
+      const tabs = wrapper.findAllComponents({ name: 'v-tab' })
+      const injiTab = tabs.find((t) => t.text() === 'Inji Verify')
+      expect(injiTab).toBeDefined()
+      await injiTab!.trigger('click')
+      await nextTick()
+      expect(wrapper.findComponent({ name: 'InjiCard' }).exists()).toBe(true)
     })
   })
 
@@ -245,6 +256,55 @@ describe('AppDetailsView', () => {
       const chips = wrapper.findAllComponents({ name: 'v-chip' })
       const chipTexts = chips.map((c) => c.text())
       expect(chipTexts.some((t) => t.includes('training'))).toBe(true)
+    })
+  })
+
+  describe('deploy URL warning', () => {
+    it('warns when deployment URL uses localhost', async () => {
+      const { getApp, getAppConfigJsonUrl } = await import('@/api')
+      vi.mocked(getApp).mockResolvedValueOnce({
+        id: 'test-id',
+        artifactId: 'artifact-1',
+        name: 'Test Program',
+        entityForms: [],
+        entityData: [],
+      })
+      vi.mocked(getAppConfigJsonUrl).mockReturnValueOnce('http://localhost:3000/config.json')
+      const wrapper = await mountAndWait()
+      const vm = wrapper.vm as unknown as { deployUrlWarning: string }
+      expect(vm.deployUrlWarning).toContain('PUBLIC_BASE_URL')
+      expect(vm.deployUrlWarning).toContain('http://localhost:3000')
+    })
+
+    it('warns when deployment URL uses plain http://', async () => {
+      const { getApp, getAppConfigJsonUrl } = await import('@/api')
+      vi.mocked(getApp).mockResolvedValueOnce({
+        id: 'test-id',
+        artifactId: 'artifact-1',
+        name: 'Test Program',
+        entityForms: [],
+        entityData: [],
+      })
+      vi.mocked(getAppConfigJsonUrl).mockReturnValueOnce('http://192.168.1.50:3000/config.json')
+      const wrapper = await mountAndWait()
+      const vm = wrapper.vm as unknown as { deployUrlWarning: string }
+      expect(vm.deployUrlWarning).toContain('plain HTTP')
+      expect(vm.deployUrlWarning).toContain('PUBLIC_BASE_URL')
+    })
+
+    it('does not warn when deployment URL uses public https://', async () => {
+      const { getApp, getAppConfigJsonUrl } = await import('@/api')
+      vi.mocked(getApp).mockResolvedValueOnce({
+        id: 'test-id',
+        artifactId: 'artifact-1',
+        name: 'Test Program',
+        entityForms: [],
+        entityData: [],
+      })
+      vi.mocked(getAppConfigJsonUrl).mockReturnValueOnce('https://sync.example.org/config.json')
+      const wrapper = await mountAndWait()
+      const vm = wrapper.vm as unknown as { deployUrlWarning: string }
+      expect(vm.deployUrlWarning).toBe('')
     })
   })
 })

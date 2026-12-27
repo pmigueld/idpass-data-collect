@@ -46,6 +46,19 @@ export const timeWindowSchema = z.union([
 export type TimeWindow = z.infer<typeof timeWindowSchema>;
 
 /**
+ * Compound time window produced when intersecting a rolling window with a fixed
+ * floor. Both bounds are enforced at request time (`max(rollingFloor, fixedFloor)`)
+ * so neither bound is ever widened while keeping `computeScopeHash` deterministic.
+ */
+export interface CompoundTimeWindow {
+  type: "compound";
+  rollingDays: number;
+  fixedFloor: string;
+}
+
+export type EffectiveTimeWindow = TimeWindow | CompoundTimeWindow;
+
+/**
  * Policy declared on a tenant config or on a user/role assignment. Each
  * dimension is optional; null/missing = unbounded for that dimension.
  */
@@ -68,7 +81,7 @@ export type SyncScopeOverride = z.infer<typeof syncScopeOverrideSchema>;
 export interface EffectiveScope {
   areaIds: string[] | null;
   entityTypes: ScopeEntityType[] | null;
-  timeWindow: TimeWindow | null;
+  timeWindow: EffectiveTimeWindow | null;
   /** Increment when the scope shape changes; informs `scope_hash` collisions. */
   schemaVersion: 1;
 }

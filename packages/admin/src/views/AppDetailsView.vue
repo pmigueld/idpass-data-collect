@@ -37,10 +37,11 @@ import SyncStatusPanel from '@/components/SyncStatusPanel.vue'
 import SyncScopeCard from '@/components/SyncScopeCard.vue'
 import ProgramsCard from '@/components/ProgramsCard.vue'
 import Claim169Card from '@/components/Claim169Card.vue'
+import InjiCard from '@/components/InjiCard.vue'
 import FormPreviewDialog from '@/components/FormPreviewDialog.vue'
 import { useFeatureFlag } from '@/composables/useFeatureFlag'
 import type { SyncScopePolicy } from '@idpass/data-collect-core'
-import type { AppProgram, Claim169Config } from '@/api'
+import type { AppProgram, Claim169Config, InjiConfig } from '@/api'
 
 interface EntityForm {
   name: string
@@ -97,6 +98,7 @@ interface AppConfig {
   syncScope?: SyncScopePolicy | null
   programs?: AppProgram[]
   claim169?: Claim169Config | null
+  inji?: InjiConfig | null
   createdAt?: string
   updatedAt?: string
 }
@@ -119,7 +121,7 @@ const router = useRouter()
 const app = ref<AppConfig | null>(null)
 const isLoading = ref(true)
 const error = ref<string | null>(null)
-const activeTab = ref<'entities' | 'forms' | 'integration' | 'mapping' | 'auth' | 'programs' | 'claim169'>('entities')
+const activeTab = ref<'entities' | 'forms' | 'integration' | 'mapping' | 'auth' | 'programs' | 'claim169' | 'inji'>('entities')
 const showQrDialog = ref(false)
 const showAuthDialog = ref(false)
 const isDeleting = ref(false)
@@ -143,6 +145,15 @@ const editableClaim169 = computed<Claim169Config>({
   set: (value) => {
     if (!app.value) return
     app.value = { ...app.value, claim169: value }
+  },
+})
+
+const editableInji = computed<InjiConfig>({
+  get: () =>
+    app.value?.inji ?? { enabled: false, trustedIssuers: [], credentialTemplates: [] },
+  set: (value) => {
+    if (!app.value) return
+    app.value = { ...app.value, inji: value }
   },
 })
 
@@ -322,6 +333,27 @@ const qrUrl = computed(() => {
     console.error('Failed to resolve QR URL', err)
     return ''
   }
+})
+
+const deployUrlWarning = computed(() => {
+  const targetUrl = downloadUrl.value || qrUrl.value
+  if (!targetUrl) {
+    return ''
+  }
+  try {
+    const parsed = new URL(targetUrl)
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0'
+    if (isLoopback) {
+      return `The deployment URL (${parsed.origin}) uses a local loopback host that mobile devices cannot reach. Configure an HTTPS PUBLIC_BASE_URL on the backend before distributing to devices.`
+    }
+    if (parsed.protocol === 'http:') {
+      return `The deployment URL (${parsed.origin}) uses plain HTTP, which is blocked in release mobile builds. Configure an HTTPS PUBLIC_BASE_URL on the backend before distributing to devices.`
+    }
+  } catch {
+    return ''
+  }
+  return ''
 })
 
 const handleQrError = () => {
@@ -645,6 +677,7 @@ watch(
               <v-tab value="integration">Integration</v-tab>
               <v-tab v-if="isOpenSppAdapter" value="programs">Programs</v-tab>
               <v-tab v-if="isOpenSppAdapter" value="claim169">Claim-169</v-tab>
+              <v-tab value="inji">Inji Verify</v-tab>
               <v-tab value="mapping">Field Mapping</v-tab>
               <v-tab value="auth">Authentication</v-tab>
             </v-tabs>
@@ -893,6 +926,21 @@ watch(
                 </div>
               </v-window-item>
 
+              <v-window-item value="inji">
+                <div class="section-panel">
+                  <div class="section-panel__header">
+                    <div>
+                      <h2 class="section-panel__title">Inji Verify</h2>
+                      <p class="section-panel__subtitle">
+                        Tenant-level trust anchors and credential templates for
+                        offline Inji Wallet verifiable credential checks.
+                      </p>
+                    </div>
+                  </div>
+                  <InjiCard :app-id="app.id" v-model="editableInji" />
+                </div>
+              </v-window-item>
+
               <v-window-item value="mapping">
                 <div class="section-panel">
                   <div class="section-panel__header">
@@ -1105,6 +1153,16 @@ watch(
         <p v-if="!qrError" class="text-body-2 text-medium-emphasis">
           Scan from the mobile app to load this program configuration onto a device.
         </p>
+        <v-alert
+          v-if="deployUrlWarning"
+          type="warning"
+          variant="tonal"
+          density="compact"
+          class="mt-3 text-left"
+          data-testid="deploy-url-warning"
+        >
+          {{ deployUrlWarning }}
+        </v-alert>
         <v-alert v-if="qrError" type="warning" variant="tonal" density="compact" class="mt-2">
           Ensure the URL in the code is accessible from your network.
           If using localhost, configure PUBLIC_BASE_URL in your backend environment.

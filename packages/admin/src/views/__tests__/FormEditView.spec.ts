@@ -155,11 +155,13 @@ describe('FormEditView', () => {
     expect(push).toHaveBeenCalledWith({ name: 'app-details', params: { id: 'demo-registry' } })
   })
 
-  it('forwards configured Inji credential templates to FormioBuilder', async () => {
-    const templates = [{ id: 'farmer-v1', claimLabel: 'Farmer Credential' }]
+  it('passes inji credentialTemplates to FormioBuilder', async () => {
+    const templates = [
+      { id: 'farmer-v1', matchTypes: ['FarmerCredential'], expectedFormat: 'ldp_vc' as const },
+    ]
     vi.mocked(getApp).mockResolvedValue({
       ...baseConfig(),
-      inji: { enabled: true, credentialTemplates: templates },
+      inji: { enabled: true, trustedIssuers: [], credentialTemplates: templates },
     })
     const wrapper = await mountView()
     const builder = wrapper.findComponent({ name: 'FormioBuilder' })

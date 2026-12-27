@@ -62,20 +62,15 @@ The built files will be in the `dist/` directory.
 - Configure entity form dependencies
 
 ### External Sync Configuration
-- Configure OpenSPP adapter with field mappings
-- Import OpenSPP field metadata (JSON upload, paste, or API fetch)
+- Configure OpenSPP V1/V2, OpenFn, and Mock Registry adapters
+- Fetch OpenSPP field metadata directly from OpenSPP V1 (`fields_get`) or V2 (27 static core fields + Studio API) in the wizard's Field Mapping step
 - Map form fields to OpenSPP fields with transformers
 - Configure batch processing settings
 
-### Submission Review Workflow
-- Review submitted form data through a pending/approved/rejected pipeline
-- Approve or reject individual submissions with optional reviewer comments
-- Audit trail of all review decisions
-
 ### Duplicate Detection and Resolution
 - Automatic flagging of potential duplicate entities
-- Side-by-side comparison UI for reviewing suspected duplicates
-- Merge or dismiss duplicate candidates
+- Side-by-side comparison UI for reviewing suspected duplicates (`⋮ → Duplicates`)
+- Keep both or keep existing duplicate candidates
 
 ### User Management
 - Create and manage user accounts
@@ -115,7 +110,7 @@ pnpm type-check
 ## Technology Stack
 
 - Vue 3 with Composition API
-- Vuetify 3 for UI components
+- Vuetify 4 for UI components
 - Form.io for form building
 - Pinia for state management
 - Vue Router for navigation

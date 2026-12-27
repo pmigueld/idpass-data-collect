@@ -32,6 +32,7 @@ export {
   OpenSppV2Client,
   PreconditionFailedError,
   ConflictError,
+  BadRequestError,
   ChangeRequestRevisionNeededError,
 } from "./v2/OpenSppV2Client";
 export { default as OpenSppV2SyncAdapter } from "./v2/OpenSppV2SyncAdapter";
@@ -58,6 +59,9 @@ export {
   getCR,
   setCR,
   deleteCR,
+  listAllCRs,
   listInFlightCRs,
+  summarizeCRs,
+  computeDetailHash,
 } from "./v2/changeRequestStore";
-export type { CRRecord } from "./v2/changeRequestStore";
+export type { CRRecord, CRSummary } from "./v2/changeRequestStore";

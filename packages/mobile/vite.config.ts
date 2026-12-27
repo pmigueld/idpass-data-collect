@@ -61,6 +61,8 @@ export default defineConfig({
   // lazy dynamic imports that break when inlined. We pre-resolve the native
   // module reference via a manual chunk to avoid the circular init issue.
   build: {
+    target: 'chrome80',
+    cssTarget: 'chrome80',
     rollupOptions: {
       output: {
         manualChunks: undefined,

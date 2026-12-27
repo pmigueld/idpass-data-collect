@@ -72,7 +72,7 @@ Analytics and reporting dashboard:
 ### Installation
 
 ```bash
-cd admin
+cd packages/admin
 pnpm install
 ```
 
@@ -148,14 +148,14 @@ External sync will not run while there are unresolved potential duplicate pairs 
 
 ### Resolving duplicates in the Admin UI
 
-Administrators access the duplicate review queue via the **Data Viewer** section of the admin interface (requires the Admin role).
+Administrators access the duplicate review queue from a program's detail page via the **`⋮` menu → Duplicates** (`DuplicatesView.vue`, requires the Admin role).
 
 For each flagged pair, two resolution options are available:
 
 | Action | Effect |
 | :--- | :--- |
-| **Keep both** | Marks the pair as reviewed without deleting either entity. Both records remain in the system. |
-| **Delete new** | Submits a `resolve-duplicate` form with `shouldDelete: true`, which deletes the newly created entity and retains the existing one. |
+| **Keep Both** | Marks the pair as reviewed without deleting either entity. Both records remain in the system. |
+| **Keep Existing** | Submits a `resolve-duplicate` form with `shouldDelete: true`, deleting the duplicate candidate and retaining the existing entity. |
 
 The resolution is submitted as a standard form event and is therefore audited and synchronised like any other data change.
 
@@ -204,14 +204,6 @@ sequenceDiagram
 ```env
 # API Configuration
 VITE_API_URL=http://localhost:3000
-
-# Feature Flags
-VITE_ENABLE_ANALYTICS=true
-VITE_ENABLE_EXPORT=true
-
-# Branding
-VITE_APP_TITLE="ID PASS DataCollect Admin"
-VITE_APP_LOGO_URL="/logo.svg"
 ```
 
 ### Build Configuration
@@ -219,59 +211,26 @@ VITE_APP_LOGO_URL="/logo.svg"
 Vite configuration supports:
 - TypeScript compilation
 - Vue 3 composition API
+- Vuetify 4 UI components
 - CSS preprocessing
 - Asset optimization
-- Environment-specific builds
 
-## Components
+## Views & Components
 
-### Core Components
-
-#### UserManager
-Complete user management interface:
-```vue
-<template>
-  <UserManager 
-    :users="users" 
-    @create-user="handleCreateUser"
-    @edit-user="handleEditUser"
-    @delete-user="handleDeleteUser"
-  />
-</template>
-```
-
-#### ConfigEditor
-App configuration management:
-```vue
-<template>
-  <ConfigEditor 
-    :config="appConfig"
-    @save="handleSaveConfig"
-    @validate="handleValidateConfig"
-  />
-</template>
-```
-
-#### DataViewer
-Entity data visualization:
-```vue
-<template>
-  <DataViewer 
-    :entities="entities"
-    :filters="filters"
-    @export="handleExport"
-    @refresh="handleRefresh"
-  />
-</template>
-```
+### Core Views
+- **`AppManagerView.vue` / `AppDetailsView.vue`**: Program list, detail tabs (including the Entities tab table), sync status, and QR deployment
+- **`WizardLayout.vue`** (`packages/admin/src/layouts/WizardLayout.vue`, with step views in `packages/admin/src/views/wizard/`): Multi-step program creation/editing wizard (General, Integration, Entity Forms, Field Mapping, Programs, Claim-169, Inji Verify, Authentication, Review)
+- **`EntityDetailView.vue`**: Entity detail inspection, members, event history, and attachments
+- **`DuplicatesView.vue`**: Potential duplicate pair review queue
+- **`ConflictsView.vue`**: Sync conflict review and resolution
+- **`UsersView.vue`**: User and role management
 
 ### Shared Components
 Reusable UI components:
-- Form input components
-- Data table with sorting/filtering
-- Modal dialogs
-- Loading states
-- Error handling
+- `FormioBuilder.vue` (Form.io visual form designer)
+- `SyncStatusPanel.vue` (external sync trigger & status)
+- `AdapterConfigFields.vue` (dynamic adapter configuration fields)
+- `InjiEditor.vue` / `Claim169Editor.vue` (credential verification editors)
 
 ## Theming and Customization
 
@@ -309,11 +268,6 @@ Customize the interface appearance:
 pnpm test:unit
 ```
 
-### Component Testing
-```bash
-pnpm test:component
-```
-
 ### End-to-End Tests
 ```bash
 pnpm test:e2e
@@ -322,7 +276,7 @@ pnpm test:e2e
 ## Deployment
 
 ### Static Hosting
-Deploy built assets to:
+Deploy built assets (`pnpm build`) to:
 - Nginx/Apache web servers
 - CDN services (Cloudflare, AWS CloudFront)
 - Static hosting platforms (Netlify, Vercel)
@@ -332,18 +286,6 @@ Deploy built assets to:
 FROM nginx:alpine
 COPY dist/ /usr/share/nginx/html/
 COPY nginx.conf /etc/nginx/nginx.conf
-```
-
-### Environment-Specific Builds
-```bash
-# Development
-pnpm build:dev
-
-# Staging
-pnpm build:staging
-
-# Production
-pnpm build:prod
 ```
 
 ## Browser Support

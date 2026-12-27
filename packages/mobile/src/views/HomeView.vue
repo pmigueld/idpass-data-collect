@@ -21,12 +21,15 @@
 import { useDatabase } from '@/database'
 import { TenantAppData } from '@/schemas/tenantApp.schema'
 import { initStore, closeStore, store } from '@/store'
+import { useAuthManagerStore } from '@/store/authManager'
 import { usePlatform } from '@/platform'
 import { useBarcodeScan } from '@/composables/useBarcodeScan'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { registerIssuerKey } from '@/services/claim169Service'
+import { invalidateSyncServerUrlCache } from '@/utils/getSyncServerByAppId'
+import { diagnoseSyncServerUrl, isHttpAllowed } from '@/utils/syncUrlDiagnostics'
 
 interface AppStats {
   totalRecords: number
@@ -35,7 +38,8 @@ interface AppStats {
 }
 
 const router = useRouter()
-const { showError, showSuccess } = useSnackbar()
+const authManagerStore = useAuthManagerStore()
+const { showError, showSuccess, showMessage } = useSnackbar()
 
 const { isNative } = usePlatform()
 const isMobile = isNative
@@ -183,6 +187,14 @@ const isNewerVersion = (incoming: string | undefined, existing: string | undefin
   return false
 }
 
+const resetProgramRuntime = async (appId: string) => {
+  invalidateSyncServerUrlCache(appId)
+  await closeStore(appId)
+  if (authManagerStore.appId === appId) {
+    authManagerStore.$reset()
+  }
+}
+
 const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
   if (!config?.id || !config?.name || !config?.entityForms) {
     throw new Error('Invalid Collection Program configuration: missing required fields')
@@ -202,6 +214,8 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
         `The incoming version ${config.version ?? '(unknown)'} is not newer.`
       )
     }
+
+    const previousId = existing.id
 
     await existing.patch({
       id: config.id,
@@ -223,6 +237,10 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
       // installs that didn't carry programs the first time.
       programs: config.programs,
     })
+    await resetProgramRuntime(config.id)
+    if (previousId && previousId !== config.id) {
+      await resetProgramRuntime(previousId)
+    }
     return
   }
 
@@ -230,12 +248,14 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
     ...config,
     url: config.url || sourceUrl
   })
+  await resetProgramRuntime(config.id)
 }
 
 const loadAppFromUrl = async (url: string) => {
   try {
     const parsed = new URL(url)
-    const allowedSchemes = import.meta.env.DEV ? ['https:', 'http:'] : ['https:']
+    const allowHttp = isHttpAllowed()
+    const allowedSchemes = allowHttp ? ['https:', 'http:'] : ['https:']
     if (!allowedSchemes.includes(parsed.protocol)) {
       throw new Error(`Invalid URL scheme "${parsed.protocol}" — only ${allowedSchemes.join(', ')} allowed`)
     }
@@ -258,13 +278,23 @@ const loadAppFromUrl = async (url: string) => {
   }
 }
 
+const notifyProgramImported = (config: TenantAppData | undefined, verb: string) => {
+  const name = config?.name || 'Collection Program'
+  const warning = diagnoseSyncServerUrl(config?.syncServerUrl)
+  if (warning) {
+    showMessage(`${verb} "${name}", but ${warning.message}`, 'warning', 8000)
+    return
+  }
+  showSuccess(`Successfully ${verb.toLowerCase()} "${name}"`)
+}
+
 const handleLoadAppFromInput = async () => {
   isLoadingApp.value = true
   try {
     const savedConfig = await loadAppFromUrl(appUrl.value)
     openInputAppDialog.value = false
     appUrl.value = ''
-    showSuccess(`Successfully loaded "${savedConfig?.name || 'Collection Program'}"`)
+    notifyProgramImported(savedConfig, 'Loaded')
   } catch {
     // Error already handled by loadAppFromUrl
   } finally {
@@ -289,7 +319,7 @@ const handleFileChange = async (event: Event) => {
     const text = await file.text()
     const json = JSON.parse(text) as TenantAppData
     await saveTenantApp(json)
-    showSuccess(`Successfully imported "${json?.name || 'Collection Program'}"`)
+    notifyProgramImported(json, 'Imported')
   } catch (error) {
     console.error(error)
     const message = error instanceof Error ? error.message : 'Unable to import the selected file. Please verify it is a valid Collection Program JSON.'
@@ -314,7 +344,7 @@ const handleScanApp = async () => {
     const url = await scan()
     const savedConfig = await loadAppFromUrl(url)
 
-    showSuccess(`Successfully added "${savedConfig?.name || 'Collection Program'}"`)
+    notifyProgramImported(savedConfig, 'Added')
   } catch (error) {
     if (error instanceof Error && error.message === 'Scan cancelled') return
     console.error('Error scanning QR code:', error)

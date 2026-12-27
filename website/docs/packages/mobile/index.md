@@ -9,7 +9,7 @@ The Mobile package is an offline-first client application for ID PASS DataCollec
 
 The Mobile package provides a Vue.js-based mobile application for ID PASS DataCollect, built with Capacitor for cross-platform mobile development. It supports both traditional form-based data collection and dynamic app configurations.
 
-Built with Vue 3, Vuetify 3, TypeScript, XState v5, and Capacitor, the mobile application offers a flexible data collection solution for:
+Built with Vue 3, Vuetify 4, TypeScript, XState v5, and Capacitor 8, the mobile application offers a flexible data collection solution for:
 - Dynamic app configuration loading via QR codes or URLs
 - Traditional form-based data collection
 - Offline-first data storage via the `@idpass/data-collect-core` library (IndexedDB)
@@ -26,17 +26,18 @@ Built with Vue 3, Vuetify 3, TypeScript, XState v5, and Capacitor, the mobile ap
 - **Secure Storage**: Sensitive credentials stored with `@aparajita/capacitor-secure-storage`
 - **Multi-Provider Auth**: Support for multiple authentication providers per app configuration
 - **QR Code Scanning**: Built-in barcode scanning for app configuration loading
-- **Material Design 3 UI**: Vuetify 3 components for a consistent, mobile-optimized interface
+- **Credential Verification**: Claim-169 QR verification (`ToolsView.vue`) and offline Inji Wallet per-field Verifiable Credential verification (PixelPass QR / SD-JWT / JWT-VC / JSON-LD `ldp_vc`)
+- **Material Design 3 UI**: Vuetify 4 components for a consistent, mobile-optimized interface
 - **Error Overlay**: Global error handling with user-facing snackbar notifications
 
 ## Technology Stack
 
 | Layer | Technology |
 | :--- | :--- |
-| UI Framework | Vue 3 + Vuetify 3 (Material Design 3) |
+| UI Framework | Vue 3 + Vuetify 4 (Material Design 3) |
 | State Management | XState v5 (`authMachine`, `lockMachine`) + Pinia |
 | Storage | IndexedDB via `@idpass/data-collect-core` |
-| Platform Bridge | Capacitor 6 |
+| Platform Bridge | Capacitor 8 |
 | Biometrics | `@aparajita/capacitor-biometric-auth` |
 | Secure Storage | `@aparajita/capacitor-secure-storage` |
 | Forms | FormIO (`@formio/vue` 6, `@formio/js` 5) |
@@ -225,7 +226,7 @@ authStore.send({ type: 'LOGIN', provider: 'auth0' });
 ### Authentication Components
 
 #### LoginView.vue
-The login view uses Vuetify 3 components for a Material Design layout:
+The login view uses Vuetify 4 components for a Material Design layout:
 ```vue
 <template>
   <v-container class="fill-height">
@@ -340,15 +341,15 @@ onMounted(async () => {
 | `HomeView.vue` | `/` | App list and QR scanner entry point |
 | `AppView.vue` | `/app/:id` | Dynamic form rendering for a loaded app config |
 | `LoginView.vue` | `/login/:id` | Sync server credential login |
-| `DetailView.vue` | `/app/:id/entity/:eid` | Read-only entity detail |
-| `EditView.vue` | `/app/:id/entity/:eid/edit` | Entity edit form |
-| `SettingsView.vue` | `/settings` | App settings and biometric lock toggle |
-| `ToolsView.vue` | `/tools` | Developer/diagnostic tools |
+| `DetailView.vue` | `/app/:id/:rest(.+/)?:entity/:guid/detail` | Read-only entity detail (with Inji VC verified-field provenance) |
+| `EditView.vue` | `/app/:id/:rest(.+/)?:entity/:guid/edit` | Entity edit form |
+| `SettingsView.vue` | `/settings` | App settings, sync history, and developer options |
+| `ToolsView.vue` | `/tools` | Claim-169 QR credential verification |
 
 ### Key Components
 
 #### LockScreen.vue
-Full-screen overlay rendered by the `lockMachine` when the app is locked. Uses Vuetify 3 cards and buttons with Material Design icons:
+Full-screen overlay rendered by the `lockMachine` when the app is locked. Uses Vuetify 4 cards and buttons with Material Design icons:
 ```vue
 <template>
   <div class="lock-screen">

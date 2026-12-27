@@ -640,4 +640,23 @@ export class EventStoreImpl implements EventStore {
   listMetadataKeys(prefix: string): Promise<string[]> {
     return this.storageAdapter.listMetadataKeys(prefix);
   }
+
+  /**
+   * List metadata `(key, value)` entries whose key starts with `prefix`
+   * (tenant-scoped). Uses a single storage query when supported by the
+   * underlying adapter, falling back to `listMetadataKeys` + `getMetadataValue`.
+   */
+  async listMetadataEntries(prefix: string): Promise<Array<{ key: string; value: string }>> {
+    if (this.storageAdapter.listMetadataEntries) {
+      return this.storageAdapter.listMetadataEntries(prefix);
+    }
+    const keys = await this.listMetadataKeys(prefix);
+    const pairs = await Promise.all(
+      keys.map(async (key) => {
+        const value = await this.getMetadataValue(key);
+        return value !== null ? { key, value } : null;
+      }),
+    );
+    return pairs.filter((p): p is { key: string; value: string } => p !== null);
+  }
 }

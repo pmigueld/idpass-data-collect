@@ -25,6 +25,7 @@ interface ImportMetaEnv {
   readonly VITE_BACKEND_API_URL: string
   readonly VITE_SYNC_URL: string
   readonly VITE_DB_ENCRYPTION_PASSWORD: string
+  readonly VITE_ALLOW_HTTP?: string
 }
 
 interface ImportMeta {
