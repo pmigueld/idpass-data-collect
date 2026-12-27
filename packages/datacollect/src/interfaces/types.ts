@@ -98,6 +98,14 @@ export interface ExternalSyncState {
    * `revision` because of our own write.
    */
   pushing?: boolean;
+  /** External ids of the group members that both sides last agreed on. */
+  members?: string[];
+  /**
+   * External ids of the group members the last push was sent for. Until the
+   * external record is read again it may hold any mix of these and `members`,
+   * so only a difference from both is somebody else's change.
+   */
+  pushedMembers?: string[];
 }
 
 /**

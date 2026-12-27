@@ -1020,9 +1020,10 @@ describe("MockRegistrySyncAdapter", () => {
       expect(result.pushed).toBe(0);
       expect(result.skipped).toBe(1);
       expect(result.failed).toBe(0);
-      // With zero failures, watermark must advance so the blocker entity is
-      // skipped permanently and does not break future syncs.
-      expect(eventStore.setLastPushExternalSyncTimestamp).toHaveBeenCalledTimes(1);
+      expect(result.errors[0]).toMatchObject({ code: "PUSH_CONFLICT", retryable: true });
+      // A 409 on create is retried, so the watermark stays and the entity is
+      // selected again even though it is not a new edit.
+      expect(eventStore.setLastPushExternalSyncTimestamp).not.toHaveBeenCalled();
     });
 
     it("regression (M5): 409 Conflict on update is mapped to skipped", async () => {

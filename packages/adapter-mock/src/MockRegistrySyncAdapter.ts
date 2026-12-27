@@ -197,11 +197,23 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     const startTime = Date.now();
     try {
       const result = await this.client.health();
-      const healthy =
+      const up =
         (result.status === "ok" || result.status === "healthy") &&
         result.db !== "error";
+      if (!up) {
+        return {
+          healthy: false,
+          latency: Date.now() - startTime,
+          message: `Mock registry reports status=${result.status}${
+            result.db ? `, db=${result.db}` : ""
+          }`,
+        };
+      }
+      // `/health` needs no credentials. One authenticated read is what shows
+      // that this adapter can actually sign in.
+      await this.client.listPersons({ limit: 1 });
       return {
-        healthy,
+        healthy: true,
         latency: Date.now() - startTime,
         message: `Mock registry reports status=${result.status}${
           result.db ? `, db=${result.db}` : ""
@@ -367,6 +379,43 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     const submission = await resource.toSubmission(remote, local?.guid);
     if (!submission) return false;
 
+    let agreedMembers: string[] | undefined;
+    if (resource.type === EntityType.Group && Array.isArray(remote.memberships)) {
+      const registryUuids = new Set(
+        remote.memberships.filter(isActive).map((m) => m.person_uuid).filter((id): id is string => !!id),
+      );
+      if (!local) {
+        agreedMembers = [...registryUuids];
+      } else {
+        const localUuids = await this.localMemberUuids(local.modified as GroupDoc);
+        const desired = this.desiredMemberUuids(
+          localUuids,
+          registryUuids,
+          local.modified.externalSync?.members,
+          local.modified.externalSync?.pushedMembers,
+        );
+        // A removal we have not confirmed stays agreed, so the next push still sends it.
+        const pendingRemovals = (local.modified.externalSync?.members ?? []).filter(
+          (personUuid) => !localUuids.has(personUuid) && registryUuids.has(personUuid),
+        );
+        agreedMembers = [...new Set([...desired, ...pendingRemovals])];
+        const records = await this.toMembershipRecords({
+          ...remote,
+          memberships: remote.memberships.filter((m) => m.person_uuid && desired.has(m.person_uuid)),
+        });
+        const listed = new Set((records ?? []).map((record) => record.individualGuid));
+        const kept = (local.modified as GroupDoc).membershipRecords?.filter((record) => !listed.has(record.individualGuid)) ?? [];
+        const localOnly = [];
+        for (const record of kept) {
+          const member = (await this.eventApplierService.getEntityStore().getEntity(record.individualGuid))?.modified;
+          const personUuid = member && externalIdOf(member);
+          // No registry id yet: this member is still local-only and must stay.
+          if (!personUuid || desired.has(personUuid)) localOnly.push(record);
+        }
+        submission.data.membershipRecords = [...(records ?? []), ...localOnly];
+      }
+    }
+
     if (local) {
       if (local.modified.data?._displayName !== undefined) {
         submission.data._displayName = submission.data.name;
@@ -399,6 +448,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         version: applied ? stored.modified.version : (entity.externalSync?.version ?? 0),
         revision,
         pulledRevision: revision,
+        ...(agreedMembers ? { members: agreedMembers, pushedMembers: undefined } : {}),
       },
     }));
     return true;
@@ -596,9 +646,14 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
 
     const entityStore = this.eventApplierService.getEntityStore();
     const lastPush = await this.eventStore.getLastPushExternalSyncTimestamp();
-    const candidates: EntityPair[] = lastPush
+    const recent: EntityPair[] = lastPush
       ? await entityStore.getModifiedEntitiesSince(lastPush)
       : await entityStore.getAllEntities();
+    // An unsettled entity can be older than the watermark, for example after a
+    // projection rebuild. It still has to be pushed.
+    const seen = new Set(recent.map((pair) => pair.guid));
+    const older = (await entityStore.getAllEntities()).filter((pair) => !seen.has(pair.guid));
+    const candidates = [...recent, ...older];
 
     // Order: Individuals -> Groups -> Enrollment Records so externalIds exist
     // for group memberships and enrollment beneficiaries.
@@ -714,7 +769,16 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       await this.updateSync(guid, { revision: saved?.updated_at });
       remote = { ...current, ...saved, uuid: externalId };
     } else {
-      remote = await this.writeParent(guid, () => resource.create(entity));
+      try {
+        remote = await this.writeParent(guid, () => resource.create(entity));
+      } catch (error) {
+        // A 409 on create is often the response to a create that did land.
+        // Try again after the next pull has had a chance to link it.
+        if (error instanceof PushSkipped && error.code === "PUSH_CONFLICT") {
+          throw new PushSkipped(error.code, error.message, true);
+        }
+        throw error;
+      }
       if (!remote?.uuid) {
         throw new RetryableError("Registry did not return an ID for the created record");
       }
@@ -836,14 +900,57 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
     return { written };
   }
 
+  /** Person UUIDs of the individuals currently listed on the group. */
+  private async localMemberUuids(group: GroupDoc): Promise<Set<string>> {
+    const entityStore = this.eventApplierService.getEntityStore();
+    const local = new Set<string>();
+    for (const memberGuid of group.memberIds ?? []) {
+      const member = (await entityStore.getEntity(memberGuid))?.modified;
+      if (!member || member.type !== EntityType.Individual) continue;
+      const personUuid = externalIdOf(member);
+      if (personUuid) local.add(personUuid);
+    }
+    return local;
+  }
+
+  /**
+   * Membership both sides should hold.
+   *
+   * `agreed` is the set last confirmed with the registry. `pushed` is the set
+   * the last push sent and has not been read back yet. A registry member in
+   * neither is someone else's addition. A member is removed only when it is in
+   * `agreed` and no longer local.
+   */
+  private desiredMemberUuids(local: Set<string>, registry: Set<string>, agreed?: string[], pushed?: string[]): Set<string> {
+    const agreedSet = new Set(agreed ?? []);
+    const pushedSet = new Set(pushed ?? []);
+    const known = agreed !== undefined;
+    const desired = new Set<string>(local);
+    for (const personUuid of registry) {
+      if (!known || (!agreedSet.has(personUuid) && !pushedSet.has(personUuid))) {
+        desired.add(personUuid);
+      }
+    }
+    if (known) {
+      for (const personUuid of agreedSet) {
+        // Gone from either side after we had agreed: our removal, or theirs.
+        if (!local.has(personUuid) || !registry.has(personUuid)) desired.delete(personUuid);
+      }
+    }
+    return desired;
+  }
+
   private async pushGroupMembers(group: GroupDoc, remote: Group): Promise<ChildPush> {
     const client = this.client!;
     const entityStore = this.eventApplierService.getEntityStore();
     let written = false;
     let waiting = 0;
 
-    const activeRemote = new Set((remote.memberships ?? []).filter(isActive).map((m) => m.person_uuid));
+    const activeRemote = new Set(
+      (remote.memberships ?? []).filter(isActive).map((m) => m.person_uuid).filter((id): id is string => !!id),
+    );
     const local = new Set<string>();
+    const agreed = group.externalSync?.members;
 
     for (const memberGuid of group.memberIds ?? []) {
       const member = (await entityStore.getEntity(memberGuid))?.modified;
@@ -862,25 +969,34 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       try {
         await (role ? client.addMember(remote.uuid, personUuid, role) : client.addMember(remote.uuid, personUuid));
         written = true;
+        activeRemote.add(personUuid);
       } catch (error) {
         const isMember = async () =>
           ((await client.getGroup(remote.uuid))?.memberships ?? []).some(
             (m) => m.person_uuid === personUuid && isActive(m),
           );
         if (!(error instanceof ConflictError) || !(await isMember())) throw error;
+        activeRemote.add(personUuid);
       }
     }
 
+    // Remember what this push sent until the registry is read again.
+    await this.updateSync(group.guid, { pushedMembers: [...local] });
+
     for (const personUuid of activeRemote) {
-      // A person unknown here was never seen as a member, so nobody removed them.
-      if (!personUuid || local.has(personUuid) || !(await entityStore.getEntityByExternalId(personUuid))) continue;
+      // Remove only a member both sides had agreed on. Anyone else on the
+      // registry is a new member, not someone this group dropped.
+      if (!personUuid || local.has(personUuid) || !agreed?.includes(personUuid)) continue;
       try {
         await client.removeMember(remote.uuid, personUuid);
         written = true;
+        activeRemote.delete(personUuid);
       } catch (error) {
         if (!(error instanceof NotFoundError)) throw error;
       }
     }
+    const confirmed = [...local].filter((personUuid) => activeRemote.has(personUuid));
+    await this.updateSync(group.guid, { members: confirmed, pushedMembers: undefined });
 
     if (waiting === 0) return { written };
     const message = `${waiting} member(s) are not in the registry yet`;

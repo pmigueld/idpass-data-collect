@@ -23,6 +23,7 @@ import {
   EventApplierService,
   EventStoreImpl,
   ExternalSyncManager,
+  ProjectionRebuildService,
   SyncLevel,
   type EntityDoc,
   type FormSubmission,
@@ -30,7 +31,7 @@ import {
   type RecordDoc,
 } from "@idpass/data-collect-core";
 import { v4 as uuidv4 } from "uuid";
-import { ConflictError, MockRegistryClient, RetryableError } from "../MockRegistryClient.js";
+import { AuthError, ConflictError, MockRegistryClient, RetryableError } from "../MockRegistryClient.js";
 import { MockRegistrySyncAdapter } from "../MockRegistrySyncAdapter.js";
 import type { IdentityDocument } from "../types.js";
 import { FakeRegistry, SCHEME } from "./helpers/fakeRegistry.js";
@@ -115,7 +116,7 @@ describe("MockRegistrySyncAdapter over several sync cycles", () => {
     );
     for (let start = 0; start < events.length; start += pageSize) {
       for (const event of events.slice(start, start + pageSize)) {
-        await client.events.submitForm({ ...event, syncLevel: SyncLevel.REMOTE });
+        await client.events.submitForm({ ...event, syncLevel: SyncLevel.REMOTE }, { replay: true });
       }
     }
     return client.entityStore;
@@ -617,6 +618,121 @@ describe("MockRegistrySyncAdapter over several sync cycles", () => {
       await manager.synchronize();
       expect(update.mock.calls[0][1]).toMatchObject({ program_uuid: "program-b" });
       expect(update.mock.calls[0][1]).not.toHaveProperty("program_uri");
+    });
+  });
+
+  describe("review findings", () => {
+    it("keeps a newer registry edit and an unsent device edit across a rebuild", async () => {
+      const person = registry.addPerson({ contact_phone: "1" });
+      const other = registry.addPerson({ contact_phone: "1" });
+      await manager.synchronize();
+      const edited = await local(person.uuid);
+      await submit("update-individual", edited.guid, { contact_phone: "2" });
+
+      registry.setTime("2099-01-01T00:00:00.000Z");
+      registry.edit(other, { contact_phone: "REGISTRY" });
+      await new ProjectionRebuildService(stores.eventStore, stores.entityStore, stores.events).rebuild();
+
+      await manager.synchronize();
+      await manager.synchronize();
+      expect(registry.persons.get(person.uuid)!.contact_phone).toBe("2");
+      expect(registry.persons.get(other.uuid)!.contact_phone).toBe("REGISTRY");
+      expect((await local(other.uuid)).data.contact_phone).toBe("REGISTRY");
+    });
+
+    it("pushes an unsettled edit that is older than the push watermark", async () => {
+      const person = registry.addPerson({ contact_phone: "1" });
+      await manager.synchronize();
+      const { guid } = await local(person.uuid);
+      await submit("update-individual", guid, { contact_phone: "2" });
+      const pair = await stores.entityStore.getEntity(guid);
+      await stores.entityStore.saveEntity(pair!.initial, {
+        ...pair!.modified,
+        externalSync: { version: 0 },
+        lastUpdated: "2020-01-01T00:00:00.000Z",
+      });
+      await stores.eventStore.setLastPushExternalSyncTimestamp("2099-01-01T00:00:00.000Z");
+
+      await manager.synchronize();
+      expect(registry.persons.get(person.uuid)!.contact_phone).toBe("2");
+    });
+
+    it("retries a create that came back 409 and still sends its document", async () => {
+      const guid = uuidv4();
+      await submit("create-individual", guid, { given_name: "Ada", identity_documents: [passport("PP-9")] });
+      const create = jest.spyOn(MockRegistryClient.prototype, "createPerson");
+      const send = create.getMockImplementation()!;
+      create.mockImplementationOnce(async (data) => {
+        await send(data);
+        throw new ConflictError("identifier already exists", 409);
+      });
+
+      const first = await manager.synchronize();
+      expect(first.errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "PUSH_CONFLICT", retryable: true })]));
+      expect(await stores.eventStore.getLastPushExternalSyncTimestamp()).toBe("");
+
+      await manager.synchronize();
+      const [created] = registry.persons.values();
+      expect(registry.persons.size).toBe(1);
+      expect(created.identity_documents).toHaveLength(1);
+      expect((await byGuid(guid)).externalId).toBe(created.uuid);
+    });
+
+    it("does not put a removed member back when the group write response is lost", async () => {
+      const ada = registry.addPerson({ given_name: "A" });
+      const bo = registry.addPerson({ given_name: "B" });
+      const group = registry.addGroup({ memberships: [registry.member(ada.uuid), registry.member(bo.uuid)] });
+      await manager.synchronize();
+      const groupGuid = (await local(group.uuid)).guid;
+      const boGuid = (await local(bo.uuid)).guid;
+      await submit("update-group", groupGuid, { name: "Renamed" });
+      await submit("remove-member", groupGuid, { memberId: boGuid });
+
+      const update = jest.spyOn(MockRegistryClient.prototype, "updateGroup");
+      const send = update.getMockImplementation()!;
+      update.mockImplementationOnce(async (...args) => {
+        await send(...args);
+        throw new RetryableError("socket hang up");
+      });
+      await manager.synchronize();
+      update.mockImplementation(send);
+
+      await manager.synchronize();
+      await manager.synchronize();
+      const names = registry.groups.get(group.uuid)!.memberships!.map((m) => registry.persons.get(m.person_uuid!)!.given_name);
+      expect(names).toEqual(["A"]);
+      expect((await local<GroupDoc>(group.uuid)).memberIds).toHaveLength(1);
+    });
+
+    it("keeps a member someone else added while our push added another", async () => {
+      const [ada, bo, cy] = [registry.addPerson({ given_name: "A" }), registry.addPerson({ given_name: "B" }), registry.addPerson({ given_name: "C" })];
+      const group = registry.addGroup({ memberships: [registry.member(ada.uuid)] });
+      await manager.synchronize();
+      const groupGuid = (await local(group.uuid)).guid;
+      await submit("add-member", groupGuid, { members: [{ guid: (await local(bo.uuid)).guid, type: "individual" }] });
+
+      const add = jest.spyOn(MockRegistryClient.prototype, "addMember");
+      const send = add.getMockImplementation()!;
+      add.mockImplementationOnce(async (uuid, personUuid, role) => {
+        registry.edit(group, { memberships: [...(group.memberships ?? []), registry.member(cy.uuid)] });
+        return send(uuid, personUuid, role);
+      });
+      await manager.synchronize();
+      add.mockImplementation(send);
+
+      await submit("update-group", groupGuid, { name: "Renamed" });
+      await manager.synchronize();
+      const names = registry.groups.get(group.uuid)!.memberships!.map((m) => registry.persons.get(m.person_uuid!)!.given_name).sort();
+      expect(names).toEqual(["A", "B", "C"]);
+    });
+
+    it("reports rejected credentials as unhealthy", async () => {
+      jest.spyOn(MockRegistryClient.prototype, "health").mockResolvedValueOnce({ status: "ok" });
+      const list = jest.spyOn(MockRegistryClient.prototype, "listPersons").mockRejectedValueOnce(new AuthError("Invalid client credentials", 401));
+      const result = await adapter.healthCheck();
+      expect(result.healthy).toBe(false);
+      expect(result.message).toContain("Invalid client credentials");
+      list.mockRestore();
     });
   });
 });
