@@ -72,7 +72,8 @@ export async function openSavedForm(page: Page, formio: object) {
       },
     })
   })
-  await page.goto('/collection-programs/demo/forms/0/edit')
+  // A script that a test holds back would also hold back the page's load event.
+  await page.goto('/collection-programs/demo/forms/0/edit', { waitUntil: 'domcontentloaded' })
   return { saved, save: page.getByRole('button', { name: 'Save', exact: true }) }
 }
 
