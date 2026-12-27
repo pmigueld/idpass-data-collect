@@ -444,6 +444,9 @@ export function createSyncRouter(
       const allEvents: FormSubmission[] = sorted.map((event) =>
         stripServerManagedEventFields({ ...event, syncLevel: 1 }),
       );
+      if (allEvents.some((event, index) => event.data !== sorted[index].data && !Object.keys(event.data).length)) {
+        return res.status(400).json({ status: "error", message: "Form submission has no data" });
+      }
 
       // ---------------------------------------------------------------
       // Per-event scope validation (Phase 3)
