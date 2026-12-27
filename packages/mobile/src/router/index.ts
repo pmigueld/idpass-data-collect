@@ -25,33 +25,36 @@ import { useAuthManagerStore } from '@/store/authManager'
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/', name: 'home', component: HomeView },
+    { path: '/', name: 'home', component: HomeView, meta: { title: 'ID PASS DataCollect' } },
     {
       path: '/tools',
       name: 'tools',
-      component: () => import('@/views/ToolsView.vue')
+      component: () => import('@/views/ToolsView.vue'),
+      meta: { title: 'Tools' }
     },
     {
       path: '/tools/claim169',
       name: 'claim169-hub',
       component: () => import('@/views/Claim169HubView.vue'),
-      meta: { transition: 'slide-x-reverse' }
+      meta: { title: 'Claim-169 Verification', transition: 'slide-x-reverse' }
     },
     {
       path: '/settings',
       name: 'settings',
-      component: () => import('@/views/SettingsView.vue')
+      component: () => import('@/views/SettingsView.vue'),
+      meta: { title: 'Settings' }
     },
     {
       path: '/login/:id',
       name: 'login',
-      component: () => import('@/views/LoginView.vue')
+      component: () => import('@/views/LoginView.vue'),
+      meta: { title: 'Sign In' }
     },
     {
       path: '/app/:id',
       name: 'app',
       component: () => import('@/views/AppView.vue'),
-      meta: { requiresAuth: true, transition: 'slide-x-reverse' }
+      meta: { requiresAuth: true, title: 'Collection Program', transition: 'slide-x-reverse' }
     },
     {
       path: '/app/:id/:rest(.+/)?:entity',
@@ -72,7 +75,7 @@ const router = createRouter({
 
         return { id, parentGuid, entity }
       },
-      meta: { requiresAuth: true, transition: 'slide-x-reverse' }
+      meta: { requiresAuth: true, title: 'Records', transition: 'slide-x-reverse' }
     },
     {
       path: '/app/:id/:rest(.+/)?:entity/new',
@@ -86,46 +89,49 @@ const router = createRouter({
 
         return { id, parentGuid, entity }
       },
-      meta: { requiresAuth: true, transition: 'slide-x-reverse' }
+      meta: { requiresAuth: true, title: 'New Entry', transition: 'slide-x-reverse' }
     },
     {
       path: '/app/:id/:rest(.+/)?:entity/:guid/detail',
       name: 'entity-detail',
       component: () => import('@/views/DetailView.vue'),
-      meta: { requiresAuth: true, transition: 'slide-x-reverse' }
+      meta: { requiresAuth: true, title: 'Record Detail', transition: 'slide-x-reverse' }
     },
     {
       path: '/app/:id/:rest(.+/)?:entity/:guid/edit',
       name: 'entity-edit',
       component: () => import('@/views/EditView.vue'),
-      meta: { requiresAuth: true, transition: 'slide-x-reverse' }
+      meta: { requiresAuth: true, title: 'Edit Entry', transition: 'slide-x-reverse' }
     },
     {
       path: '/app/:id/login',
       name: 'app-login',
-      component: () => import('@/views/auth/AuthScreen.vue')
+      component: () => import('@/views/auth/AuthScreen.vue'),
+      meta: { title: 'Sign In' }
     },
     {
       path: '/app/:id/oidc-login',
       name: 'oidc-login',
-      component: () => import('@/views/auth/AuthScreen.vue')
+      component: () => import('@/views/auth/AuthScreen.vue'),
+      meta: { title: 'Sign In' }
     },
     {
       path: '/callback',
       name: 'callback',
-      component: () => import('@/views/auth/AuthScreen.vue')
+      component: () => import('@/views/auth/AuthScreen.vue'),
+      meta: { title: 'Signing In' }
     },
     {
       path: '/scan-claim169',
       name: 'scan-claim169',
       component: () => import('@/components/Claim169Scanner.vue'),
-      meta: { requiresAuth: false }
+      meta: { requiresAuth: false, title: 'Scan Credential' }
     },
     {
       path: '/claim169-identity',
       name: 'claim169-identity',
       component: () => import('@/views/Claim169IdentityView.vue'),
-      meta: { requiresAuth: false }
+      meta: { requiresAuth: false, title: 'Verified Identity' }
     }
   ]
 })
