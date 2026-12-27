@@ -19,9 +19,29 @@
 
 import { Router } from "express";
 import { GroupDoc } from "@idpass/data-collect-core";
+import { getCR, listAllCRs, type CRRecord } from "@idpass/adapter-openspp";
 import { authenticateJWT, validateTenantAccess } from "../middlewares/authentication";
 import { asyncHandler } from "../middlewares/errorHandlers";
 import { AppInstanceStore } from "../types";
+
+type PublicCRRecord = Pick<
+  CRRecord,
+  "reference" | "status" | "submittedAt" | "lastPolledAt" | "rejectionReason" | "appliedDate" | "approvedDate"
+>;
+
+function toPublicCR(record: CRRecord | null): PublicCRRecord | null {
+  if (!record) return null;
+  const pub: PublicCRRecord = {
+    reference: record.reference,
+    status: record.status,
+  };
+  if (record.submittedAt !== undefined) pub.submittedAt = record.submittedAt;
+  if (record.lastPolledAt !== undefined) pub.lastPolledAt = record.lastPolledAt;
+  if (record.rejectionReason !== undefined) pub.rejectionReason = record.rejectionReason;
+  if (record.appliedDate !== undefined) pub.appliedDate = record.appliedDate;
+  if (record.approvedDate !== undefined) pub.approvedDate = record.approvedDate;
+  return pub;
+}
 
 export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router {
   const router = Router();
@@ -77,6 +97,16 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
       }
       const entities = await appInstance.edm.getAllEntities();
 
+      const crByEntityGuid = new Map<string, CRRecord>();
+      if (appInstance.eventStore) {
+        const allCRs = await listAllCRs(appInstance.eventStore);
+        for (const cr of allCRs) {
+          if (cr.discriminator === "") {
+            crByEntityGuid.set(cr.entityGuid, cr.record);
+          }
+        }
+      }
+
       // Sort by lastUpdated descending (most recent first) and limit results
       const limitNum = Math.min(parseInt(limit as string, 10) || 100, 1000);
       const entityList =
@@ -91,6 +121,7 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
             memberIds: pair.modified.type === "group" ? ((pair.modified as GroupDoc).memberIds ?? []) : undefined,
             formVersion: pair.modified.formVersion,
             lastUpdated: pair.modified.lastUpdated,
+            changeRequest: toPublicCR(crByEntityGuid.get(pair.modified.guid) ?? null),
           }))
           .sort((a, b) => new Date(b.lastUpdated).getTime() - new Date(a.lastUpdated).getTime())
           .slice(0, limitNum) || [];
@@ -205,6 +236,9 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
       try {
         const entityPair = await appInstance.edm.getEntity(guid);
         const entity = entityPair.modified;
+        const changeRequest = appInstance.eventStore
+          ? toPublicCR(await getCR(appInstance.eventStore, guid))
+          : null;
         res.json({
           guid: entity.guid,
           id: entity.id,
@@ -215,6 +249,7 @@ export function createEntitiesRouter(appInstanceStore: AppInstanceStore): Router
           memberIds: entity.type === "group" ? ((entity as GroupDoc).memberIds ?? []) : undefined,
           formVersion: entity.formVersion,
           lastUpdated: entity.lastUpdated,
+          changeRequest,
         });
       } catch {
         return res.status(404).json({ error: "Entity not found", guid });

@@ -65,6 +65,64 @@ export interface CRRecord {
   appliedDate?: string;
   /** ISO timestamp from OpenSPP when CR was approved. */
   approvedDate?: string;
+  /** Entity version at the time this CR was created/submitted. */
+  entityVersion?: number;
+  /** Deterministic hash of the CR detail payload for 2nd-cycle idempotency. */
+  detailHash?: string;
+}
+
+/** Aggregated counts of ChangeRequest records in a tenant's EventStore. */
+export interface CRSummary {
+  pending: number;
+  draft: number;
+  approved: number;
+  revision: number;
+  rejected: number;
+  applied: number;
+  inFlight: number;
+  revisionNeeded: number;
+}
+
+/**
+ * Recursively serialize a value to canonical JSON with sorted object keys so
+ * semantically identical payloads always produce the same string.
+ */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (value instanceof Date) {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).sort();
+  const entries: string[] = [];
+  for (const key of keys) {
+    if (obj[key] === undefined) continue;
+    entries.push(`${JSON.stringify(key)}:${canonicalJson(obj[key])}`);
+  }
+  return `{${entries.join(",")}}`;
+}
+
+/**
+ * Compute a deterministic, browser-safe 64-bit hex digest of a CR `detail`
+ * payload using dual-seed FNV-1a over canonical sorted-key JSON.
+ */
+export function computeDetailHash(detail: Record<string, unknown>): string {
+  const input = canonicalJson(detail);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x050c5d1f;
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c;
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
 }
 
 /** Shared key prefix for all CR records. */
@@ -127,39 +185,113 @@ export async function deleteCR(
   await eventStore.deleteMetadataValue(keyFor(entityGuid, discriminator));
 }
 
+function parseCRMetadataEntry(
+  key: string,
+  raw: string | null,
+): { entityGuid: string; discriminator: string; record: CRRecord } | null {
+  if (raw == null) return null;
+  const suffix = key.slice(CR_KEY_PREFIX.length);
+  const colonIdx = suffix.indexOf(":");
+  const entityGuid = colonIdx >= 0 ? suffix.slice(0, colonIdx) : suffix;
+  const discriminator = colonIdx >= 0 ? suffix.slice(colonIdx + 1) : "";
+  try {
+    const record = JSON.parse(raw) as CRRecord;
+    return { entityGuid, discriminator, record };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * List all persisted CR records in the given tenant-scoped EventStore.
+ *
+ * Uses a single-query `listMetadataEntries(CR_KEY_PREFIX)` when supported by
+ * the EventStore to avoid N+1 lookups, falling back to `listMetadataKeys` +
+ * `getMetadataValue` for minimal stubs.
+ *
+ * Handles both new `cr:{guid}:{disc}` and legacy `cr:{guid}` keys.
+ * Records that fail to parse are skipped silently.
+ */
+export async function listAllCRs(
+  eventStore: EventStore,
+): Promise<Array<{ entityGuid: string; discriminator: string; record: CRRecord }>> {
+  if (typeof eventStore.listMetadataEntries === "function") {
+    const entries = await eventStore.listMetadataEntries(CR_KEY_PREFIX);
+    return entries
+      .map(({ key, value }) => parseCRMetadataEntry(key, value))
+      .filter(
+        (r): r is { entityGuid: string; discriminator: string; record: CRRecord } => r !== null,
+      );
+  }
+
+  const keys = await eventStore.listMetadataKeys(CR_KEY_PREFIX);
+  const results = await Promise.all(
+    keys.map(async (k) => {
+      const raw = await eventStore.getMetadataValue(k);
+      return parseCRMetadataEntry(k, raw);
+    }),
+  );
+  return results.filter(
+    (r): r is { entityGuid: string; discriminator: string; record: CRRecord } => r !== null,
+  );
+}
+
 /**
  * List in-flight CR records — every persisted CR whose status is NOT in
  * `{applied, rejected}` (terminal states). Returns the entity guid plus
  * discriminator alongside the parsed record so callers can poll status
  * without re-keying.
- *
- * Handles both new `cr:{guid}:{disc}` and legacy `cr:{guid}` keys.
- *
- * Records that fail to parse are skipped silently.
  */
 export async function listInFlightCRs(
   eventStore: EventStore,
 ): Promise<Array<{ entityGuid: string; discriminator: string; record: CRRecord }>> {
-  const keys = await eventStore.listMetadataKeys(CR_KEY_PREFIX);
-  const results = await Promise.all(
-    keys.map(async (k) => {
-      const suffix = k.slice(CR_KEY_PREFIX.length);
-      const colonIdx = suffix.indexOf(":");
-      const entityGuid = colonIdx >= 0 ? suffix.slice(0, colonIdx) : suffix;
-      const discriminator = colonIdx >= 0 ? suffix.slice(colonIdx + 1) : "";
-      const raw = await eventStore.getMetadataValue(k);
-      if (raw == null) return null;
-      try {
-        const record = JSON.parse(raw) as CRRecord;
-        return { entityGuid, discriminator, record };
-      } catch {
-        return null;
-      }
-    }),
-  );
-  return results
-    .filter(
-      (r): r is { entityGuid: string; discriminator: string; record: CRRecord } => r !== null,
-    )
-    .filter((r) => r.record.status !== "applied" && r.record.status !== "rejected");
+  const all = await listAllCRs(eventStore);
+  return all.filter((r) => r.record.status !== "applied" && r.record.status !== "rejected");
+}
+
+/**
+ * Summarize all persisted CR records in a tenant's EventStore by lifecycle
+ * state. Short-circuits in O(1) when no `cr:*` metadata keys exist.
+ */
+export async function summarizeCRs(eventStore: EventStore): Promise<CRSummary> {
+  const all = await listAllCRs(eventStore);
+  const summary: CRSummary = {
+    pending: 0,
+    draft: 0,
+    approved: 0,
+    revision: 0,
+    rejected: 0,
+    applied: 0,
+    inFlight: 0,
+    revisionNeeded: 0,
+  };
+  for (const { record } of all) {
+    switch (record.status) {
+      case "pending":
+        summary.pending++;
+        summary.inFlight++;
+        break;
+      case "draft":
+        summary.draft++;
+        summary.inFlight++;
+        break;
+      case "approved":
+        summary.approved++;
+        summary.inFlight++;
+        break;
+      case "revision":
+        summary.revision++;
+        summary.inFlight++;
+        summary.revisionNeeded++;
+        break;
+      case "rejected":
+        summary.rejected++;
+        summary.revisionNeeded++;
+        break;
+      case "applied":
+        summary.applied++;
+        break;
+    }
+  }
+  return summary;
 }
