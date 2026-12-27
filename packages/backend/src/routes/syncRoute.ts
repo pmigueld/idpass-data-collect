@@ -151,10 +151,9 @@ export function createSyncRouter(
 
   async function executeSyncJob(
     jobId: string,
-    _resolvedConfigId: string,
-    appInstance: Awaited<ReturnType<typeof appInstanceStore.getAppInstance>>,
+    resolvedConfigId: string,
   ): Promise<void> {
-    if (!appInstance || !syncEventStore) return;
+    if (!syncEventStore) return;
 
     const job = syncJobRegistry.getByJobId(jobId);
     const credentials = job?.credentials;
@@ -179,6 +178,11 @@ export function createSyncRouter(
         });
       };
 
+      // The program can have been saved since the request, which replaces its instance.
+      const appInstance = await appInstanceStore.getAppInstance(resolvedConfigId);
+      if (!appInstance) {
+        throw new Error("App instance not found");
+      }
       const result = await appInstance.edm.syncWithExternalSystem(
         credentials as ExternalSyncCredentials | undefined,
         { onProgress, signal: job?.abortController.signal },
@@ -724,7 +728,8 @@ export function createSyncRouter(
       let isSyncing = false;
       const appInstance = await appInstanceStore.getAppInstance(configId);
       if (appInstance) {
-        isSyncing = appInstance.edm.isExternalSyncing();
+        // After a save, the running job belongs to the replaced instance.
+        isSyncing = appInstance.edm.isExternalSyncing() || !!syncJobRegistry.getByConfigId(configId);
       }
 
       const lastEvent = syncEventStore ? await syncEventStore.getLastByConfigId(configId) : null;
@@ -827,7 +832,7 @@ export function createSyncRouter(
       syncJobRegistry.register(jobId, resolvedConfigId, credentials as ExternalSyncCredentials | undefined);
 
       // Fire and forget — do NOT await
-      executeSyncJob(jobId, resolvedConfigId, appInstance);
+      executeSyncJob(jobId, resolvedConfigId);
 
       res.status(202).json({ jobId, status: "pending" });
     }),
@@ -926,7 +931,7 @@ export function createSyncRouter(
 
       syncJobRegistry.register(newJobId, resolvedConfigId);
 
-      executeSyncJob(newJobId, resolvedConfigId, appInstance);
+      executeSyncJob(newJobId, resolvedConfigId);
 
       res.status(202).json({ jobId: newJobId, status: "pending" });
     }),
