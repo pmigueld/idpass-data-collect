@@ -27,6 +27,7 @@ export interface EntityRecord {
   type: string;
   data: Record<string, unknown>;
   memberIds?: string[];
+  formVersion?: string;
   lastUpdated: string;
 }
 

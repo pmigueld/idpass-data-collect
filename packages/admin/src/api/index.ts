@@ -123,12 +123,22 @@ export const getApp = async (id: string) => {
   return response.data
 }
 
-export const createApp = async (formData: FormData) => {
+/** What the server answers after saving a program. */
+export interface SaveAppResponse {
+  status: 'success'
+  artifactId: string
+  /** Versions the server gave to forms that came without a usable one. */
+  assignedFormVersions?: Array<{ name: string; version: string; previousVersion?: string }>
+  /** Saved, but something needs attention. */
+  warnings?: string[]
+}
+
+export const createApp = async (formData: FormData): Promise<SaveAppResponse> => {
   const response = await api().post(APPS_URL, formData)
   return response.data
 }
 
-export const updateApp = async (id: string, formData: FormData) => {
+export const updateApp = async (id: string, formData: FormData): Promise<SaveAppResponse> => {
   const response = await api().put(`${APPS_URL}/${id}`, formData)
   return response.data
 }

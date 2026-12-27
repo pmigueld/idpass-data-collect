@@ -30,6 +30,8 @@ import { useRouter } from 'vue-router'
 import { registerIssuerKey } from '@/services/claim169Service'
 import { invalidateSyncServerUrlCache } from '@/utils/getSyncServerByAppId'
 import { diagnoseSyncServerUrl, isHttpAllowed } from '@/utils/syncUrlDiagnostics'
+import { mergeEntityFormHistory } from '@/utils/formIoUtils'
+import { isNewerProgramVersion } from '@idpass/data-collect-core'
 
 interface AppStats {
   totalRecords: number
@@ -169,24 +171,6 @@ const scan = async () => {
   return url
 }
 
-const parseVersion = (version: string | undefined): number[] => {
-  if (!version) return [0]
-  return version.split('.').map((part) => parseInt(part, 10) || 0)
-}
-
-const isNewerVersion = (incoming: string | undefined, existing: string | undefined): boolean => {
-  const incomingParts = parseVersion(incoming)
-  const existingParts = parseVersion(existing)
-  const length = Math.max(incomingParts.length, existingParts.length)
-  for (let i = 0; i < length; i++) {
-    const a = incomingParts[i] ?? 0
-    const b = existingParts[i] ?? 0
-    if (a > b) return true
-    if (a < b) return false
-  }
-  return false
-}
-
 const resetProgramRuntime = async (appId: string) => {
   invalidateSyncServerUrlCache(appId)
   await closeStore(appId)
@@ -208,7 +192,7 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
   const existing = existingById[0] ?? existingByName[0] ?? null
 
   if (existing) {
-    if (!isNewerVersion(config.version, existing.version)) {
+    if (!isNewerProgramVersion(config.version, existing.version)) {
       throw new Error(
         `"${existing.name}" is already at version ${existing.version ?? '(unknown)'}. ` +
         `The incoming version ${config.version ?? '(unknown)'} is not newer.`
@@ -216,6 +200,12 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
     }
 
     const previousId = existing.id
+    const mergedHistory = mergeEntityFormHistory(
+      existing.entityForms,
+      existing.entityFormHistory,
+      config.entityFormHistory,
+      config.entityForms
+    )
 
     await existing.patch({
       id: config.id,
@@ -224,6 +214,7 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
       version: config.version,
       url: config.url || sourceUrl || existing.url,
       entityForms: config.entityForms,
+      entityFormHistory: mergedHistory,
       entityData: config.entityData,
       syncServerUrl: config.syncServerUrl,
       externalSync: config.externalSync,
@@ -246,6 +237,7 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
 
   await database.tenantapps.upsert({
     ...config,
+    entityFormHistory: config.entityFormHistory ?? [],
     url: config.url || sourceUrl
   })
   await resetProgramRuntime(config.id)

@@ -137,7 +137,8 @@ const onSubmit = async (submission: FormSubmissionEvent) => {
       },
       timestamp: new Date().toISOString(),
       userId: 'admin',
-      syncLevel: SyncLevel.LOCAL
+      syncLevel: SyncLevel.LOCAL,
+      ...(entityForm.value.version ? { formVersion: entityForm.value.version } : {}),
     })
     void syncService.refreshCounts()
     navigateToEntityList()

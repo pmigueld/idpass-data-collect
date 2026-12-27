@@ -71,6 +71,7 @@ export async function initializeDatabase(postgresUrl: string): Promise<void> {
         version TEXT,
         url TEXT,
         entity_forms JSONB NOT NULL,
+        entity_form_history JSONB,
         entity_data JSONB,
         external_sync JSONB,
         auth_configs JSONB,
@@ -79,6 +80,7 @@ export async function initializeDatabase(postgresUrl: string): Promise<void> {
     `);
     await client.query(`ALTER TABLE app_configs ADD COLUMN IF NOT EXISTS artifact_id TEXT`);
     await client.query(`ALTER TABLE app_configs ADD COLUMN IF NOT EXISTS self_service JSONB`);
+    await client.query(`ALTER TABLE app_configs ADD COLUMN IF NOT EXISTS entity_form_history JSONB`);
 
     // ── 3. otp_codes ──────────────────────────────────────────────────
     await client.query(`

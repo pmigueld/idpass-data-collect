@@ -381,6 +381,50 @@ describe("Sync Round-Trip Integration Tests", () => {
     expect(memberOnB!.modified.data.name).toBe("Head of Household");
   });
 
+  test("a form version survives two sync cycles, and a newer local edit keeps its own", async () => {
+    const entityGuid = uuidv4();
+    const versionOn = async (client: ReturnType<typeof createClient>) =>
+      (await client.entityStore.getEntity(entityGuid))?.modified.formVersion;
+    const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+
+    await clientA.eventApplierService.submitForm(
+      makeCreateIndividualForm({ entityGuid, timestamp: at(-3), formVersion: "1.0.0+aaaa1111" }),
+    );
+    const pushed = await pushPull(clientA, server);
+    const pulled = await pushPull(server, clientB);
+    expect(await versionOn(clientB)).toBe("1.0.0+aaaa1111");
+
+    // B upgrades the entity while an older edit from A is still on its way.
+    await clientA.eventApplierService.submitForm(
+      makeCreateIndividualForm({
+        entityGuid,
+        type: "update-individual",
+        data: { age: 32 },
+        timestamp: at(-2),
+        formVersion: "1.0.0+aaaa1111",
+      }),
+    );
+    await clientB.eventApplierService.submitForm(
+      makeCreateIndividualForm({
+        entityGuid,
+        type: "update-individual",
+        data: { name: "Upgraded" },
+        timestamp: at(1),
+        formVersion: "1.0.1+bbbb2222",
+      }),
+    );
+    await pushPull(clientA, server, pushed);
+    const cursor = await pushPull(server, clientB, pulled);
+    expect(cursor > pulled).toBe(true);
+    expect(await versionOn(clientB)).toBe("1.0.1+bbbb2222");
+
+    await pushPull(clientB, server);
+    await pushPull(server, clientA);
+    expect(await versionOn(server)).toBe("1.0.1+bbbb2222");
+    expect(await versionOn(clientA)).toBe("1.0.1+bbbb2222");
+    expect(await clientA.entityStore.getAllEntities()).toHaveLength(1);
+  });
+
   test("bidirectional sync: both clients create entities, both see all after sync", async () => {
     const guidA = uuidv4();
     const guidB = uuidv4();

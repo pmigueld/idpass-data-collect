@@ -69,6 +69,7 @@ export const events = pgTable(
     timestamp: timestamp("timestamp", { withTimezone: true }),
     userId: text("user_id"),
     syncLevel: integer("sync_level"),
+    formVersion: text("form_version"),
     /** Monotonically increasing insertion-order sequence for hash chain rebuild. */
     seq: serial("seq"),
   },
@@ -191,6 +192,7 @@ export const appConfigs = pgTable("app_configs", {
   version: text("version"),
   url: text("url"),
   entityForms: jsonb("entity_forms").notNull(),
+  entityFormHistory: jsonb("entity_form_history"),
   entityData: jsonb("entity_data"),
   externalSync: jsonb("external_sync"),
   authConfigs: jsonb("auth_configs"),

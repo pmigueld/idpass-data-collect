@@ -205,13 +205,13 @@ const uploadJsonConfig = async (force = false) => {
       'config.json',
     )
 
-    await createAppApi(formData)
+    const { warnings } = await createAppApi(formData)
     showImportDialog.value = false
     showDuplicateConfirm.value = false
     jsonFile.value = null
     jsonFileError.value = null
     pendingImportJson.value = null
-    snackBarStore.showSnackbar('Collection program imported successfully', 'success')
+    snackBarStore.showProgramSaved('Collection program imported successfully', warnings)
     fetchApps()
   } catch (error) {
     if (error instanceof AxiosError && error.response?.status === 401) {

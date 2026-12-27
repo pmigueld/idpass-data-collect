@@ -39,6 +39,7 @@ import { AppInstanceStore, Role } from "../types";
 import { createLogger } from "../utils/logger";
 import { processTransactionalBatch } from "../utils/transactionalEdm";
 import { stripServerManagedEventFields } from "../utils/eventSanitize";
+import { FORM_VERSION_MAX_LENGTH } from "../utils/entityFormVersions";
 import { createIpRateLimiter, RATE_LIMITS } from "../middlewares/rateLimit";
 import { SyncEventStore } from "../stores/SyncEventStore";
 import { SyncJobRegistry } from "../stores/SyncJobRegistry";
@@ -107,6 +108,8 @@ const SyncPushPayloadSchema = z.object({
     userId: z.string(),
     syncLevel: z.number(),
     schemaVersion: z.number().optional(),
+    // Null and "" mean "no version": the entity then keeps the version it already has.
+    formVersion: z.string().max(FORM_VERSION_MAX_LENGTH).nullish().transform((version) => version || undefined),
   })),
   configId: z.string().optional(),
 });
