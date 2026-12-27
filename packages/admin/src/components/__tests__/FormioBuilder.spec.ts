@@ -17,35 +17,58 @@
  * under the License.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createVuetify } from 'vuetify'
 import FormioBuilder from '../FormioBuilder.vue'
+import { getOptionSourceValues } from '@/formio/extensions'
+import { getRegisteredEditFormTabs } from '@/formio/editFormTabs'
 
 const vuetify = createVuetify()
 
-// Capture handlers registered with builder.on(...) so the test can fire them.
-type Handler = () => void
-const handlers = new Map<string, Handler[]>()
-
-const builderInstance = {
-  schema: { components: [] as unknown[] },
-  setForm: vi.fn(async () => {}),
-  on: vi.fn((event: string, handler: Handler) => {
-    const list = handlers.get(event) ?? []
-    list.push(handler)
-    handlers.set(event, list)
-  }),
-  destroy: vi.fn(),
+// Every design gets its own builder, so the mock hands out a new one each time.
+function createBuilder(schema: object) {
+  const handlers: ((event: unknown) => void)[] = []
+  const instance = {
+    schema: JSON.parse(JSON.stringify(schema)) as { components: unknown[] },
+    on: vi.fn((_event: string, handler: (event: unknown) => void) => handlers.push(handler)),
+    destroy: vi.fn(),
+    updateComponentPlacement: vi.fn(),
+    /** A finished edit in the canvas. */
+    edit(components: unknown[]) {
+      instance.schema = { ...instance.schema, components }
+      handlers.forEach((handler) => handler(instance.schema))
+    },
+  }
+  return instance
 }
 
+const builders: ReturnType<typeof createBuilder>[] = []
 const builderMock = vi.fn<
-  (element: HTMLElement, schema: object, options?: object) => Promise<typeof builderInstance>
->(async () => builderInstance)
+  (element: HTMLElement, schema: object, options?: object) => Promise<object>
+>(async (_element, schema) => {
+  const builder = createBuilder(schema)
+  builders.push(builder)
+  return builder
+})
+
+const submit = {
+  type: 'button',
+  label: 'Submit',
+  key: 'submit',
+  size: 'md',
+  block: false,
+  action: 'submit',
+  disableOnInvalid: true,
+  theme: 'primary',
+}
 
 vi.mock('@formio/js', () => ({
   Formio: {
     builder: (...args: unknown[]) => builderMock(...(args as [HTMLElement, object, object?])),
+    createForm: vi.fn(async () => ({ destroy: vi.fn() })),
+    Components: { components: {} },
+    Validator: { validators: {} },
   },
 }))
 
@@ -58,21 +81,14 @@ vi.mock('@/formio/loadBuilderAssets', () => ({
 // builder lifecycle, not registration (verified via e2e), so stub it out.
 vi.mock('@/formio/builderComponents', () => ({
   registerBuilderComponents: vi.fn(),
-  setCredentialTemplates: vi.fn(),
+  credentialTemplateSource: vi.fn(),
+  INJI_CREDENTIAL_TEMPLATES_SOURCE: 'injiCredentialTemplates',
 }))
 
 describe('FormioBuilder', () => {
   beforeEach(() => {
-    handlers.clear()
-    builderInstance.schema = { components: [] }
-    builderInstance.setForm.mockClear()
-    builderInstance.on.mockClear()
-    builderInstance.destroy.mockClear()
+    builders.length = 0
     builderMock.mockClear()
-  })
-
-  afterEach(() => {
-    handlers.clear()
   })
 
   it('mounts the builder with the initial schema', async () => {
@@ -85,125 +101,289 @@ describe('FormioBuilder', () => {
     expect(builderMock).toHaveBeenCalledTimes(1)
     const [el, schema] = builderMock.mock.calls[0]
     expect(el).toBeInstanceOf(HTMLElement)
-    expect(schema).toEqual(initial)
+    expect(schema).toEqual({ components: [...initial.components, submit] })
   })
 
   it('emits update:modelValue when the builder fires change', async () => {
-    const initial = { components: [] }
-    const wrapper = mount(FormioBuilder, {
-      props: { modelValue: initial },
-      global: { plugins: [vuetify] },
-    })
+    const wrapper = mount(FormioBuilder, { props: { modelValue: { components: [] } } })
     await flushPromises()
-    builderInstance.schema = { components: [{ type: 'textfield', key: 'a' }] }
-    handlers.get('change')?.forEach((h) => h())
+    const components = [{ type: 'textfield', key: 'a' }, submit]
+    builders[0].edit(components)
+    expect(wrapper.emitted('update:modelValue')).toEqual([[{ components }]])
+  })
+
+  it('shows the Submit button again when an edit removes it', async () => {
+    const wrapper = mount(FormioBuilder, { props: { modelValue: { components: [submit] } } })
     await flushPromises()
-    const emitted = wrapper.emitted('update:modelValue')
-    expect(emitted).toBeTruthy()
-    expect(emitted![emitted!.length - 1][0]).toEqual({
-      components: [{ type: 'textfield', key: 'a' }],
-    })
+    const name = { type: 'textfield', key: 'name' }
+    builders[0].edit([name])
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')).toEqual([[{ components: [name, submit] }]])
+    expect(builders).toHaveLength(2)
+    expect(builders[1].schema).toEqual({ components: [name, submit] })
+    expect(builders[0].destroy).toHaveBeenCalledTimes(1)
   })
 
   it('destroys the builder instance on unmount', async () => {
-    const wrapper = mount(FormioBuilder, {
-      props: { modelValue: { components: [] } },
-      global: { plugins: [vuetify] },
-    })
+    const wrapper = mount(FormioBuilder, { props: { modelValue: { components: [] } } })
     await flushPromises()
     wrapper.unmount()
-    await flushPromises()
-    expect(builderInstance.destroy).toHaveBeenCalledTimes(1)
+    expect(builders[0].destroy).toHaveBeenCalledTimes(1)
   })
 
-  it('calls setForm when modelValue prop changes after mount', async () => {
-    const initial = { components: [] }
-    const wrapper = mount(FormioBuilder, {
-      props: { modelValue: initial },
-      global: { plugins: [vuetify] },
-    })
+  it('replaces the builder when the parent sets another design, without echoing it', async () => {
+    const wrapper = mount(FormioBuilder, { props: { modelValue: { components: [] } } })
     await flushPromises()
-    builderInstance.setForm.mockClear()
-    await wrapper.setProps({
-      modelValue: { components: [{ type: 'textfield', key: 'new', label: 'New' }] },
-    })
+    const modelValue = { components: [{ type: 'textfield', key: 'new', label: 'New' }, submit] }
+    await wrapper.setProps({ modelValue })
     await flushPromises()
-    expect(builderInstance.setForm).toHaveBeenCalledTimes(1)
-    const calls = builderInstance.setForm.mock.calls as unknown as object[][]
-    expect(calls[0][0]).toEqual({
-      components: [{ type: 'textfield', key: 'new', label: 'New' }],
-    })
+    expect(builders).toHaveLength(2)
+    expect(builders[1].schema).toEqual(modelValue)
+    expect(builders[0].destroy).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('update:modelValue')).toBeFalsy()
   })
 
-  it('suppresses the change echo triggered by setForm', async () => {
-    const initial = { components: [] }
-    const wrapper = mount(FormioBuilder, {
-      props: { modelValue: initial },
-      global: { plugins: [vuetify] },
-    })
+  it('keeps the builder when modelValue is our own emitted echo', async () => {
+    const wrapper = mount(FormioBuilder, { props: { modelValue: { components: [] } } })
     await flushPromises()
-    // Simulate the parent pushing a new schema. The watcher calls setForm,
-    // which under @formio/js fires `change`. The wrapper must NOT re-emit
-    // that echo back to the parent.
-    builderInstance.setForm.mockImplementationOnce((async (...args: unknown[]) => {
-      const [s] = args as [object]
-      builderInstance.schema = JSON.parse(JSON.stringify(s))
-      handlers.get('change')?.forEach((h) => h())
-    }) as () => Promise<void>)
-    await wrapper.setProps({
-      modelValue: { components: [{ type: 'textfield', key: 'x' }] },
-    })
+    builders[0].edit([{ type: 'textfield', key: 'x' }, submit])
+    await wrapper.setProps({ modelValue: wrapper.emitted('update:modelValue')![0][0] as object })
     await flushPromises()
-    const emittedAfter = (wrapper.emitted('update:modelValue') ?? []).length
-    // Reset: no emit should have happened after the prop-driven setForm.
-    // (Earlier emits during mount, if any, would only count as 0 or 1 baseline.)
-    // We assert by checking emit count did not grow due to the synthetic
-    // change echo above.
-    const baselineMount = 0
-    expect(emittedAfter).toBe(baselineMount)
+    expect(builders).toHaveLength(1)
   })
 
-  it('does not call setForm when modelValue is our own emitted echo', async () => {
-    const initial = { components: [] }
-    const wrapper = mount(FormioBuilder, {
-      props: { modelValue: initial },
-      global: { plugins: [vuetify] },
-    })
+  it('reports when it is busy, starting before the first design has loaded', async () => {
+    const wrapper = mount(FormioBuilder, { props: { modelValue: { components: [] } } })
+    expect(wrapper.emitted('update:busy')).toEqual([[true]])
     await flushPromises()
-    builderInstance.schema = { components: [{ type: 'textfield', key: 'x' }] }
-    // Simulate a user edit inside the builder: fire `change`. The wrapper
-    // should emit the new schema. The parent then re-binds it to modelValue —
-    // simulated here via setProps. The wrapper must NOT call setForm again,
-    // because that would re-render the builder from its own current state.
-    handlers.get('change')?.forEach((h) => h())
+    expect(wrapper.emitted('update:busy')).toEqual([[true], [false]])
+    await wrapper.get('[data-testid="builder-mode-json"]').trigger('click')
+    const input = wrapper
+      .get('textarea')
+      .setValue('{"components":[{"type":"number","key":"age","label":"Age"}]}')
+    expect(wrapper.emitted('update:busy')!.at(-1)).toEqual([true])
+    await input
     await flushPromises()
-    const emitted = wrapper.emitted('update:modelValue')
-    expect(emitted).toBeTruthy()
-    const echoed = emitted![emitted!.length - 1][0]
-    builderInstance.setForm.mockClear()
-    await wrapper.setProps({ modelValue: echoed as object })
-    await flushPromises()
-    expect(builderInstance.setForm).not.toHaveBeenCalled()
+    expect(wrapper.emitted('update:busy')!.at(-1)).toEqual([false])
   })
 
   it('destroys builder created during mount even if unmounted before mount resolves', async () => {
-    // Block the Formio.builder() promise so we can unmount mid-flight.
-    let resolveBuilder: (v: typeof builderInstance) => void = () => {}
-    const pending = new Promise<typeof builderInstance>((resolve) => {
-      resolveBuilder = resolve
+    const builder = createBuilder({ components: [] })
+    let resolveBuilder!: (value: object) => void
+    builderMock.mockImplementationOnce(() => new Promise((resolve) => (resolveBuilder = resolve)))
+    const wrapper = mount(FormioBuilder, { props: { modelValue: { components: [] } } })
+    await flushPromises()
+    wrapper.unmount()
+    resolveBuilder(builder)
+    await flushPromises()
+    expect(builder.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('forwards palette options from the options prop to Formio.builder', async () => {
+    mount(FormioBuilder, {
+      props: {
+        modelValue: { components: [] },
+        options: {
+          palette: {
+            includeGroups: ['basic'],
+          },
+        },
+      },
+      global: { plugins: [vuetify] },
     })
-    builderMock.mockImplementationOnce(() => pending)
+    await flushPromises()
+    expect(builderMock).toHaveBeenCalledTimes(1)
+    const [, , opts] = builderMock.mock.calls[0]
+    expect(opts).toMatchObject({
+      builder: {
+        advanced: false,
+        layout: false,
+        data: false,
+        premium: false,
+      },
+    })
+  })
+
+  it('switches between Design, Preview (Desktop/Mobile), and JSON modes', async () => {
+    const initial = { components: [{ type: 'textfield', key: 'firstName', label: 'First Name' }] }
+    const wrapper = mount(FormioBuilder, {
+      props: { modelValue: initial },
+      global: { plugins: [vuetify] },
+    })
+    await flushPromises()
+
+    // Switch to Preview mode and toggle Mobile viewport.
+    await wrapper.get('[data-testid="builder-mode-preview"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="builder-preview-pane"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="builder-preview-pane"]').classes()).not.toContain(
+      'formio-builder-preview--mobile',
+    )
+
+    await wrapper.get('[data-testid="builder-preview-mobile"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="builder-preview-pane"]').classes()).toContain(
+      'formio-builder-preview--mobile',
+    )
+
+    // Switch to JSON mode, test invalid JSON error and valid JSON sync.
+    await wrapper.get('[data-testid="builder-mode-json"]').trigger('click')
+    await flushPromises()
+    const editor = wrapper.get('[data-testid="builder-json-editor"]')
+    await editor.setValue('{ invalid json')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="builder-json-error"]').exists()).toBe(true)
+
+    const updated = { components: [{ type: 'number', key: 'age', label: 'Age' }] }
+    await editor.setValue(JSON.stringify(updated, null, 2))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="builder-json-error"]').exists()).toBe(false)
+    const emitted = wrapper.emitted('update:modelValue')
+    expect(emitted).toBeTruthy()
+    const accepted = { components: [...updated.components, submit] }
+    expect(emitted![emitted!.length - 1][0]).toEqual(accepted)
+    expect(builders.at(-1)!.schema).toEqual(accepted)
+    // The JSON shows the design that will be saved, including the button that was added.
+    expect(JSON.parse((editor.element as HTMLTextAreaElement).value)).toEqual(accepted)
+  })
+
+  it('filters visible palette components via the Design mode search input', async () => {
     const wrapper = mount(FormioBuilder, {
       props: { modelValue: { components: [] } },
       global: { plugins: [vuetify] },
     })
-    // Unmount before Formio.builder() resolves.
-    wrapper.unmount()
-    // Now resolve the in-flight builder.
-    resolveBuilder(builderInstance)
     await flushPromises()
-    // The created builder must have been destroyed despite never being assigned
-    // to the component's `builder` ref.
-    expect(builderInstance.destroy).toHaveBeenCalledTimes(1)
+
+    const host = builderMock.mock.calls[0][0]
+    host.innerHTML = `
+      <div class="form-builder-panel">
+        <button class="builder-group-button" aria-expanded="false">Basic</button>
+        <div class="collapse" style="display: none">
+          <span class="formcomponent">Text Field</span>
+          <span class="formcomponent">Date / Time</span>
+        </div>
+      </div>
+    `
+
+    const search = wrapper.get('[data-testid="builder-palette-search"]')
+    await search.setValue('date')
+    await flushPromises()
+
+    const buttons = host.querySelectorAll<HTMLElement>('.formcomponent')
+    const collapse = host.querySelector<HTMLElement>('.collapse')!
+    const toggleBtn = host.querySelector<HTMLElement>('.builder-group-button')!
+    expect(buttons[0].hidden).toBe(true)
+    expect(buttons[1].hidden).toBe(false)
+    // Collapsed group expands (including inline display) while searching.
+    expect(collapse.classList.contains('show')).toBe(true)
+    expect(collapse.style.display).toBe('inherit')
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true')
+
+    await search.setValue('')
+    await flushPromises()
+    expect(buttons[0].hidden).toBe(false)
+    expect(buttons[1].hidden).toBe(false)
+    // Prior collapsed state and inline display are restored when search is cleared.
+    expect(collapse.classList.contains('show')).toBe(false)
+    expect(collapse.style.display).toBe('none')
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('ignores a valid draft that finishes loading after an invalid one', async () => {
+    const wrapper = mount(FormioBuilder, { props: { modelValue: { components: [] } } })
+    await flushPromises()
+    await wrapper.get('[data-testid="builder-mode-json"]').trigger('click')
+    const editor = wrapper.get('textarea')
+    const stale = createBuilder({ components: [] })
+    let finish!: (value: object) => void
+    builderMock.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+
+    await editor.setValue(JSON.stringify({ components: [{ type: 'textfield', key: 'a' }] }))
+    await flushPromises()
+    await editor.setValue('{ broken')
+    expect(wrapper.emitted('update:busy')!.at(-1)).toEqual([false])
+    finish(stale)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="builder-json-error"]').exists()).toBe(true)
+    expect(wrapper.emitted('update:modelValue')).toBeFalsy()
+    expect(stale.destroy).toHaveBeenCalledTimes(1)
+    expect(builders[0].destroy).not.toHaveBeenCalled()
+  })
+
+  it('skips queued JSON superseded by an invalid edit before work starts', async () => {
+    const wrapper = mount(FormioBuilder, { props: { modelValue: { components: [] } } })
+    await flushPromises()
+    await wrapper.get('[data-testid="builder-mode-json"]').trigger('click')
+    const editor = wrapper.get('textarea')
+    void editor.setValue('{"components":[{"type":"number","key":"age"}]}')
+    void editor.setValue('{')
+    await flushPromises()
+    expect(builderMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('update:modelValue')).toBeFalsy()
+  })
+
+  it('cleans up scoped optionSources and editFormTabs on unmount', async () => {
+    const wrapper = mount(FormioBuilder, {
+      props: {
+        modelValue: { components: [] },
+        options: {
+          optionSources: {
+            scopedList: () => [{ label: 'A', value: 'a' }],
+          },
+          editFormTabs: [
+            {
+              key: 'scopedBuilderTab',
+              label: 'Scoped Tab',
+              build: () => ({ key: 'scopedBuilderTab', label: 'Scoped Tab', components: [] }),
+            },
+          ],
+        },
+      },
+      global: { plugins: [vuetify] },
+    })
+    await flushPromises()
+
+    const { idpassBuilderScope: scope } = builderMock.mock.calls[0][2] as {
+      idpassBuilderScope: string
+    }
+    expect(getOptionSourceValues('scopedList', scope)).toEqual([{ label: 'A', value: 'a' }])
+    expect(getRegisteredEditFormTabs(scope).some((t) => t.key === 'scopedBuilderTab')).toBe(true)
+
+    wrapper.unmount()
+    await flushPromises()
+
+    expect(getOptionSourceValues('scopedList', scope)).toEqual([])
+    expect(getRegisteredEditFormTabs(scope).some((t) => t.key === 'scopedBuilderTab')).toBe(false)
+  })
+
+  it('rejects JSON without a components array and surfaces load errors without corrupting schema', async () => {
+    const initial = { components: [{ type: 'textfield', key: 'a', label: 'A' }] }
+    const wrapper = mount(FormioBuilder, {
+      props: { modelValue: initial },
+      global: { plugins: [vuetify] },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="builder-mode-json"]').trigger('click')
+    await flushPromises()
+    const editor = wrapper.get('[data-testid="builder-json-editor"]')
+
+    // Missing `components` array is rejected before loading or emitting anything.
+    await editor.setValue(JSON.stringify({ title: 'No components' }))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="builder-json-error"]').text()).toContain('components')
+    expect(builderMock).toHaveBeenCalledTimes(1)
+
+    // A design that Form.io rejects surfaces an error and is not emitted.
+    builderMock.mockRejectedValueOnce(new Error('Form.io rejected schema'))
+    await editor.setValue(JSON.stringify({ components: [{ type: 'bad' }] }))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="builder-json-error"]').text()).toContain(
+      'Form.io rejected schema',
+    )
+    expect(wrapper.emitted('update:modelValue')).toBeFalsy()
+    expect(wrapper.emitted('update:busy')!.at(-1)).toEqual([false])
+    expect(builders[0].destroy).not.toHaveBeenCalled()
   })
 })

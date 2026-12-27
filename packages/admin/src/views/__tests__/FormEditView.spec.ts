@@ -23,6 +23,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent } from 'vue'
 import FormEditView from '../FormEditView.vue'
 import { getApp, updateApp } from '@/api'
+import { computeFormHash } from '@idpass/data-collect-core'
 
 const push = vi.fn()
 
@@ -114,7 +115,7 @@ describe('FormEditView', () => {
   it('splices the edited schema into the right form and PUTs the full config', async () => {
     const wrapper = await mountView()
 
-    const editedSchema = { components: [{ key: 'age', type: 'number', input: true }, { key: 'gender', type: 'select', input: true }] }
+    const editedSchema = { components: [{ key: 'age', type: 'number', input: true }, { key: 'gender', type: 'select', input: true }, { key: 'submit', type: 'button', action: 'submit', input: true }] }
     wrapper.findComponent({ name: 'FormioBuilder' }).vm.$emit('update:modelValue', editedSchema)
     await flushPromises()
 
@@ -249,5 +250,51 @@ describe('FormEditView', () => {
     const sent = await readConfigFromFormData(formData as FormData)
     expect(sent.entityForms[1].version).toBe('1.0.0+aaaa1111')
     expect(sent.version).toBe('2')
+  })
+
+  it('untouched form without Submit keeps definition and version', async () => {
+    const config = baseConfig()
+    const original = { components: [{ key: 'age', type: 'number', input: true }] }
+    config.entityForms[1] = {
+      ...config.entityForms[1],
+      formio: original,
+      version: '1.0.0+aaaa1111',
+    } as typeof config.entityForms[1] & { version: string }
+    vi.mocked(getApp).mockResolvedValue(config)
+
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-testid="version-bump-preview"]').exists()).toBe(false)
+
+    await wrapper.get('.form-edit-view__actions .v-btn:last-child').trigger('click')
+    await flushPromises()
+
+    const [, formData] = vi.mocked(updateApp).mock.calls[0]
+    const sent = await readConfigFromFormData(formData as FormData)
+    expect(sent.entityForms[1].formio).toEqual(original)
+    expect(sent.entityForms[1].version).toBe('1.0.0+aaaa1111')
+    expect(sent.version).toBe('2')
+  })
+
+  it('formHash matches the sent definition', async () => {
+    const wrapper = await mountView()
+    const editedSchema = {
+      components: [
+        { key: 'age', type: 'number', input: true },
+        { key: 'gender', type: 'select', input: true },
+      ],
+    }
+    wrapper.findComponent({ name: 'FormioBuilder' }).vm.$emit('update:modelValue', editedSchema)
+    await flushPromises()
+
+    await wrapper.get('.form-edit-view__actions .v-btn:last-child').trigger('click')
+    await flushPromises()
+
+    const [, formData] = vi.mocked(updateApp).mock.calls[0]
+    const sent = await readConfigFromFormData(formData as FormData)
+    const sentForm = sent.entityForms[1]
+    expect(sentForm.formio.components).toContainEqual(
+      expect.objectContaining({ type: 'button', action: 'submit' }),
+    )
+    expect(sentForm.formHash).toBe(computeFormHash(sentForm))
   })
 })

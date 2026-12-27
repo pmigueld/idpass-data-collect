@@ -24,6 +24,7 @@ import { getApp, updateApp, type InjiConfig } from '@/api'
 import { useSnackBarStore } from '@/stores/snackBar'
 import FormioBuilder from '@/components/FormioBuilder.vue'
 import { nextProgramVersion as programVersionAfter } from '@/utils/programVersion'
+import { ensureSubmitButton } from '@/formio/submitButton'
 import {
   bumpFormVersion,
   computeFormHash,
@@ -73,6 +74,8 @@ const bumpLevel = ref<VersionBumpLevel>('patch')
 const enteredProgramVersion = ref('')
 const isLoading = ref(true)
 const isSaving = ref(false)
+/** The latest design is still loading, so `schema` may be out of date. */
+const isBuilderBusy = ref(false)
 const error = ref<string | null>(null)
 
 const currentForm = computed<EntityForm | null>(() => {
@@ -80,15 +83,21 @@ const currentForm = computed<EntityForm | null>(() => {
   return config.value.entityForms[formIndex.value] ?? null
 })
 
-const currentHash = computed(() => {
+const hashOf = (formio: object) => {
   if (!currentForm.value) return ''
   return computeFormHash({
-    formio: schema.value,
+    formio,
     entityType: currentForm.value.entityType,
     dependsOn: currentForm.value.dependsOn,
     nameField: currentForm.value.nameField,
   })
-})
+}
+
+const publishedSchema = computed(() =>
+  hashOf(schema.value) === baselineHash.value ? schema.value : ensureSubmitButton(schema.value),
+)
+
+const currentHash = computed(() => hashOf(publishedSchema.value))
 
 const hasSchemaChanged = computed(() => {
   return Boolean(baselineHash.value && currentHash.value && currentHash.value !== baselineHash.value)
@@ -148,7 +157,7 @@ onMounted(async () => {
 
 const save = async () => {
   const version = nextProgramVersion.value
-  if (!config.value?.entityForms || version === null) return
+  if (!config.value?.entityForms || version === null || isBuilderBusy.value) return
   isSaving.value = true
   try {
     // Splice the edited schema into just this form, mirroring the wizard's
@@ -158,7 +167,7 @@ const save = async () => {
     const entityForms = config.value.entityForms.map((form, index) => {
       const { nameField, ...rest } = form
       const isEdited = index === formIndex.value
-      const formio = isEdited ? schema.value : form.formio
+      const formio = isEdited ? publishedSchema.value : form.formio
       const withId: Record<string, unknown> = { ...rest, id: form.name, formio }
       if (isEdited && schemaChanged) {
         withId.version = nextFormVersion.value
@@ -229,7 +238,7 @@ const save = async () => {
           color="primary"
           variant="tonal"
           :loading="isSaving"
-          :disabled="isLoading || !!error || nextProgramVersion === null"
+          :disabled="isLoading || !!error || isBuilderBusy || nextProgramVersion === null"
           @click="save"
         >
           Save
@@ -248,6 +257,7 @@ const save = async () => {
     <div v-else class="form-edit-view__builder">
       <FormioBuilder
         v-model="schema"
+        v-model:busy="isBuilderBusy"
         :credential-templates="config?.inji?.credentialTemplates ?? []"
         class="form-edit-view__builder-host"
       />

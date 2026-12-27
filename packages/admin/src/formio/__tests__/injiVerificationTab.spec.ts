@@ -24,9 +24,11 @@ describe('Inji Verification field tab', () => {
     const TextField: any = (Formio as any).Components.components.textfield
     const form = TextField.editForm()
 
-    // The Inji tab is present at the top (tabs) level.
-    const injiTab = (form.components as any[]).find((c) => c && c.key === 'inji')
-    expect(injiTab, 'inji tab should be appended to textfield editForm').toBeTruthy()
+    // The Inji tab is present inside the top-level `tabs` container.
+    const tabsContainer = (form.components as any[]).find((c) => c && c.type === 'tabs')
+    const tabList: any[] = tabsContainer?.components ?? form.components
+    const injiTab = tabList.find((c) => c && c.key === 'inji')
+    expect(injiTab, 'inji tab should be appended to textfield editForm tabs').toBeTruthy()
     expect(injiTab.label).toBe('Inji Verification')
 
     // The template select writes to the nested property the mobile runtime reads.
@@ -62,11 +64,11 @@ describe('Inji Verification field tab', () => {
     registerBuilderComponents()
     const Button: any = (Formio as any).Components.components.button
     const form = Button.editForm?.()
-    const hasInjiTab = !!(
-      form &&
-      Array.isArray(form.components) &&
-      form.components.some((c: any) => c && c.key === 'inji')
-    )
+    const tabsContainer = Array.isArray(form?.components)
+      ? form.components.find((c: any) => c && c.type === 'tabs')
+      : undefined
+    const tabList: any[] = tabsContainer?.components ?? form?.components ?? []
+    const hasInjiTab = tabList.some((c: any) => c && c.key === 'inji')
     expect(hasInjiTab).toBe(false)
   })
 })

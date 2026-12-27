@@ -332,4 +332,20 @@ describe('programDraft form versions', () => {
     expect(await store.submit()).toBe(true)
     expect((await sentConfig(createApp)).version).toBe('2.0.0')
   })
+
+  it('gives the forms of a copied program a Submit button', async () => {
+    const name = { type: 'textfield', key: 'name' }
+    vi.mocked(getApp).mockResolvedValue({
+      name: 'Registry',
+      entityForms: [
+        { name: 'person', title: 'Person', formio: { components: [name] } },
+        { name: 'empty', title: 'Not designed yet' },
+      ],
+    })
+    const store = useProgramDraftStore()
+    await store.initCopyDraft('registry')
+    const [person, empty] = store.draft.entityForms
+    expect(person.formio).toMatchObject({ components: [name, { type: 'button', action: 'submit' }] })
+    expect(empty.formio).toBeUndefined()
+  })
 })
