@@ -26,6 +26,10 @@ export function useErrorHandler(appId?: string) {
   const router = useRouter()
   const authManagerStore = useAuthManagerStore()
 
+  /** Whether the user has opened, or is opening, a different program. */
+  const isAnotherProgramOpen = (targetAppId?: string) =>
+    !!targetAppId && !!authManagerStore.appId && authManagerStore.appId !== targetAppId
+
   const handleAuthError = async (currentAppId?: string) => {
     const targetAppId = currentAppId || appId
     if (!targetAppId) {
@@ -37,10 +41,19 @@ export function useErrorHandler(appId?: string) {
     try {
       await authManagerStore.initialize(targetAppId)
       await authManagerStore.logout(targetAppId)
-      router.push({ name: 'app-login', params: { id: targetAppId } })
     } catch (error) {
       console.error('Logout failed:', error)
-      router.push({ name: 'app-login', params: { id: targetAppId } })
+    }
+    if (isAnotherProgramOpen(targetAppId)) return
+    router.push({ name: 'app-login', params: { id: targetAppId } })
+  }
+
+  /** End the session of a program the user has left, and stay on the open one. */
+  const endSessionInBackground = async (targetAppId: string) => {
+    try {
+      await authManagerStore.logout(targetAppId)
+    } catch (error) {
+      console.error('Logout failed:', error)
     }
   }
 
@@ -223,7 +236,8 @@ export function useErrorHandler(appId?: string) {
 
     if (is401Error(error)) {
       console.warn('Authentication error detected, logging out')
-      await handleAuthError(currentAppId)
+      if (isAnotherProgramOpen(currentAppId)) await endSessionInBackground(currentAppId)
+      else await handleAuthError(currentAppId)
       return { handled: true, message: errorMessage }
     }
 

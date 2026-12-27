@@ -35,9 +35,10 @@ test.describe('Sync Flow', () => {
   test('should show sync status after loading app', async ({ page }) => {
     await loginAndNavigateToApp(page)
 
-    // AppView displays a status chip with text: Synced, Syncing..., Pending sync, or Offline mode
-    const statusChip = page.locator('.v-chip').filter({ hasText: /Synced|Syncing|Pending sync|Offline/ })
+    // Unified app-bar status chip displays: Synced, Syncing..., N pending, Sync error, or Offline
+    const statusChip = page.locator('[data-testid="sync-status-chip"]')
     await expect(statusChip).toBeVisible({ timeout: 10000 })
+    await expect(statusChip).toContainText(/Synced|Syncing|pending|Offline|Sync error/i)
   })
 
   test('should trigger sync on button click', async ({ page }) => {
@@ -89,18 +90,19 @@ test.describe('Sync Flow', () => {
 
     await page.context().setOffline(true)
 
-    // networkUtils.ts listens to window offline event, AppView shows "Offline mode"
-    await expect(page.locator('text=Offline mode')).toBeVisible({ timeout: 5000 })
+    // networkUtils.ts listens to window offline event, app bar shows unified Offline status chip
+    const statusChip = page.locator('[data-testid="sync-status-chip"]')
+    await expect(statusChip).toContainText('Offline', { timeout: 5000 })
 
     await page.context().setOffline(false)
-    await expect(page.locator('text=Offline mode')).not.toBeVisible({ timeout: 5000 })
+    await expect(statusChip).not.toContainText('Offline', { timeout: 5000 })
   })
 
   test('should disable sync button when offline', async ({ page }) => {
     await loginAndNavigateToApp(page)
 
     await page.context().setOffline(true)
-    await expect(page.locator('text=Offline mode')).toBeVisible({ timeout: 5000 })
+    await expect(page.locator('[data-testid="sync-status-chip"]')).toContainText('Offline', { timeout: 5000 })
 
     // AppView.vue line 124: :disabled="syncService.isSyncing || isOffline"
     const syncButton = page.locator('button:has-text("Sync")')
