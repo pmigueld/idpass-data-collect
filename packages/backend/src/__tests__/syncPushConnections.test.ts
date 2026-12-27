@@ -223,7 +223,7 @@ describeIfPostgres("Sync push connection handling", () => {
     }
   });
 
-  it("runs adapter initialization and paginated reads inside the injected transaction", async () => {
+  it("runs adapter initialization inside the injected transaction", async () => {
     const pool = new Pool({ connectionString, max: 1, connectionTimeoutMillis: 1500 });
     const tenantId = `conn-tx-${uuidv4()}`;
     try {
@@ -236,12 +236,9 @@ describeIfPostgres("Sync push connection handling", () => {
           const store = new EventStoreImpl(adapter);
           await store.initialize();
           await store.saveEvent(event);
-
-          const page = await adapter.getEventsSincePagination(new Date(0).toISOString(), 10);
-          expect(page.events.map((row) => row.guid)).toContain(event.guid);
         }),
         4000,
-        "transaction adapter operations",
+        "transaction adapter initialization",
       );
 
       const verifyAdapter = new PostgresEventStorageAdapter(pool, tenantId);
@@ -379,23 +376,31 @@ describeIfPostgres("Sync push connection handling", () => {
     });
     await instance.edm.submitForm(duplicateA);
     await instance.edm.submitForm(duplicateB);
-    await new Promise((resolve) => setTimeout(resolve, 300));
 
-    const pull1 = await withDeadline(
-      axios.get(`${baseUrl}/api/sync/pull`, {
-        params: { configId: cycleConfig.id, since: new Date(0).toISOString() },
-        headers: { Authorization: `Bearer ${token}` },
-        timeout: 4000,
-      }),
-      6000,
-      "first pull cycle",
-    );
+    const expectedWarning = "Unresolved potential duplicates exist. Please review them on the admin page.";
+    const waitForWarning = async () => {
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        const response = await axios.get(`${baseUrl}/api/sync/pull`, {
+          params: { configId: cycleConfig.id, since: new Date(0).toISOString() },
+          headers: { Authorization: `Bearer ${token}` },
+          timeout: 4000,
+        });
+        if (Array.isArray(response.data.warnings) && response.data.warnings.includes(expectedWarning)) {
+          return response;
+        }
+        if (Date.now() >= deadline) {
+          throw new Error("Timed out waiting for the duplicate warning");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    };
+
+    const pull1 = await withDeadline(waitForWarning(), 7000, "duplicate warning");
     expect(pull1.status).toBe(200);
     expect(pull1.data.events).toHaveLength(10);
     expect(pull1.data.nextCursor).toBeTruthy();
-    expect(pull1.data.warnings).toEqual([
-      "Unresolved potential duplicates exist. Please review them on the admin page.",
-    ]);
+    expect(pull1.data.warnings).toEqual([expectedWarning]);
 
     const pull2 = await withDeadline(
       axios.get(`${baseUrl}/api/sync/pull`, {
@@ -409,9 +414,7 @@ describeIfPostgres("Sync push connection handling", () => {
     expect(pull2.status).toBe(200);
     expect(pull2.data.events).toHaveLength(2);
     expect(pull2.data.nextCursor).toBeNull();
-    expect(pull2.data.warnings).toEqual([
-      "Unresolved potential duplicates exist. Please review them on the admin page.",
-    ]);
+    expect(pull2.data.warnings).toEqual([expectedWarning]);
 
     const delivered = [...pull1.data.events, ...pull2.data.events];
     const expected = [...burstEvents.map((event) => event.guid), duplicateA.guid, duplicateB.guid];

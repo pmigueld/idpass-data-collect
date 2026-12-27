@@ -404,6 +404,55 @@ describeIfPostgres("PostgresEventStorageAdapter", () => {
     ]);
     expect(nextCursorWithCursor).toBe("2023-05-03T14:00:00.000Z|ghi789");
   });
+
+  test("getEventsSincePagination preserves microseconds in a plain cursor", async () => {
+    const pool = adapter.getPool();
+    await pool.query(
+      `INSERT INTO events (guid, tenant_id, entity_guid, type, data, timestamp, user_id, sync_level)
+       VALUES ($1, 'default', 'entity-1', 'create-individual', '{}'::jsonb, $2::timestamptz, 'user-1', 1),
+              ($3, 'default', 'entity-2', 'create-individual', '{}'::jsonb, $4::timestamptz, 'user-1', 1)`,
+      ["us-before", "2024-06-01T10:00:00.123456Z", "us-after", "2024-06-01T10:00:00.123457Z"],
+    );
+
+    const result = await adapter.getEventsSincePagination("2024-06-01T10:00:00.123456Z", 10);
+
+    expect(result.events.map((event) => event.guid)).toEqual(["us-after"]);
+  });
+
+  test("getEventsSincePagination preserves microseconds in a composite cursor", async () => {
+    const pool = adapter.getPool();
+    await pool.query(
+      `INSERT INTO events (guid, tenant_id, entity_guid, type, data, timestamp, user_id, sync_level)
+       VALUES ($1, 'default', 'entity-1', 'create-individual', '{}'::jsonb, $2::timestamptz, 'user-1', 1),
+              ($3, 'default', 'entity-2', 'create-individual', '{}'::jsonb, $4::timestamptz, 'user-1', 1)`,
+      ["us-before", "2024-06-01T10:00:00.123456Z", "us-after", "2024-06-01T10:00:00.123457Z"],
+    );
+
+    const result = await adapter.getEventsSincePagination("2024-06-01T10:00:00.123456Z|us-before", 10);
+
+    expect(result.events.map((event) => event.guid)).toEqual(["us-after"]);
+  });
+
+  test("getEventsSincePagination keeps null columns null", async () => {
+    const pool = adapter.getPool();
+    await pool.query(
+      `INSERT INTO events (guid, tenant_id, entity_guid, type, data, timestamp, user_id, sync_level)
+       VALUES ($1, 'default', NULL, NULL, NULL, $2::timestamptz, NULL, NULL)`,
+      ["null-columns", "2024-06-01T11:00:00.000Z"],
+    );
+
+    const result = await adapter.getEventsSincePagination("2024-06-01T10:00:00.000Z", 10);
+
+    expect(result.events).toHaveLength(1);
+    const event = result.events[0] as unknown as Record<string, unknown>;
+    expect(event.guid).toBe("null-columns");
+    expect(event.entityGuid).toBeNull();
+    expect(event.type).toBeNull();
+    expect(event.data).toBeNull();
+    expect(event.userId).toBeNull();
+    expect(event.syncLevel).toBeNull();
+    expect(event.timestamp).toBe("2024-06-01T11:00:00.000Z");
+  });
 });
 
 const describeTenantTests = process.env.POSTGRES_TEST ? describe : describe.skip;

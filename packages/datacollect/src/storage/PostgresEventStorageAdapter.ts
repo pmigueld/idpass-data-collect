@@ -18,7 +18,7 @@
  */
 
 import { Pool } from "pg";
-import { and, eq, gt, like, or, sql, asc, desc, count, type SQL } from "drizzle-orm";
+import { and, eq, gt, like, sql, asc, desc, count } from "drizzle-orm";
 import { AuditLogEntry, EventStorageAdapter, FormSubmission, SyncLevel } from "../interfaces/types";
 import type { EffectiveScopeBody } from "../interfaces/scope";
 import { createDrizzleFromPool, DrizzleDatabase, withClient } from "../db/connection";
@@ -463,52 +463,54 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
     nextCursor: string | Date | null;
   }> {
     const cursorString = timestamp ? String(timestamp) : new Date(0).toISOString();
-    let cursorCondition: SQL | undefined;
-    if (cursorString.includes("|")) {
-      // Composite cursor: "timestamp|guid" for deterministic pagination
-      const [cursorTimestamp, cursorGuid] = cursorString.split("|", 2);
-      const cursorDate = new Date(cursorTimestamp);
-      cursorCondition = or(
-        gt(events.timestamp, cursorDate),
-        and(eq(events.timestamp, cursorDate), gt(events.guid, cursorGuid)),
-      );
-    } else {
-      // Plain timestamp for backwards compatibility
-      cursorCondition = gt(events.timestamp, new Date(cursorString));
-    }
+    return withClient(this.pool, async (client) => {
+      let query: string;
+      let params: unknown[];
 
-    const rows = await this.db
-      .select({
-        guid: events.guid,
-        entityGuid: events.entityGuid,
-        type: events.type,
-        data: events.data,
-        timestamp: events.timestamp,
-        userId: events.userId,
-        syncLevel: events.syncLevel,
-      })
-      .from(events)
-      .where(and(eq(events.tenantId, this.tenantId), cursorCondition))
-      .orderBy(asc(events.timestamp), asc(events.guid))
-      .limit(limit);
+      if (cursorString.includes("|")) {
+        // Composite cursor: "timestamp|guid" for deterministic pagination
+        const [cursorTimestamp, cursorGuid] = cursorString.split("|", 2);
+        query = `
+          SELECT guid, entity_guid, type, data, timestamp, user_id, sync_level
+          FROM events
+          WHERE (timestamp > $1 OR (timestamp = $1 AND guid > $2))
+          AND tenant_id = $3
+          ORDER BY timestamp ASC, guid ASC
+          LIMIT $4
+        `;
+        params = [cursorTimestamp, cursorGuid, this.tenantId, limit];
+      } else {
+        // Plain timestamp for backwards compatibility
+        query = `
+          SELECT guid, entity_guid, type, data, timestamp, user_id, sync_level
+          FROM events
+          WHERE timestamp > $1
+          AND tenant_id = $2
+          ORDER BY timestamp ASC, guid ASC
+          LIMIT $3
+        `;
+        params = [cursorString, this.tenantId, limit];
+      }
 
-    const eventList = rows.map((row) => ({
-      guid: row.guid,
-      entityGuid: row.entityGuid || "",
-      type: row.type || "",
-      data: (row.data as Record<string, unknown>) || {},
-      timestamp: row.timestamp ? new Date(row.timestamp as unknown as Date | string).toISOString() : "",
-      userId: row.userId || "",
-      syncLevel: row.syncLevel ?? SyncLevel.LOCAL,
-    }));
+      const result = await client.query(query, params);
+      const eventList = result.rows.map((row) => ({
+        guid: row.guid,
+        entityGuid: row.entity_guid,
+        type: row.type,
+        data: row.data,
+        timestamp: row.timestamp.toISOString(),
+        userId: row.user_id,
+        syncLevel: row.sync_level,
+      }));
 
-    let nextCursor: string | null = null;
-    if (rows.length === limit) {
-      const lastEvent = eventList[eventList.length - 1];
-      nextCursor = `${lastEvent.timestamp}|${lastEvent.guid}`;
-    }
+      let nextCursor: string | null = null;
+      if (result.rows.length === limit) {
+        const lastRow = result.rows[result.rows.length - 1];
+        nextCursor = `${lastRow.timestamp.toISOString()}|${lastRow.guid}`;
+      }
 
-    return { events: eventList, nextCursor };
+      return { events: eventList, nextCursor };
+    });
   }
 
   /**
