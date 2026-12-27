@@ -266,11 +266,11 @@ const getSyncColor = (syncLevel: SyncLevel) => {
 
 const summaryFields = computed(() => {
   const data = storedEntityData.value?.[0]?.modified?.data as Record<string, unknown> | undefined
-  // List matching is loose, so a record can open under a form other than the one that created it.
-  const formDefinitions = (tenantapp.value?.entityForms ?? [])
-    .filter((form) => form.name === entityForm.value?.name || form.name === data?.entityName)
-    .map((form) => form.formio)
-  return extractEntitySummaryFields(data, formDefinitions)
+  return extractEntitySummaryFields(data, {
+    forms: tenantapp.value?.entityForms ?? [],
+    openedAs: route.params.entity as string,
+    events: events.value,
+  })
 })
 
 const getEntityName = () => {

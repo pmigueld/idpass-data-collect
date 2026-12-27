@@ -20,6 +20,39 @@
 import { describe, it, expect } from 'vitest'
 import { extractEntitySummaryFields, formatFieldLabel } from '../entitySummary'
 
+type Component = Record<string, unknown>
+
+const field = (key: string, options: Component = {}): Component => ({
+  key,
+  type: 'textfield',
+  input: true,
+  ...options,
+})
+
+const form = (name: string, components: Component[]) => ({ name, formio: { components } })
+
+const save = (type: string, entityName: string | undefined, data: Record<string, unknown>) => ({
+  type,
+  data: { ...data, entityName },
+})
+
+type Save = ReturnType<typeof save>
+
+/** Applies the saves in order, as the entity store does, and summarizes the result. */
+const summarize = (forms: ReturnType<typeof form>[], saves: Save[], openedAs = 'person') => {
+  const data = Object.assign({}, ...saves.map((entry) => entry.data))
+  const events = saves.map((entry, index) => ({
+    ...entry,
+    timestamp: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
+  }))
+  return extractEntitySummaryFields(data, { forms, openedAs, events })
+}
+
+const summarizeOne = (components: Component[], data: Record<string, unknown>) =>
+  summarize([form('person', components)], [save('create-individual', 'person', data)])
+
+const keysOf = (fields: Array<{ key: string }>) => fields.map(({ key }) => key)
+
 describe('entitySummary', () => {
   it('formats camelCase, snake_case, and kebab-case keys into readable labels', () => {
     expect(formatFieldLabel('first_name')).toBe('First Name')
@@ -27,12 +60,11 @@ describe('entitySummary', () => {
     expect(formatFieldLabel('national-id')).toBe('National Id')
   })
 
-  it('skips internal, sync/CR, and sensitive keys plus empty values', () => {
-    const fields = extractEntitySummaryFields({
+  it('skips internal, sync/CR, and sensitive keys plus empty values of declared fields', () => {
+    const data = {
       _displayName: 'Jane Doe',
       _injiVerifications: { name: { vcDigest: 'abc' } },
       parentGuid: 'parent-1',
-      entityName: 'individual',
       claim169_verifiedBy: 'did:example:issuer',
       pendingProgramEnrolments: [{ programId: 1 }],
       enrolledPrograms: [],
@@ -66,10 +98,12 @@ describe('entitySummary', () => {
       nullVal: null,
       undefVal: undefined,
       emptyArr: [],
-      tags: ['priority', 'rural'],
-      emptyObj: {},
-      emptyNestedObj: { inner: { blank: '' } },
-    })
+      tags: ['priority', null, 'rural'],
+    }
+    const fields = summarizeOne(
+      Object.keys(data).map((key) => field(key)),
+      data,
+    )
 
     expect(fields).toEqual([
       { key: 'shipping', label: 'Shipping', value: 'Express' },
@@ -87,7 +121,7 @@ describe('entitySummary', () => {
     const longNotes = 'A'.repeat(150)
     const rawBase64 =
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
-    const fields = extractEntitySummaryFields({
+    const data = {
       photo: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUA',
       signature: 'data:image/png;charset=utf-8;base64,iVBORw0KGgoAAAANSUhEUgAAAAUA',
       rawBlob: rawBase64,
@@ -99,8 +133,19 @@ describe('entitySummary', () => {
       invalidDate: new Date('not-a-date'),
       dependents: [{ name: 'Child 1' }, { name: 'Child 2' }],
       emptyDependents: [{ name: '' }, {}],
+      emptyGroup: { blank: '' },
       address: { city: 'Manila', postalCode: '1000' },
-    })
+    }
+    const groups: Record<string, Component> = {
+      dependents: { type: 'editgrid', components: [field('name')] },
+      emptyDependents: { type: 'datagrid', components: [field('name')] },
+      emptyGroup: { type: 'container', components: [field('blank')] },
+      address: { type: 'container', components: [field('city'), field('postalCode')] },
+    }
+    const fields = summarizeOne(
+      Object.keys(data).map((key) => field(key, groups[key])),
+      data,
+    )
 
     expect(fields).toEqual([
       { key: 'notes', label: 'Notes', value: `${'A'.repeat(119)}…` },
@@ -116,136 +161,304 @@ describe('entitySummary', () => {
   })
 
   it('respects form field visibility from component metadata', () => {
-    const formio = {
-      components: [
-        { key: 'village', type: 'textfield', input: true },
-        { key: 'phone', type: 'phoneNumber', input: true, inputMask: '(999) 999-9999' },
-        { key: 'phrase', type: 'password', input: true },
-        { key: 'answer', type: 'textfield', input: true, inputType: 'password' },
-        { key: 'reference', type: 'textfield', input: true, protected: true },
-        { key: 'memo', type: 'textarea', input: true, mask: true },
-        { key: 'caseCode', type: 'hidden', input: true },
-        { key: 'score', type: 'number', input: true, hidden: true },
-      ],
-    }
+    const components = [
+      { key: 'village', type: 'textfield', input: true },
+      { key: 'phone', type: 'phoneNumber', input: true, inputMask: '(999) 999-9999' },
+      { key: 'phrase', type: 'password', input: true },
+      { key: 'answer', type: 'textfield', input: true, inputType: 'password' },
+      { key: 'reference', type: 'textfield', input: true, protected: true },
+      { key: 'memo', type: 'textarea', input: true, mask: true },
+      { key: 'caseCode', type: 'hidden', input: true },
+      { key: 'score', type: 'number', input: true, hidden: true },
+      { key: 'thumb', type: 'biometricCapture', input: true },
+    ]
 
-    const fields = extractEntitySummaryFields(
-      {
-        village: 'San Isidro',
-        phone: '(555) 010-0000',
-        phrase: 'a',
-        answer: 'b',
-        reference: 'c',
-        memo: 'd',
-        caseCode: 'e',
-        score: 5,
-      },
-      [formio],
-    )
+    const fields = summarizeOne(components, {
+      village: 'San Isidro',
+      phone: '(555) 010-0000',
+      phrase: 'a',
+      answer: 'b',
+      reference: 'c',
+      memo: 'd',
+      caseCode: 'e',
+      score: 5,
+      thumb: 'f',
+    })
 
-    expect(fields.map(({ key }) => key)).toEqual(['village', 'phone'])
+    expect(keysOf(fields)).toEqual(['village', 'phone'])
   })
 
   it('respects field visibility inside nested layout and data components', () => {
     const restricted = (key: string) => ({ key, type: 'textfield', input: true, protected: true })
     const visible = (key: string) => ({ key, type: 'textfield', input: true })
-    const formio = {
-      components: [
-        {
-          key: 'panel',
-          type: 'panel',
-          input: false,
-          components: [
-            {
-              key: 'columns',
-              type: 'columns',
-              input: false,
-              columns: [
-                { components: [restricted('inColumn'), visible('district')] },
-                {
-                  components: [
-                    {
-                      key: 'table',
-                      type: 'table',
-                      input: false,
-                      rows: [[{ components: [restricted('inTable')] }]],
-                    },
-                  ],
-                },
-              ],
-            },
-            {
-              key: 'tabs',
-              type: 'tabs',
-              input: false,
-              components: [{ key: 'tab1', label: 'Tab 1', components: [restricted('inTab')] }],
-            },
-          ],
-        },
-        {
-          key: 'hiddenPanel',
-          type: 'panel',
-          input: false,
-          hidden: true,
-          components: [visible('inHiddenPanel')],
-        },
-        {
-          key: 'contact',
-          type: 'container',
-          input: true,
-          components: [visible('street'), restricted('note')],
-        },
-        { key: 'review', type: 'container', input: true, components: [restricted('note')] },
-        {
-          key: 'members',
-          type: 'editgrid',
-          input: true,
-          components: [visible('name'), restricted('note')],
-        },
-        restricted('details.note'),
-      ],
-    }
-
-    const fields = extractEntitySummaryFields(
+    const components = [
       {
-        inColumn: 'a',
-        district: 'North',
-        inTable: 'b',
-        inTab: 'c',
-        inHiddenPanel: 'd',
-        contact: { street: 'Main', note: 'e' },
-        review: { note: 'f' },
-        members: [{ name: 'Ana', note: 'g' }, { note: 'h' }],
-        details: { note: 'i' },
-        note: 'Outside the containers',
+        key: 'panel',
+        type: 'panel',
+        input: false,
+        components: [
+          {
+            key: 'columns',
+            type: 'columns',
+            input: false,
+            columns: [
+              { components: [restricted('inColumn'), visible('district')] },
+              {
+                components: [
+                  {
+                    key: 'table',
+                    type: 'table',
+                    input: false,
+                    rows: [[{ components: [restricted('inTable')] }]],
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            key: 'tabs',
+            type: 'tabs',
+            input: false,
+            components: [{ key: 'tab1', label: 'Tab 1', components: [restricted('inTab')] }],
+          },
+        ],
       },
-      [formio],
-    )
+      {
+        key: 'hiddenPanel',
+        type: 'panel',
+        input: false,
+        hidden: true,
+        components: [visible('inHiddenPanel')],
+      },
+      {
+        key: 'contact',
+        type: 'container',
+        input: true,
+        components: [visible('street'), restricted('note')],
+      },
+      { key: 'review', type: 'container', input: true, components: [restricted('note')] },
+      {
+        key: 'members',
+        type: 'editgrid',
+        input: true,
+        components: [visible('name'), restricted('note')],
+      },
+      restricted('details.note'),
+      visible('details.town'),
+      visible('note'),
+    ]
+
+    const fields = summarizeOne(components, {
+      inColumn: 'a',
+      district: 'North',
+      inTable: 'b',
+      inTab: 'c',
+      inHiddenPanel: 'd',
+      contact: { street: 'Main', note: 'e' },
+      review: { note: 'f' },
+      members: [{ name: 'Ana', note: 'g' }, { note: 'h' }],
+      details: { note: 'i', town: 'Sur' },
+      note: 'Outside the containers',
+    })
 
     expect(fields.map(({ key, value }) => [key, value])).toEqual([
       ['district', 'North'],
       ['contact', '1 field'],
       ['members', '1 item'],
+      ['details', '1 field'],
       ['note', 'Outside the containers'],
     ])
   })
 
-  it('combines visibility from several form definitions and ignores missing ones', () => {
-    const definition = (key: string) => ({
-      components: [{ key, type: 'textfield', input: true, protected: true }],
+  it('lists only the values a form definition declares, at every level', () => {
+    const components = [
+      field('village'),
+      { key: 'contact', type: 'container', input: true, components: [field('street')] },
+      { key: 'members', type: 'editgrid', input: true, components: [field('name')] },
+      {
+        key: 'needs',
+        type: 'selectboxes',
+        input: true,
+        values: [{ label: 'Food', value: 'food' }],
+      },
+      { key: 'visits', type: 'survey', input: true, questions: [{ label: 'Q', value: 'first' }] },
+      field('reshaped'),
+      { key: 'flattened', type: 'container', input: true, components: [field('part')] },
+    ]
+
+    const fields = summarizeOne(components, {
+      village: 'San Isidro',
+      earlier: 'a',
+      contact: { street: 'Main', earlier: 'b' },
+      members: [{ name: 'Ana', earlier: 'c' }, { earlier: 'd' }],
+      earlierMembers: [{ name: 'Ben' }],
+      needs: { food: true, earlier: true },
+      visits: { first: 'yes', earlier: 'no' },
+      reshaped: { part: 'e' },
+      flattened: 'f',
     })
 
-    expect(
-      extractEntitySummaryFields({ first: 'a', second: 'b', third: 'c' }, [
-        definition('first'),
-        undefined,
-        {},
-        definition('second'),
-      ]),
-    ).toEqual([{ key: 'third', label: 'Third', value: 'c' }])
+    expect(fields.map(({ key, value }) => [key, value])).toEqual([
+      ['village', 'San Isidro'],
+      ['contact', '1 field'],
+      ['members', '1 item'],
+      ['needs', '1 field'],
+      ['visits', '1 field'],
+    ])
   })
 
-  it('returns empty array for undefined input', () => {
-    expect(extractEntitySummaryFields(undefined)).toEqual([])
+  it('returns nothing when a form of the record cannot be resolved', () => {
+    const person = form('person', [field('village')])
+    const data = { village: 'San Isidro' }
+    const created = save('create-individual', 'person', data)
+
+    expect(keysOf(summarize([person], [created]))).toEqual(['village'])
+    expect(summarize([person], [created], 'missing')).toEqual([])
+    expect(summarize([{ name: 'person', formio: undefined as never }], [created])).toEqual([])
+    expect(summarize([person], [save('create-individual', 'missing', data)])).toEqual([])
+    expect(summarize([person], [save('create-individual', undefined, data)])).toEqual([])
+    expect(summarize([person], [save('update-individual', 'person', data)])).toEqual([])
+    expect(summarize([person], [])).toEqual([])
+    expect(summarize([person], [created, save('update-individual', 'missing', data)])).toEqual([])
+  })
+
+  it('keeps the visibility set by every form that saved the record', () => {
+    const person = form('person', [field('name'), field('village'), field('memo', { mask: true })])
+    const visit = form('visit', [field('name'), field('memo'), field('occupation')])
+    const saves = [
+      save('create-individual', 'person', { name: 'Ana', village: 'San Isidro', memo: 'a' }),
+      save('update-individual', 'visit', {
+        name: 'Ana R.',
+        village: 'San Isidro',
+        memo: 'a',
+        occupation: 'Farmer',
+      }),
+      save('update-individual', 'visit', { name: 'Ana Reyes', memo: 'b' }),
+    ]
+
+    for (const count of [2, 3]) {
+      const fields = summarize([person, visit], saves.slice(0, count), 'visit')
+      expect(keysOf(fields)).toEqual(['name', 'village', 'occupation'])
+    }
+  })
+
+  it('takes a value from the form that first saved it', () => {
+    const person = form('person', [field('name')])
+    const visit = form('visit', [field('name'), field('memo')])
+    const saves = [
+      save('create-individual', 'person', { name: 'Ana', memo: 'a' }),
+      save('update-individual', 'visit', { name: 'Ana', memo: 'a' }),
+    ]
+
+    expect(keysOf(summarize([person, visit], saves, 'visit'))).toEqual(['name'])
+    expect(keysOf(summarize([person, visit], [...saves].reverse(), 'visit'))).toEqual(['name'])
+  })
+
+  describe('conditional fields', () => {
+    const whenYes = { conditional: { show: true, when: 'employed', eq: 'yes' } }
+    const operator = (name: string) => ({
+      conditional: {
+        show: true,
+        conjunction: 'all',
+        conditions: [{ component: 'employed', operator: name, value: 'yes' }],
+      },
+    })
+    const shownFor = (components: Component[], data: Record<string, unknown>) =>
+      keysOf(summarizeOne([field('employed'), ...components], data))
+
+    it.each([
+      ['show when equal', whenYes, true, false],
+      ['hide when equal', { conditional: { ...whenYes.conditional, show: false } }, false, true],
+      ['string flag', { conditional: { ...whenYes.conditional, show: 'true' } }, true, false],
+      ['equality list', operator('isEqual'), true, false],
+      ['inequality list', operator('isNotEqual'), false, true],
+    ])('follows the saved data for %s', (_name, options, onYes, onNo) => {
+      const components = [field('occupation', options)]
+      const expected = (shown: boolean) => (shown ? ['employed', 'occupation'] : ['employed'])
+
+      expect(shownFor(components, { employed: 'yes', occupation: 'a' })).toEqual(expected(onYes))
+      expect(shownFor(components, { employed: 'no', occupation: 'a' })).toEqual(expected(onNo))
+    })
+
+    it('follows the condition of a surrounding component', () => {
+      const components = [
+        { key: 'work', type: 'panel', input: false, ...whenYes, components: [field('occupation')] },
+        { key: 'job', type: 'container', input: true, ...whenYes, components: [field('title')] },
+      ]
+      const data = { occupation: 'Farmer', job: { title: 'Lead' } }
+
+      expect(shownFor(components, { employed: 'yes', ...data })).toEqual([
+        'employed',
+        'occupation',
+        'job',
+      ])
+      expect(shownFor(components, { employed: 'no', ...data })).toEqual(['employed'])
+    })
+
+    it('follows the condition of the controlling field', () => {
+      const components = [
+        field('kind', whenYes),
+        field('crop', { conditional: { show: true, when: 'kind', eq: 'farm' } }),
+      ]
+      const data = { kind: 'farm', crop: 'Rice' }
+
+      expect(shownFor(components, { employed: 'yes', ...data })).toEqual([
+        'employed',
+        'kind',
+        'crop',
+      ])
+      expect(shownFor(components, { employed: 'no', ...data })).toEqual(['employed'])
+    })
+
+    it('resolves a controlling field inside a container by its key', () => {
+      const components = [
+        { key: 'status', type: 'container', input: true, components: [field('employed')] },
+        field('occupation', whenYes),
+      ]
+      const shown = (employed: string) =>
+        keysOf(summarizeOne(components, { status: { employed }, occupation: 'Farmer' }))
+
+      expect(shown('yes')).toEqual(['status', 'occupation'])
+      expect(shown('no')).toEqual(['status'])
+    })
+
+    it.each([
+      ['custom condition', { customConditional: 'show = true' }],
+      ['JSON condition', { conditional: { json: { '==': [1, 1] } } }],
+      ['logic', { logic: [{ name: 'a', trigger: {}, actions: [] }] }],
+      ['other operator', operator('startsWith')],
+      ['unknown controlling field', { conditional: { show: false, when: 'gone', eq: 'x' } }],
+      ['own value', { conditional: { show: true, when: 'occupation', eq: 'a' } }],
+    ])('leaves out a field that depends on: %s', (_name, options) => {
+      expect(
+        shownFor([field('occupation', options)], { employed: 'yes', occupation: 'a' }),
+      ).toEqual(['employed'])
+    })
+
+    it('leaves conditional fields out of row counts', () => {
+      const rows = {
+        key: 'members',
+        type: 'editgrid',
+        input: true,
+        components: [field('name'), field('note', whenYes)],
+      }
+
+      const fields = summarizeOne([field('employed'), rows], {
+        employed: 'yes',
+        members: [{ name: 'Ana', note: 'a' }, { note: 'b' }],
+      })
+      expect(fields.map(({ value }) => value)).toEqual(['yes', '1 item'])
+    })
+
+    it('ignores an unset condition', () => {
+      const unset = { conditional: { show: null, when: null, eq: '', json: '' }, logic: [] }
+      expect(shownFor([field('occupation', unset)], { occupation: 'a' })).toEqual(['occupation'])
+    })
+  })
+
+  it('returns an empty array for undefined input', () => {
+    expect(
+      extractEntitySummaryFields(undefined, { forms: [], openedAs: 'person', events: [] }),
+    ).toEqual([])
   })
 })

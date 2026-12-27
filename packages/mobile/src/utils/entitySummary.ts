@@ -17,10 +17,21 @@
  * under the License.
  */
 
+import { Utils } from '@formio/js'
+
 export interface EntitySummaryField {
   key: string
   label: string
   value: string
+}
+
+export interface EntitySummarySource {
+  /** Form definitions of the program. */
+  forms: Array<{ name: string; formio?: unknown }>
+  /** Name of the form the record is opened under. */
+  openedAs: string
+  /** Saved events of the record, in any order. */
+  events: Array<{ type: string; timestamp: string; data: Record<string, unknown> }>
 }
 
 const MAX_VALUE_LENGTH = 120
@@ -48,6 +59,31 @@ const PIN_ACRONYM_PATTERN = /(?:^|[^A-Z])PIN(?![A-Z])/
 /** Form.io components that group fields visually without adding a data path segment. */
 const LAYOUT_TYPES = new Set(['panel', 'columns', 'table', 'tabs', 'well', 'fieldset'])
 
+/** Components whose saved value is text, a number, a flag, a date or a list of those. */
+const VALUE_TYPES = new Set([
+  'textfield',
+  'textarea',
+  'number',
+  'currency',
+  'checkbox',
+  'radio',
+  'select',
+  'tags',
+  'email',
+  'url',
+  'phoneNumber',
+  'day',
+  'datetime',
+  'time',
+])
+
+const ROW_TYPES = new Set(['datagrid', 'editgrid'])
+
+/** Components whose saved value is keyed by the names of their declared parts. */
+const GROUP_TYPES = new Set(['container', 'selectboxes', 'survey', ...ROW_TYPES])
+
+const EQUALITY_OPERATORS = new Set(['isEqual', 'isNotEqual'])
+
 interface FormComponent {
   key?: unknown
   type?: unknown
@@ -59,6 +95,29 @@ interface FormComponent {
   components?: unknown
   columns?: unknown
   rows?: unknown
+  values?: unknown
+  questions?: unknown
+  conditional?: { when?: unknown; json?: unknown; conditions?: unknown } | null
+  customConditional?: unknown
+  logic?: unknown
+}
+
+type FormioComponent = Parameters<typeof Utils.checkCondition>[0]
+type FormioForm = Parameters<typeof Utils.checkCondition>[3]
+
+interface FormField {
+  path: string
+  type: string
+  /** The component and every component around it, outermost first. */
+  chain: FormComponent[]
+}
+
+type FieldKind = 'value' | 'group'
+
+/** What one form says about the data it saves. Paths in neither are unknown to the form. */
+interface FormVisibility {
+  shown: Map<string, FieldKind>
+  withheld: Set<string>
 }
 
 const DATA_URI_PATTERN = /^data:[^,]*;base64,/i
@@ -95,6 +154,25 @@ const childComponents = (component: FormComponent): FormComponent[] =>
     .flatMap((children) => (Array.isArray(children) ? children.flat() : []))
     .filter((child): child is FormComponent => child !== null && typeof child === 'object')
 
+const listFields = (
+  component: FormComponent,
+  parentPath = '',
+  parents: FormComponent[] = [],
+): FormField[] => {
+  const { key, type } = component
+  const chain = [...parents, component]
+  const holdsData =
+    typeof key === 'string' &&
+    typeof type === 'string' &&
+    component.input !== false &&
+    !LAYOUT_TYPES.has(type)
+  const path = holdsData ? joinPath(parentPath, key) : parentPath
+  return [
+    ...(holdsData ? [{ path, type, chain }] : []),
+    ...childComponents(component).flatMap((child) => listFields(child, path, chain)),
+  ]
+}
+
 // `mask` is Form.io's "Hide Input" option; `inputMask` only formats the value.
 const isRestrictedComponent = (component: FormComponent): boolean =>
   component.type === 'password' ||
@@ -104,25 +182,87 @@ const isRestrictedComponent = (component: FormComponent): boolean =>
   component.mask === true ||
   component.hidden === true
 
-/** Adds the data path of every restricted field; nested fields inherit from their parent. */
-const collectRestrictedPaths = (
-  component: FormComponent,
-  parentPath: string,
-  parentRestricted: boolean,
-  paths: Set<string>,
-): void => {
-  const { key, type } = component
-  const holdsData =
-    typeof key === 'string' &&
-    typeof type === 'string' &&
-    component.input !== false &&
-    !LAYOUT_TYPES.has(type)
-  const path = holdsData ? joinPath(parentPath, key) : parentPath
-  const restricted = parentRestricted || isRestrictedComponent(component)
-  if (holdsData && restricted) paths.add(path)
-  for (const child of childComponents(component)) {
-    collectRestrictedPaths(child, path, restricted, paths)
+/** Fields the component's equality conditions read, or `null` for any other kind of condition. */
+const equalityControllers = (component: FormComponent): string[] | null => {
+  const { conditional, customConditional, logic } = component
+  if (customConditional || (Array.isArray(logic) && logic.length > 0)) return null
+  if (conditional?.when) return [String(conditional.when)]
+  if (conditional?.json) return null
+  const conditions = Array.isArray(conditional?.conditions) ? conditional.conditions : []
+  const active = conditions.filter((condition) => condition?.component)
+  return active.every((condition) => EQUALITY_OPERATORS.has(condition.operator))
+    ? active.map((condition) => String(condition.component))
+    : null
+}
+
+/**
+ * Whether the saved data establishes that a field was displayed by its form. Conditions
+ * in repeated rows depend on the row, so they are left undecided like custom ones.
+ */
+const isDisplayed = (
+  field: FormField,
+  fields: FormField[],
+  form: FormComponent,
+  data: Record<string, unknown>,
+  visited: FormField[] = [],
+): boolean => {
+  if (visited.includes(field)) return false
+  return field.chain.every((component, depth) => {
+    const controllers = equalityControllers(component)
+    if (controllers === null) return false
+    if (controllers.length === 0) return true
+    if (field.chain.slice(0, depth).some(({ type }) => ROW_TYPES.has(String(type)))) return false
+    const controlled = controllers.every((path) => {
+      const matches = fields.filter(
+        (candidate) => candidate.path === path || candidate.path.endsWith(`.${path}`),
+      )
+      return (
+        matches.length > 0 &&
+        matches.every((match) => isDisplayed(match, fields, form, data, [...visited, field]))
+      )
+    })
+    return (
+      controlled &&
+      Utils.checkCondition(component as FormioComponent, data, data, form as FormioForm, undefined)
+    )
+  })
+}
+
+const declaredParts = ({ chain }: FormField): string[] => {
+  const { type, values, questions } = chain[chain.length - 1]
+  const parts = type === 'selectboxes' ? values : type === 'survey' ? questions : []
+  return Array.isArray(parts) ? parts.map((part) => String(part?.value)) : []
+}
+
+const readFormVisibility = (
+  formio: unknown,
+  data: Record<string, unknown>,
+): FormVisibility | null => {
+  const form = formio as FormComponent | null | undefined
+  if (!Array.isArray(form?.components)) return null
+
+  const root: FormComponent = { components: form.components }
+  const fields = listFields(root)
+  const visibility: FormVisibility = { shown: new Map(), withheld: new Set() }
+  for (const field of fields) {
+    const { path, type, chain } = field
+    const kind = VALUE_TYPES.has(type) ? 'value' : GROUP_TYPES.has(type) ? 'group' : null
+    if (!kind || chain.some(isRestrictedComponent) || !isDisplayed(field, fields, form, data)) {
+      visibility.withheld.add(path)
+      continue
+    }
+    // A dotted key nests its value, which makes every leading segment a group.
+    path
+      .split('.')
+      .slice(0, -1)
+      .forEach((_, index, segments) => {
+        const parent = segments.slice(0, index + 1).join('.')
+        if (!visibility.shown.has(parent)) visibility.shown.set(parent, 'group')
+      })
+    visibility.shown.set(path, kind)
+    for (const part of declaredParts(field)) visibility.shown.set(joinPath(path, part), 'value')
   }
+  return visibility
 }
 
 export const formatFieldLabel = (key: string): string => {
@@ -138,46 +278,10 @@ const truncateString = (value: string): string => {
   return `${value.slice(0, MAX_VALUE_LENGTH - 1)}…`
 }
 
-const visibleEntries = (
-  raw: object,
-  path: string,
-  restrictedPaths: Set<string>,
-): Array<[string, unknown]> =>
-  Object.entries(raw).filter(([key, value]) => {
-    const entryPath = joinPath(path, key)
-    return (
-      !isExcludedKey(key) &&
-      !restrictedPaths.has(entryPath) &&
-      hasNonEmptyContent(value, entryPath, restrictedPaths)
-    )
-  })
+const isScalar = (raw: unknown): boolean =>
+  raw === null || typeof raw !== 'object' || raw instanceof Date
 
-const hasNonEmptyContent = (
-  raw: unknown,
-  path: string,
-  restrictedPaths: Set<string>,
-): boolean => {
-  if (raw === null || raw === undefined) return false
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim()
-    return trimmed.length > 0 && !isBase64Blob(trimmed)
-  }
-  if (typeof raw === 'number') return Number.isFinite(raw)
-  if (typeof raw === 'boolean') return true
-  if (raw instanceof Date) return !Number.isNaN(raw.getTime())
-  if (Array.isArray(raw)) {
-    return raw.some((item) => hasNonEmptyContent(item, path, restrictedPaths))
-  }
-  if (typeof raw === 'object') return visibleEntries(raw, path, restrictedPaths).length > 0
-  return false
-}
-
-const formatFieldValue = (
-  raw: unknown,
-  path: string,
-  restrictedPaths: Set<string>,
-): string | null => {
-  if (raw === null || raw === undefined) return null
+const formatScalar = (raw: unknown): string | null => {
   if (raw instanceof Date) {
     return Number.isNaN(raw.getTime()) ? null : raw.toISOString().slice(0, 10)
   }
@@ -186,61 +290,97 @@ const formatFieldValue = (
     if (trimmed.length === 0 || isBase64Blob(trimmed)) return null
     return truncateString(trimmed)
   }
-  if (typeof raw === 'number') {
-    return Number.isFinite(raw) ? String(raw) : null
-  }
-  if (typeof raw === 'boolean') {
-    return raw ? 'Yes' : 'No'
-  }
-  if (Array.isArray(raw)) {
-    if (raw.length === 0) return null
-    const hasObjectItems = raw.some((item) => item !== null && typeof item === 'object' && !(item instanceof Date))
-    if (hasObjectItems) {
-      const nonEmptyCount = raw.filter((item) =>
-        hasNonEmptyContent(item, path, restrictedPaths),
-      ).length
-      if (nonEmptyCount === 0) return null
-      return `${nonEmptyCount} ${nonEmptyCount === 1 ? 'item' : 'items'}`
-    }
-    const items = raw
-      .map((item) => formatFieldValue(item, path, restrictedPaths))
-      .filter((item): item is string => item !== null)
-    return items.length > 0 ? truncateString(items.join(', ')) : null
-  }
-  if (typeof raw === 'object') {
-    const fieldCount = visibleEntries(raw, path, restrictedPaths).length
-    if (fieldCount === 0) return null
-    return `${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}`
-  }
-  return truncateString(String(raw))
+  if (typeof raw === 'number') return Number.isFinite(raw) ? String(raw) : null
+  if (typeof raw === 'boolean') return raw ? 'Yes' : 'No'
+  return null
 }
 
+const countLabel = (count: number, unit: string): string | null =>
+  count === 0 ? null : `${count} ${unit}${count === 1 ? '' : 's'}`
+
+/** Formats a value whose path, and every nested path it counts, is shown by the form. */
+const formatFieldValue = (
+  raw: unknown,
+  path: string,
+  visibility: FormVisibility,
+): string | null => {
+  if (raw === null || raw === undefined || visibility.withheld.has(path)) return null
+  const kind = visibility.shown.get(path)
+
+  if (kind === 'value') {
+    if (!Array.isArray(raw)) return formatScalar(raw)
+    if (!raw.every(isScalar)) return null
+    const items = raw.map(formatScalar).filter((item): item is string => item !== null)
+    return items.length > 0 ? truncateString(items.join(', ')) : null
+  }
+
+  if (kind === 'group' && !isScalar(raw)) {
+    if (Array.isArray(raw)) {
+      const rows = raw.filter((row) => formatFieldValue(row, path, visibility) !== null)
+      return countLabel(rows.length, 'item')
+    }
+    const entries = Object.entries(raw).filter(
+      ([key, value]) =>
+        !isExcludedKey(key) && formatFieldValue(value, joinPath(path, key), visibility) !== null,
+    )
+    return countLabel(entries.length, 'field')
+  }
+  return null
+}
+
+const isCreateEvent = ({ type }: { type: string }): boolean => type.startsWith('create-')
+
+const isBlank = (value: unknown): boolean =>
+  value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length)
+
 /**
- * Lists the entity values that can be shown inline. Field visibility comes from the
- * Form.io definitions; the key filters cover data without a matching component.
+ * Lists the entity values that can be shown inline. A value is shown only when the form
+ * that first saved it declares it as displayable and no other form of the record withholds
+ * it. Data that cannot be traced to a form definition is left out.
+ *
+ * The forms come from the events because each save replaces the entity's initial snapshot,
+ * so the entity itself does not keep the form that created it.
  */
 export const extractEntitySummaryFields = (
   data: Record<string, unknown> | undefined,
-  formDefinitions: unknown[] = [],
+  { forms, openedAs, events }: EntitySummarySource,
 ): EntitySummaryField[] => {
   if (!data || typeof data !== 'object') return []
 
-  const restrictedPaths = new Set<string>()
-  for (const definition of formDefinitions) {
-    const components = (definition as FormComponent | null | undefined)?.components
-    collectRestrictedPaths({ components }, '', false, restrictedPaths)
+  const visibilities = new Map<unknown, FormVisibility | null>()
+  const visibilityOf = (name: unknown): FormVisibility | null => {
+    if (!visibilities.has(name)) {
+      const form = forms.find((candidate) => candidate.name === name)
+      visibilities.set(name, readFormVisibility(form?.formio, data))
+    }
+    return visibilities.get(name) ?? null
   }
+
+  const history = [...events].sort(
+    (a, b) =>
+      Number(isCreateEvent(b)) - Number(isCreateEvent(a)) || a.timestamp.localeCompare(b.timestamp),
+  )
+  const created = history.find(isCreateEvent)
+  const required = [openedAs, created?.data.entityName, data.entityName].map(visibilityOf)
+  if (required.includes(null)) return []
+
+  const withheld = new Set(
+    [...required, ...history.map((event) => visibilityOf(event.data.entityName))].flatMap(
+      (visibility) => [...(visibility?.withheld ?? [])],
+    ),
+  )
 
   const fields: EntitySummaryField[] = []
   for (const [key, raw] of Object.entries(data)) {
-    if (isExcludedKey(key) || restrictedPaths.has(key)) continue
-    const value = formatFieldValue(raw, key, restrictedPaths)
+    if (isExcludedKey(key)) continue
+    const savedBy = history
+      .filter((event) => !isBlank(event.data[key]))
+      .map((event) => visibilityOf(event.data.entityName))
+    const [origin] = savedBy
+    if (!origin || savedBy.includes(null)) continue
+    const value = formatFieldValue(raw, key, { shown: origin.shown, withheld })
     if (value === null) continue
-    fields.push({
-      key,
-      label: formatFieldLabel(key),
-      value,
-    })
+    fields.push({ key, label: formatFieldLabel(key), value })
   }
   return fields
 }
