@@ -724,6 +724,167 @@ describe("MockRegistrySyncAdapter over several sync cycles", () => {
       expect((await local<GroupDoc>(group.uuid)).memberIds).toHaveLength(1);
     });
 
+    describe("registry edit after a group push lost its response", () => {
+      const NAMES = ["A", "B", "C", "D", "E"] as const;
+      type Name = (typeof NAMES)[number];
+
+      /** Group of A, B and C, with D and E known to both sides but not members. */
+      async function household() {
+        registry.setTime(new Date(Date.now() - 60_000).toISOString());
+        const people = NAMES.map((given_name) => registry.addPerson({ given_name }));
+        const uuidOf = (name: Name) => people[NAMES.indexOf(name)].uuid;
+        const nameOf = (uuid?: string) => NAMES[people.findIndex((person) => person.uuid === uuid)];
+        const group = registry.addGroup({
+          memberships: (["A", "B", "C"] as const).map((name) => registry.member(uuidOf(name))),
+        });
+        await manager.synchronize();
+        const { guid } = await local(group.uuid);
+
+        /** Both clocks run on wall time here, so the later step is the newer one. */
+        const now = async () => {
+          await new Promise((resolve) => setTimeout(resolve, 3));
+          registry.setTime(new Date(Date.now() - 1000).toISOString());
+        };
+        const cycle = async () => {
+          await now();
+          const result = await manager.synchronize();
+          await now();
+          return result;
+        };
+        return {
+          group,
+          guid,
+          cycle,
+          deviceAdds: async (name: Name) =>
+            submit("add-member", guid, {
+              members: [{ guid: (await local(uuidOf(name))).guid, type: EntityType.Individual }],
+            }),
+          deviceRemoves: async (name: Name) =>
+            submit("remove-member", guid, { memberId: (await local(uuidOf(name))).guid }),
+          registryRemoves: async (name: Name) => {
+            await now();
+            registry.edit(group, {
+              memberships: group.memberships!.filter((m) => m.person_uuid !== uuidOf(name)),
+            });
+          },
+          registryAdds: async (name: Name) => {
+            await now();
+            const joined_at = registry.tick();
+            registry.edit(group, {
+              memberships: [...group.memberships!, { ...registry.member(uuidOf(name)), joined_at }],
+            });
+          },
+          /** One cycle in which the registry applies the nth call but its response is lost. */
+          cycleLosing: async (method: "addMember" | "removeMember" | "updateGroup", nth = 1) => {
+            const spy = jest.spyOn(MockRegistryClient.prototype, method) as unknown as jest.SpyInstance;
+            const send = spy.getMockImplementation()!;
+            let calls = 0;
+            spy.mockImplementation(async (...args: unknown[]) => {
+              const response = await send(...args);
+              if (++calls === nth) throw new RetryableError("socket hang up");
+              return response;
+            });
+            const result = await cycle();
+            spy.mockImplementation(send);
+            expect(calls).toBeGreaterThanOrEqual(nth);
+            expect(result).toMatchObject({ success: false, failed: 1 });
+          },
+          /** Both sides hold `names` after the next cycle, and the one after changes nothing. */
+          expectSettled: async (names: string) => {
+            const cursor = await stores.eventStore.getLastPullExternalSyncTimestamp();
+            const seenBefore = group.updated_at;
+            expect(await cycle()).toMatchObject({ success: true, failed: 0 });
+            await cycle();
+            registry.writes.length = 0;
+            expect(await cycle()).toMatchObject({ success: true, pulled: 0, pushed: 0, failed: 0 });
+            expect(registry.writes).toEqual([]);
+
+            const localNames = [];
+            for (const memberGuid of (await byGuid<GroupDoc>(guid)).memberIds) {
+              localNames.push(nameOf((await byGuid(memberGuid)).externalId));
+            }
+            expect({
+              registry: group.memberships!.map((m) => nameOf(m.person_uuid)).sort().join(""),
+              local: localNames.sort().join(""),
+            }).toEqual({ registry: names, local: names });
+
+            expect(registry.persons.size).toBe(NAMES.length);
+            expect(registry.groups.size).toBe(1);
+            const externalIds = (await stores.entityStore.getAllEntities()).map((pair) => pair.modified.externalId);
+            expect(externalIds.sort()).toEqual([...registry.persons.keys(), group.uuid].sort());
+
+            const advanced = await stores.eventStore.getLastPullExternalSyncTimestamp();
+            expect(advanced > cursor).toBe(true);
+            expect(advanced >= seenBefore).toBe(true);
+          },
+        };
+      }
+
+      it("keeps the removal of another member after a lost removeMember response", async () => {
+        const home = await household();
+        await home.deviceRemoves("B");
+        await home.cycleLosing("removeMember");
+        await home.registryRemoves("C");
+        await home.expectSettled("A");
+      });
+
+      it("keeps the removal of another member after a lost addMember response", async () => {
+        const home = await household();
+        await home.deviceAdds("D");
+        await home.cycleLosing("addMember");
+        await home.registryRemoves("C");
+        await home.expectSettled("ABD");
+      });
+
+      it("keeps the removal of another member after a lost updateGroup response", async () => {
+        const home = await household();
+        await submit("update-group", home.guid, { name: "Renamed" });
+        await home.cycleLosing("updateGroup");
+        await home.registryRemoves("C");
+        await home.expectSettled("AB");
+        expect(home.group.name).toBe("Renamed");
+      });
+
+      it("settles when the registry removes the same member as well", async () => {
+        const home = await household();
+        await home.registryRemoves("B");
+        await home.deviceRemoves("B");
+        await submit("update-group", home.guid, { name: "Renamed" });
+        await home.cycleLosing("updateGroup");
+        await home.registryRemoves("C");
+        await home.expectSettled("A");
+      });
+
+      it("keeps the removal of a member that the interrupted push had added", async () => {
+        const home = await household();
+        await home.deviceAdds("D");
+        await home.deviceAdds("E");
+        await home.cycleLosing("addMember", 2);
+        await home.registryRemoves("D");
+        await home.expectSettled("ABCE");
+      });
+
+      it.each([
+        ["", "ABC"],
+        [" and the registry removed another", "AB"],
+      ])("keeps a member that the device added back%s", async (_label, names) => {
+        const home = await household();
+        await home.deviceRemoves("B");
+        await home.cycleLosing("removeMember");
+        await home.deviceAdds("B");
+        if (names === "AB") await home.registryRemoves("C");
+        await home.expectSettled(names);
+      });
+
+      it("keeps a member that the registry added back", async () => {
+        const home = await household();
+        await home.deviceRemoves("B");
+        await home.cycleLosing("removeMember");
+        await home.registryAdds("B");
+        await home.expectSettled("ABC");
+      });
+    });
+
     it("keeps a member someone else added while our push added another", async () => {
       const [ada, bo, cy] = [registry.addPerson({ given_name: "A" }), registry.addPerson({ given_name: "B" }), registry.addPerson({ given_name: "C" })];
       const group = registry.addGroup({ memberships: [registry.member(ada.uuid)] });

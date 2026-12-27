@@ -101,11 +101,10 @@ export interface ExternalSyncState {
   /** External ids of the group members that both sides last agreed on. */
   members?: string[];
   /**
-   * External ids of the group members the last push was sent for. Until the
-   * external record is read again it may hold any mix of these and `members`,
-   * so only a difference from both is somebody else's change.
+   * Members in `members` whose removal was sent but not confirmed. If one is gone
+   * from the external record, that is our own write and nobody else's change.
    */
-  pushedMembers?: string[];
+  removingMembers?: string[];
 }
 
 /**
