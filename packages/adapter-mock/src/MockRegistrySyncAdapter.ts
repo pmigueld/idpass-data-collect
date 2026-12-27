@@ -397,7 +397,7 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
       agreedMembers = [...registryUuids];
       if (local) {
         const localUuids = await this.localMemberUuids(local.modified as GroupDoc);
-        const desired = this.desiredMemberUuids(localUuids, groupRemote, local.modified);
+        const desired = await this.desiredMemberUuids(localUuids, groupRemote, local.modified);
         // The registry confirms only what it returned. A newer parent revision
         // cannot acknowledge a member write that has yet to reach the registry.
         pendingMembership = [...registryUuids].some((id) => !desired.has(id));
@@ -927,11 +927,8 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
    * Membership both sides should hold: the local members, without those the
    * registry dropped and with those it added since both sides last agreed.
    */
-  private desiredMemberUuids(
-    local: Set<string>,
-    group: Group,
-    { externalSync: sync, lastUpdated }: EntityDoc,
-  ): Set<string> {
+  private async desiredMemberUuids(local: Set<string>, group: Group, entity: EntityDoc): Promise<Set<string>> {
+    const sync = entity.externalSync;
     const desired = new Set(local);
     for (const personUuid of droppedMembers(group, sync)) desired.delete(personUuid);
 
@@ -944,12 +941,41 @@ export class MockRegistrySyncAdapter implements ExternalSyncAdapterV2 {
         !!joined_at &&
         !!sync.revision &&
         isNewer(joined_at, sync.revision);
+      if (rejoined) {
+        desired.add(person_uuid);
+        continue;
+      }
+      if (local.has(person_uuid) || sync?.members?.includes(person_uuid)) continue;
       // Our addition may have landed without a response. Unless the membership
-      // began after the last local edit, it is not somebody else's.
-      const ownAddition = !!sync?.addingMembers?.includes(person_uuid) && !isNewer(joined_at, lastUpdated);
-      if (rejoined || (!ownAddition && !sync?.members?.includes(person_uuid))) desired.add(person_uuid);
+      // began after a device removed the member, it is not somebody else's.
+      const ownAddition =
+        !!sync?.addingMembers?.includes(person_uuid) &&
+        (!joined_at || !isNewer(joined_at, (await this.removedAt(entity.guid, person_uuid)) ?? entity.lastUpdated));
+      if (!ownAddition) desired.add(person_uuid);
     }
     return desired;
+  }
+
+  /**
+   * When the last removal of a person from a group was applied here. A rebuild
+   * logs its events again, so the first entry of each event counts. An event's
+   * own timestamp would not do: a removal made offline can be older than an
+   * addition we sent before it was uploaded.
+   */
+  private async removedAt(groupGuid: string, personUuid: string): Promise<string | undefined> {
+    const guid = (await this.eventApplierService.getEntityStore().getEntityByExternalId(personUuid))?.guid;
+    if (!guid) return undefined;
+
+    const applied = new Map<string, string>();
+    for (const entry of await this.eventStore.getAuditTrailByEntityGuid(groupGuid)) {
+      if (entry.action !== "remove-member" || (entry.changes as { memberId?: string }).memberId !== guid) continue;
+      const first = applied.get(entry.eventGuid);
+      if (!first || isNewer(first, entry.timestamp)) applied.set(entry.eventGuid, entry.timestamp);
+    }
+    return [...applied.values()].reduce<string | undefined>(
+      (last, at) => (!last || isNewer(at, last) ? at : last),
+      undefined,
+    );
   }
 
   private async pushGroupMembers(group: GroupDoc, remote: Group): Promise<ChildPush> {

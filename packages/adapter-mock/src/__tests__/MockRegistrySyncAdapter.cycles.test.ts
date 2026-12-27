@@ -769,19 +769,21 @@ describe("MockRegistrySyncAdapter over several sync cycles", () => {
           },
           registryAdds: async (name: Name) => {
             await now();
-            const joined_at = registry.tick();
+            const joined_at = new Date().toISOString();
             registry.edit(group, {
               memberships: [...group.memberships!, { ...registry.member(uuidOf(name)), joined_at }],
             });
+            await now();
           },
-          /** One cycle in which the registry applies the nth call but its response is lost. */
-          cycleLosing: async (method: "addMember" | "removeMember" | "updateGroup" | "getGroup", nth = 1) => {
+          /** One cycle in which the nth call fails, by default after the registry applied it. */
+          cycleLosing: async (method: "addMember" | "removeMember" | "updateGroup" | "getGroup", nth = 1, arrives = true) => {
             const spy = jest.spyOn(MockRegistryClient.prototype, method) as unknown as jest.SpyInstance;
             const send = spy.getMockImplementation()!;
             let calls = 0;
             spy.mockImplementation(async (...args: unknown[]) => {
-              const response = await send(...args);
-              if (++calls === nth) throw new RetryableError("socket hang up");
+              const fails = ++calls === nth;
+              const response = fails && !arrives ? undefined : await send(...args);
+              if (fails) throw new RetryableError("socket hang up");
               return response;
             });
             const result = await cycle();
@@ -896,6 +898,88 @@ describe("MockRegistrySyncAdapter over several sync cycles", () => {
         await home.registryRemoves("D");
         await home.registryAdds("D");
         await home.expectSettled("ABCD");
+      });
+
+      it("keeps a member that the registry added after the device removed an addition that never arrived", async () => {
+        const home = await household();
+        await home.deviceAdds("D");
+        await home.cycleLosing("addMember", 1, false);
+        await home.deviceRemoves("D");
+        await home.registryAdds("D");
+        await submit("update-group", home.guid, { name: "Renamed" });
+        await home.expectSettled("ABCD");
+        expect(home.group.name).toBe("Renamed");
+      });
+
+      it("keeps a removal that a device made offline before the addition was sent", async () => {
+        const home = await household();
+        await home.deviceAdds("D");
+        const removedOffline = new Date().toISOString();
+        await home.cycleLosing("addMember");
+        const sent = home.group.memberships!.at(-1)!;
+        sent.joined_at = new Date().toISOString();
+        await new Promise((resolve) => setTimeout(resolve, 3));
+        await stores.events.submitForm({
+          guid: uuidv4(),
+          entityGuid: home.guid,
+          type: "remove-member",
+          data: { memberId: (await local(sent.person_uuid)).guid },
+          timestamp: removedOffline,
+          userId: "device",
+          syncLevel: SyncLevel.REMOTE,
+        });
+        await home.expectSettled("ABC");
+      });
+
+      it("keeps a member that the registry added after the removal when the projection is rebuilt", async () => {
+        const home = await household();
+        await home.deviceAdds("D");
+        await home.cycleLosing("addMember", 1, false);
+        await home.deviceRemoves("D");
+        await home.registryAdds("D");
+        const { userId, guid: eventGuid, entityGuid, data } = (await stores.eventStore.getAllEvents()).at(-1)!;
+        await stores.eventStore.logAuditEntry({
+          guid: uuidv4(),
+          timestamp: new Date().toISOString(),
+          userId,
+          action: "remove-member",
+          eventGuid,
+          entityGuid,
+          changes: data,
+          signature: "",
+        });
+        await home.expectSettled("ABCD");
+      });
+
+      it("keeps the last removal of a member that the device added and removed twice", async () => {
+        const home = await household();
+        await home.deviceAdds("D");
+        await home.cycleLosing("addMember", 1, false);
+        await home.deviceRemoves("D");
+        await home.registryAdds("D");
+        await home.deviceAdds("D");
+        await home.deviceRemoves("D");
+        await home.expectSettled("ABC");
+      });
+
+      it("keeps a member that the registry added when the device removed the person from another group", async () => {
+        const home = await household();
+        const [person] = [...registry.persons.values()].filter((p) => p.given_name === "D");
+        const other = registry.addGroup({ memberships: [registry.member(person.uuid)] });
+        await home.cycle();
+        await home.deviceAdds("D");
+        await home.cycleLosing("addMember", 1, false);
+        await home.deviceRemoves("D");
+        await home.registryAdds("D");
+        await submit("remove-member", (await local(other.uuid)).guid, { memberId: (await local(person.uuid)).guid });
+        await submit("update-group", home.guid, { name: "Renamed" });
+
+        for (let i = 0; i < 3; i++) expect(await home.cycle()).toMatchObject({ success: true, failed: 0 });
+
+        expect(home.group.memberships).toHaveLength(4);
+        expect((await local<GroupDoc>(home.group.uuid)).memberIds).toHaveLength(4);
+        expect(other.memberships).toEqual([]);
+        expect((await local<GroupDoc>(other.uuid)).memberIds).toEqual([]);
       });
 
       it("keeps a member that the registry added back", async () => {

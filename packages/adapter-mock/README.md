@@ -63,9 +63,10 @@ The adapter is registered under the type `"mock"`:
 - **Push** — new entities are POSTed, changed ones PATCHed with `If-Match: <updated_at>`. Identifiers, identity documents and group members follow, and only the ones the registry does not hold yet are sent.
 - **Sync state** — `EntityDoc.externalSync` records which entity version the registry holds. It is set after the last write for an entity, to the version that was sent. An edit saved during the push stays pending.
 - **Conflicts** — if both sides changed, the later change wins, including a group's members.
-- **Lost responses** — group members that were sent but not confirmed are remembered, so that a later sync can tell our own write from somebody else's. Two limits remain:
+- **Lost responses** — group members that were sent but not confirmed are remembered, so that a later sync can tell our own write from somebody else's. Three limits remain:
   - After a lost response to an addition, the adapter cannot tell "never arrived" from "removed by a registry user". It sends the member again.
   - A member that a registry user adds again wins over an unconfirmed change of ours only if the registry supplies a full `joined_at` timestamp. If it is missing or holds only a date, our removal stands.
+  - If the registry clock runs ahead of the devices by more than the time between adding and removing a member, an unconfirmed addition can come back after it is removed.
 - **Watermark** — `lastPushExternalSyncTimestamp` moves to the start of the push, and only if nothing failed or has to wait.
 
 A push reports these cases in `errors` without counting them as failed:
