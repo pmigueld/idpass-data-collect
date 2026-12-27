@@ -365,7 +365,7 @@ const getCardAccentColor = (appId: string) => {
 </script>
 
 <template>
-  <div class="home">
+  <div class="home" :class="{ 'home--has-fab': tenantapps.length > 0 }">
     <!-- Header -->
     <header class="home-header">
       <h1 class="home-title">Collection Programs</h1>
@@ -394,8 +394,8 @@ const getCardAccentColor = (appId: string) => {
       </div>
     </div>
 
-    <!-- Quick action -->
-    <button class="quick-action" type="button" @click="showAddOptions = true">
+    <!-- Quick action — shown only in empty state when FAB is not present -->
+    <button v-if="!tenantapps.length" class="quick-action" type="button" @click="showAddOptions = true">
       <span class="quick-action-icon quick-action-icon--primary">
         <v-icon size="20">mdi-plus</v-icon>
       </span>
@@ -506,9 +506,9 @@ const getCardAccentColor = (appId: string) => {
       </article>
     </div>
 
-    <!-- FAB — only when scrolling through programs -->
+    <!-- FAB — whenever programs exist, including a search without matches -->
     <button
-      v-if="filteredApps.length"
+      v-if="tenantapps.length"
       class="fab"
       type="button"
       @click="showAddOptions = true"
@@ -612,8 +612,12 @@ const getCardAccentColor = (appId: string) => {
 .home {
   display: flex;
   flex-direction: column;
-  padding: 20px 16px 100px;
-  gap: 16px;
+  padding: 16px 16px 24px;
+  gap: 12px;
+}
+
+.home--has-fab {
+  padding-bottom: 80px;
 }
 
 .loading-overlay-content {
@@ -1031,7 +1035,7 @@ const getCardAccentColor = (appId: string) => {
 .fab {
   position: fixed;
   right: 20px;
-  bottom: 84px;
+  bottom: calc(64px + 16px + env(safe-area-inset-bottom, 0px));
   width: 52px;
   height: 52px;
   border-radius: 12px;

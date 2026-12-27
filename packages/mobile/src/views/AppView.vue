@@ -126,9 +126,9 @@ const onSync = async () => {
 const formattedVersion = computed(() => `v${tenantapp.value?.version ?? '—'}`)
 
 const stats = computed(() => [
-  { label: 'Synced', value: statsSummary.value.synced, hint: 'records available', color: 'success' },
-  { label: 'Pending', value: statsSummary.value.pending, hint: 'waiting to sync', color: 'warning' },
-  { label: 'Records', value: allSubmissions.value.length, hint: 'collected so far', color: 'info' },
+  { label: 'Synced', value: statsSummary.value.synced },
+  { label: 'Pending', value: statsSummary.value.pending },
+  { label: 'Records', value: allSubmissions.value.length },
 ])
 
 const formByName = computed(
@@ -354,54 +354,58 @@ watch(filterChips, (chips) => {
 </script>
 
 <template>
-  <v-container v-if="tenantapp" fluid class="pa-4 app-view">
-    <div class="d-flex justify-space-between align-center mb-4">
-      <v-btn
-        prepend-icon="mdi-sync"
-        color="secondary"
-        variant="flat"
-        :disabled="syncService.isSyncing || isOffline"
-        :loading="syncService.isSyncing"
-        :title="isOffline ? 'Sync requires an online connection' : 'Sync with server'"
-        @click="onSync"
-      >
-        Sync
-      </v-btn>
-      <v-btn
-        prepend-icon="mdi-logout"
-        variant="tonal"
-        @click="onLogout"
-      >
-        Logout
-      </v-btn>
-    </div>
-
-    <v-card elevation="2" class="mb-4">
-      <v-card-text>
-        <div class="d-flex justify-space-between align-start ga-3">
-          <div>
-            <div class="text-h6 font-weight-bold">{{ tenantapp.name }}</div>
-            <p class="text-body-2 text-medium-emphasis mt-1">{{ tenantapp.description }}</p>
+  <v-container v-if="tenantapp" fluid class="pa-3 app-view">
+    <v-card elevation="1" class="mb-3 app-header-card">
+      <v-card-text class="pa-3">
+        <div class="d-flex flex-wrap justify-space-between align-center ga-2">
+          <div class="min-width-0 flex-grow-1">
+            <div class="text-subtitle-1 font-weight-bold text-truncate">{{ tenantapp.name }}</div>
           </div>
-          <v-chip size="small" color="primary" variant="tonal">{{ formattedVersion }}</v-chip>
+          <div class="d-flex align-center ga-1 flex-shrink-0">
+            <v-btn
+              prepend-icon="mdi-sync"
+              color="secondary"
+              variant="flat"
+              :disabled="syncService.isSyncing || isOffline"
+              :loading="syncService.isSyncing"
+              :title="isOffline ? 'Sync requires an online connection' : 'Sync with server'"
+              @click="onSync"
+            >
+              Sync
+            </v-btn>
+            <v-btn
+              prepend-icon="mdi-logout"
+              variant="tonal"
+              @click="onLogout"
+            >
+              Logout
+            </v-btn>
+          </div>
         </div>
-        <div class="mt-3 d-flex flex-wrap ga-2">
+
+        <p v-if="tenantapp.description" class="text-caption text-medium-emphasis text-truncate mt-1 mb-0">
+          {{ tenantapp.description }}
+        </p>
+
+        <div class="mt-2 d-flex flex-wrap align-center ga-2">
+          <v-chip size="small" color="primary" variant="tonal">
+            {{ formattedVersion }}
+          </v-chip>
           <SyncScopeBadge :app-id="appId" />
+        </div>
+
+        <v-divider class="my-2" />
+
+        <div class="metric-strip" data-testid="app-metric-strip">
+          <div v-for="stat in stats" :key="stat.label" class="metric-strip__item">
+            <span class="text-overline text-medium-emphasis metric-strip__label">{{ stat.label }}</span>
+            <span class="text-subtitle-1 font-weight-bold metric-strip__value">{{ stat.value }}</span>
+          </div>
         </div>
       </v-card-text>
     </v-card>
 
-    <v-row dense class="mb-4">
-      <v-col v-for="stat in stats" :key="stat.label" cols="4">
-        <v-card elevation="1" class="text-center pa-3">
-          <div class="text-overline text-medium-emphasis">{{ stat.label }}</div>
-          <div class="text-h5 font-weight-bold">{{ stat.value }}</div>
-          <div class="text-caption text-medium-emphasis">{{ stat.hint }}</div>
-        </v-card>
-      </v-col>
-    </v-row>
-
-    <div class="d-flex align-center ga-2 mb-3">
+    <div class="d-flex align-center ga-2 mb-2">
       <v-text-field
         v-model="searchTerm"
         prepend-inner-icon="mdi-magnify"
@@ -432,10 +436,10 @@ watch(filterChips, (chips) => {
       v-if="filterChips.length > 1"
       v-model="activeFilter"
       :chips="filterChips"
-      class="mb-3"
+      class="mb-2"
     />
 
-    <div class="text-caption text-medium-emphasis mb-2">
+    <div class="text-caption text-medium-emphasis mb-1">
       {{ filteredEntries.length }} {{ filteredEntries.length === 1 ? 'entry' : 'entries' }}
       <template v-if="searchTerm || activeFilter !== 'all'"> matching filter</template>
     </div>
@@ -520,9 +524,31 @@ watch(filterChips, (chips) => {
 <style scoped>
 .app-view {
   position: relative;
-  /* Bottom nav is 56 px tall + safe-area inset on devices with gesture bars.
-     Pad enough so list rows don't hide behind nav OR the FAB sitting above it. */
-  padding-bottom: calc(56px + 72px + env(safe-area-inset-bottom, 0px));
+  /* #dy-app .v-main already reserves VBottomNavigation (64px) + safe-area-inset-bottom.
+     Reserve only FAB clearance so the last list row scrolls cleanly above the FAB. */
+  padding-bottom: 80px;
+}
+
+.metric-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  text-align: center;
+}
+
+.metric-strip__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+}
+
+.metric-strip__label {
+  line-height: 1.2;
+}
+
+.metric-strip__value {
+  line-height: 1.2;
 }
 
 /* Vuetify `solo-filled` ships borderless. The flat fill blended into the page
@@ -541,8 +567,8 @@ watch(filterChips, (chips) => {
 .app-view__fab {
   position: fixed;
   right: 20px;
-  /* Sit above v-bottom-navigation (56 px) + safe-area gesture bar + 16 px gap. */
-  bottom: calc(56px + 16px + env(safe-area-inset-bottom, 0px));
+  /* Sit above v-bottom-navigation (64px) + safe-area gesture bar + 16px gap. */
+  bottom: calc(64px + 16px + env(safe-area-inset-bottom, 0px));
   /* Vuetify v-bottom-navigation uses z-index ~1004; FAB must clear that. */
   z-index: 1010;
 }

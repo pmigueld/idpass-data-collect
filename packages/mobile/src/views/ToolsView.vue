@@ -60,8 +60,8 @@ const router = useRouter()
 .tools {
   display: flex;
   flex-direction: column;
-  padding: 20px 16px 100px;
-  gap: 16px;
+  padding: 16px 16px 24px;
+  gap: 12px;
 }
 
 .tools-header {
