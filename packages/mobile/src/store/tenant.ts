@@ -24,18 +24,24 @@ import { ref } from 'vue'
 export const useTenantStore = defineStore('tenant', () => {
   const database = useDatabase()
   const tenant = ref<TenantAppData | null>(null)
-  const getTenant = async (appId: string) => {
+  const findTenant = async (appId: string) => {
     const foundDocuments = await database.tenantapps
       .find({
         selector: { id: appId }
       })
       .exec()
-    tenant.value = foundDocuments[0]
     return foundDocuments[0]
+  }
+
+  const getTenant = async (appId: string) => {
+    const found = await findTenant(appId)
+    tenant.value = found
+    return found
   }
 
   return {
     getTenant,
+    findTenant,
     tenant
   }
 })

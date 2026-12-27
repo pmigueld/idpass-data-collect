@@ -410,6 +410,7 @@ const getCardAccentColor = (appId: string) => {
         type="search"
         class="search-input"
         placeholder="Search programs..."
+        aria-label="Search programs"
       />
       <button
         v-if="searchTerm"
@@ -466,11 +467,16 @@ const getCardAccentColor = (appId: string) => {
         v-for="(app, index) in filteredApps"
         :key="app.id"
         class="program-card"
+        role="button"
+        tabindex="0"
+        :aria-label="`Open ${app.name}`"
         :style="{
           '--accent': getCardAccentColor(app.id),
           'animation-delay': (index * 40) + 'ms'
         }"
         @click="handleClickApp(app.id)"
+        @keydown.enter="handleClickApp(app.id)"
+        @keydown.space.prevent="handleClickApp(app.id)"
       >
         <div class="program-card-accent"></div>
         <div class="program-card-body">

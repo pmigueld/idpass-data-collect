@@ -24,12 +24,16 @@ import { store } from '@/store'
 import { EntityForm, Program } from '@/utils/formIoUtils'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { usePageTitle } from '@/composables/usePageTitle'
+import { useSyncService } from '@/store/syncService'
 import { v4 as uuidv4 } from 'uuid'
 import type { FormSubmission, EntityDoc } from '@idpass/data-collect-core'
 import { SyncLevel, resolveEntityForm } from '@idpass/data-collect-core'
 
 const route = useRoute()
 const router = useRouter()
+const { setPageTitle } = usePageTitle()
+const syncService = useSyncService()
 const database = useDatabase()
 const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
@@ -186,6 +190,7 @@ const enrolInProgram = async (program: Program) => {
       syncLevel: SyncLevel.LOCAL
     })
     // Refresh local state so the chip + disabled list updates immediately.
+    void syncService.refreshCounts()
     const entityData = await store.searchEntities([{ guid: route.params.guid }])
     storedEntityData.value = entityData
     const allEvents = await store.getAllEvents()
@@ -237,6 +242,7 @@ onMounted(async () => {
     events.value = allEvents
       .filter((event) => event.entityGuid === route.params.guid)
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+    setPageTitle(String(getEntityName()))
   } catch (error) {
     console.error('Error loading entity detail:', error)
     navigateToEntityList()
@@ -293,8 +299,8 @@ const getEntityName = () => {
     <!-- Entity header -->
     <v-card elevation="2" class="mb-4">
       <v-card-text>
-        <div class="d-flex justify-space-between align-start ga-3">
-          <div class="flex-grow-1">
+        <div class="d-flex flex-wrap justify-space-between align-start ga-3">
+          <div class="entity-heading">
             <div class="text-h6 font-weight-bold">{{ getEntityName() }}</div>
             <div class="d-flex align-center ga-2 flex-wrap mt-2">
               <v-chip size="x-small" variant="tonal">
@@ -318,7 +324,12 @@ const getEntityName = () => {
                 :color="claim169Provenance.expired ? 'warning' : 'success'"
                 variant="tonal"
                 prepend-icon="mdi-shield-check"
+                role="button"
+                tabindex="0"
+                :aria-label="`View Claim-169 verification details for ${issuerShort(claim169Provenance.verifiedBy)}`"
                 @click="showProvenanceDialog = true"
+                @keydown.enter="showProvenanceDialog = true"
+                @keydown.space.prevent="showProvenanceDialog = true"
                 style="cursor: pointer"
               >
                 Verified by {{ issuerShort(claim169Provenance.verifiedBy) }}
@@ -330,16 +341,21 @@ const getEntityName = () => {
                 :color="injiVerifications.some((v) => v.expired) ? 'warning' : 'success'"
                 variant="tonal"
                 prepend-icon="mdi-certificate-outline"
+                role="button"
+                tabindex="0"
+                :aria-label="`View ${injiVerifications.length} credential-verified field details`"
                 @click="showInjiDialog = true"
+                @keydown.enter="showInjiDialog = true"
+                @keydown.space.prevent="showInjiDialog = true"
                 style="cursor: pointer"
               >
                 {{ injiVerifications.length }} field{{ injiVerifications.length > 1 ? 's' : '' }} verified
               </v-chip>
             </div>
           </div>
-          <div class="d-flex ga-2 flex-shrink-0">
-            <v-btn icon="mdi-pencil" color="secondary" variant="flat" size="small" @click="router.push('edit')" aria-label="Edit" />
-            <v-btn icon="mdi-eye" variant="tonal" size="small" @click="openViewDialog = true" aria-label="View JSON" />
+          <div class="d-flex ga-2 flex-shrink-0 ms-auto">
+            <v-btn icon="mdi-pencil" color="secondary" variant="flat" @click="router.push('edit')" aria-label="Edit" />
+            <v-btn icon="mdi-eye" variant="tonal" @click="openViewDialog = true" aria-label="View JSON" />
           </div>
         </div>
       </v-card-text>
@@ -584,6 +600,13 @@ const getEntityName = () => {
 </template>
 
 <style scoped>
+.entity-heading {
+  min-width: 0;
+  /* The basis reserves room for the name; actions that no longer fit wrap below it. */
+  flex: 1 1 12rem;
+  overflow-wrap: anywhere;
+}
+
 .provenance-grid {
   display: grid;
   grid-template-columns: 96px 1fr;

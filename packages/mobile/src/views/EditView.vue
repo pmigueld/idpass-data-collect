@@ -29,9 +29,14 @@ import { v4 as uuidv4 } from 'uuid'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useInjiVerification } from '@/composables/useInjiVerification'
+import { usePageTitle } from '@/composables/usePageTitle'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
+import { useSyncService } from '@/store/syncService'
 
 const route = useRoute()
 const router = useRouter()
+const { setPageTitle } = usePageTitle()
+const syncService = useSyncService()
 const database = useDatabase()
 const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
@@ -39,6 +44,8 @@ const latestForm = ref<EntityForm>()
 const storedEntityData = ref<unknown>()
 const entityType = ref<EntityDoc['type']>()
 const formio = ref<unknown>()
+const isSubmitting = ref(false)
+const { formListeners } = useUnsavedChanges(isSubmitting)
 const inji = useInjiVerification()
 
 const hasNewerFormVersion = computed(() => {
@@ -53,9 +60,20 @@ const upgradeToLatestForm = () => {
   if (!latestForm.value) return
   entityForm.value = latestForm.value
   formio.value = latestForm.value.formio
+  setPageTitle(latestForm.value.title ? `Edit ${latestForm.value.title}` : null)
 }
 
-onUnmounted(() => inji.reset())
+onUnmounted(() => {
+  inji.reset()
+})
+
+const onCancel = () => {
+  if (window.history.state?.back) {
+    router.back()
+  } else {
+    navigateToDetail()
+  }
+}
 
 const navigateToDetail = () => {
   const appId = route.params.id as string
@@ -101,6 +119,7 @@ onMounted(async () => {
       return
     }
 
+    setPageTitle(entityForm.value.title ? `Edit ${entityForm.value.title}` : null)
     formio.value = entityForm.value.formio
 
     const rawData = entityData[0].modified.data
@@ -133,27 +152,34 @@ onMounted(async () => {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const onSubmit = async (submission: any) => {
-  const entityGuid = route.params.guid
+  if (isSubmitting.value) return
+  isSubmitting.value = true
+  try {
+    const entityGuid = route.params.guid
 
-  await store.submitForm({
-    guid: uuidv4(),
-    entityGuid: entityGuid as string,
-    // What the entity is, not what its form says: the form may have changed or been removed.
-    type: `update-${entityType.value}`,
-    data: {
-      ...submission.data,
-      ...(inji.serializeForSave() ?? {}),
-      entityName: entityForm.value.name,
-      _displayName: entityForm.value.nameField
-        ? (submission.data[entityForm.value.nameField] as string | undefined) || entityGuid
-        : (submission.data.name as string | undefined) || entityGuid,
-    },
-    timestamp: new Date().toISOString(),
-    userId: 'admin',
-    syncLevel: SyncLevel.LOCAL,
-    ...(entityForm.value.version ? { formVersion: entityForm.value.version } : {}),
-  })
-  navigateToDetail()
+    await store.submitForm({
+      guid: uuidv4(),
+      entityGuid: entityGuid as string,
+      type: `update-${entityType.value}`,
+      data: {
+        ...submission.data,
+        ...(inji.serializeForSave() ?? {}),
+        entityName: entityForm.value.name,
+        _displayName: entityForm.value.nameField
+          ? (submission.data[entityForm.value.nameField] as string | undefined) || entityGuid
+          : (submission.data.name as string | undefined) || entityGuid,
+      },
+      timestamp: new Date().toISOString(),
+      userId: 'admin',
+      syncLevel: SyncLevel.LOCAL,
+      ...(entityForm.value.version ? { formVersion: entityForm.value.version } : {}),
+    })
+    void syncService.refreshCounts()
+    navigateToDetail()
+  } catch (error) {
+    isSubmitting.value = false
+    throw error
+  }
 }
 
 const onFormError = (error: unknown) => {
@@ -162,9 +188,9 @@ const onFormError = (error: unknown) => {
 </script>
 
 <template>
-  <v-container v-if="storedEntityData" fluid class="pa-4">
+  <v-container v-if="storedEntityData" fluid class="pa-2 pa-sm-4">
     <v-card elevation="0" class="form-shell">
-      <v-card-text class="px-5 pt-5 pb-2">
+      <v-card-text class="px-3 px-sm-5 pt-4 pb-2">
         <div class="d-flex align-center justify-space-between ga-3">
           <div class="form-title-block">
             <h2 class="form-title">Edit: {{ entityForm?.title }}</h2>
@@ -180,13 +206,13 @@ const onFormError = (error: unknown) => {
           </v-chip>
         </div>
       </v-card-text>
-      <v-divider class="mx-5" />
+      <v-divider class="mx-3 mx-sm-5" />
       <v-alert
         v-if="hasNewerFormVersion"
         type="info"
         variant="tonal"
         density="compact"
-        class="mx-5 mt-4"
+        class="mx-3 mx-sm-5 mt-4"
         data-testid="upgrade-form-banner"
       >
         <div class="d-flex align-center justify-space-between ga-2 flex-wrap">
@@ -198,14 +224,18 @@ const onFormError = (error: unknown) => {
           </v-btn>
         </div>
       </v-alert>
-      <v-card-text class="px-5 pt-4 pb-5">
+      <v-card-text class="px-3 px-sm-5 pt-3 pb-4">
         <FormioWrapper
           :form="formio"
           :submission="{ data: storedEntityData }"
+          v-bind="formListeners"
           @submit="onSubmit"
           @error="onFormError"
         />
       </v-card-text>
+      <v-card-actions class="px-3 px-sm-5 pb-4 pt-0">
+        <v-btn variant="text" @click="onCancel">Cancel</v-btn>
+      </v-card-actions>
     </v-card>
   </v-container>
 </template>

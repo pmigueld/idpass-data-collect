@@ -40,7 +40,12 @@ const context = vi.hoisted(() => ({
   submit: (() => {}) as (data: Record<string, unknown>) => void,
 }))
 
+vi.mock('@/store/syncService', () => ({
+  useSyncService: () => ({ refreshCounts: vi.fn() }),
+}))
 vi.mock('vue-router', () => ({
+  onBeforeRouteLeave: vi.fn(),
+  onBeforeRouteUpdate: vi.fn(),
   useRoute: () => ({ params: context.params }),
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }))
