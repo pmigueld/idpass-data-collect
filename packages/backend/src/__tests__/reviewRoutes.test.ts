@@ -277,6 +277,24 @@ describeIfPostgres("Review Routes", () => {
   });
 
   describe("Review submission flow", () => {
+    it.each(["reviews/submit", "sync/push"])("only external sync may set group membership records via %s", async (route) => {
+      const formData = {
+        guid: uuidv4(),
+        entityGuid: uuidv4(),
+        type: "update-group",
+        data: { membershipRecords: [] },
+        timestamp: new Date().toISOString(),
+        userId: "test-user",
+        syncLevel: SyncLevel.EXTERNAL,
+      };
+      const response = await request(requireApp().httpServer)
+        .post(`/api/${route}`)
+        .send(route === "sync/push" ? { configId: mockConfig.id, events: [formData] } : { tenantId: mockConfig.id, formData })
+        .set("Authorization", `Bearer ${adminToken}`);
+      expect(response.status).toBe(400);
+      expect(response.body.error ?? response.body.message).toBe("Form submission has no data");
+    });
+
     it("submits a review, lists it pending, then approves it", async () => {
       const currentApp = requireApp();
 

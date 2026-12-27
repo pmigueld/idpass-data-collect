@@ -17,22 +17,26 @@
   </div>
 </div>
 
+{% if error %}
+<div class="alert error">{{ error }}</div>
+{% endif %}
+
 <form class="form" method="post" action="/ui/persons/{{ person.uuid }}/identifiers/new">
   <div class="field">
     <label for="identifier_type">Type <span class="req">*</span> <span class="hint">e.g. national_id_number, passport_number</span></label>
-    <input id="identifier_type" name="identifier_type" required autofocus>
+    <input id="identifier_type" name="identifier_type" value="{{ form.identifier_type if form else '' }}" required autofocus>
   </div>
   <div class="field">
     <label for="identifier_value">Value <span class="req">*</span></label>
-    <input id="identifier_value" name="identifier_value" required>
+    <input id="identifier_value" name="identifier_value" value="{{ form.identifier_value if form else '' }}" required>
   </div>
   <div class="field">
     <label for="identifier_scheme_id">Scheme ID <span class="hint">URN — defaults to server config</span></label>
-    <input id="identifier_scheme_id" name="identifier_scheme_id" placeholder="urn:mock:vocab:id-type">
+    <input id="identifier_scheme_id" name="identifier_scheme_id" value="{{ form.identifier_scheme_id if form else '' }}" placeholder="urn:mock:vocab:id-type">
   </div>
   <div class="field">
     <label for="identifier_scheme_name">Scheme name <span class="hint">human-readable label</span></label>
-    <input id="identifier_scheme_name" name="identifier_scheme_name">
+    <input id="identifier_scheme_name" name="identifier_scheme_name" value="{{ form.identifier_scheme_name if form else '' }}">
   </div>
 
   <div class="alert info"><code>system_id</code> is reserved for server-assigned identifiers and cannot be set manually.</div>

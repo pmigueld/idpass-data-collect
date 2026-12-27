@@ -24,6 +24,19 @@ Token values are duplicated as SCSS hex (SCSS cannot read CSS custom
 properties at compile time). Source of truth: `src/assets/design-tokens.css`
 — keep `builder-theme.scss` in sync when the brand changes.
 
+## Loading a design
+
+`FormioBuilder.vue` never changes a design in place. Each design from the parent or the JSON pane
+gets its own builder, which replaces the current one when it has loaded. This also gives a changed
+`display` the right kind of builder. Until the latest design has loaded, the component emits
+`update:busy` with `true`, and views that save the design must block saving. If loading fails or
+takes longer than 15 seconds, the last accepted design stays and an error is shown.
+
+`submitButton.ts` holds the rule that a design needs a Submit button, because the mobile app renders
+a design as it is. The builder applies it to every design it shows or publishes, and so do the views
+that save one and the store that copies a program. Form.io's own default is switched off. Form.io
+wizards are left alone.
+
 ## Custom components
 
 - **Builder-side** components (`biometricCapture`, `claim169Scanner`) are

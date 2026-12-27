@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 
-from litestar import Controller, get
+from litestar import Controller, Response, get
 from litestar.response import Redirect
+from litestar.status_codes import HTTP_200_OK, HTTP_503_SERVICE_UNAVAILABLE
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,15 +20,17 @@ class HealthController(Controller):
     tags = ["meta"]
 
     @get("/", include_in_schema=True)
-    async def health(self, db_session: AsyncSession) -> dict[str, str]:
+    async def health(self, db_session: AsyncSession) -> Response[dict[str, str]]:
         """Return ``{status, db}``. DB check runs a trivial ``SELECT 1``."""
         try:
             await db_session.execute(text("SELECT 1"))
-            db_status = "ok"
+            return Response(content={"status": "ok", "db": "ok"}, status_code=HTTP_200_OK)
         except Exception:  # pragma: no cover - defensive
             logger.exception("health check DB probe failed")
-            db_status = "error"
-        return {"status": "ok", "db": db_status}
+            return Response(
+                content={"status": "degraded", "db": "error"},
+                status_code=HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
 
 class DocsRedirectController(Controller):

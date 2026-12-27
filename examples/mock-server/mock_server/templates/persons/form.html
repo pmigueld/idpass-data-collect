@@ -15,27 +15,32 @@
   </div>
 </div>
 
+{% set v = form or person %}
+{% if error %}
+<div class="alert error">{{ error }}</div>
+{% endif %}
+
 <form class="form" method="post" action="{{ action }}">
   <div class="field">
     <label for="given_name">Given name <span class="hint">first / personal name</span></label>
-    <input id="given_name" name="given_name" value="{{ person.given_name if person and person.given_name else '' }}" autofocus>
+    <input id="given_name" name="given_name" value="{{ v.given_name or '' if v else '' }}" autofocus>
   </div>
 
   <div class="field">
     <label for="family_name">Family name <span class="hint">surname</span></label>
-    <input id="family_name" name="family_name" value="{{ person.family_name if person and person.family_name else '' }}">
+    <input id="family_name" name="family_name" value="{{ v.family_name or '' if v else '' }}">
   </div>
 
   <div class="field">
     <label for="date_of_birth">Date of birth</label>
     <input id="date_of_birth" name="date_of_birth" type="date"
-           value="{{ person.date_of_birth.isoformat() if person and person.date_of_birth else '' }}">
+           value="{{ v.date_of_birth or '' if v else '' }}">
   </div>
 
   <div class="field">
     <label for="gender">Gender <span class="hint">ISO 5218</span></label>
     <select id="gender" name="gender">
-      {% set g = person.gender if person else '' %}
+      {% set g = v.gender or '' if v else '' %}
       <option value=""  {% if g == '' %}selected{% endif %}>Unspecified</option>
       <option value="0" {% if g == '0' %}selected{% endif %}>0 · Not known</option>
       <option value="1" {% if g == '1' %}selected{% endif %}>1 · Male</option>
