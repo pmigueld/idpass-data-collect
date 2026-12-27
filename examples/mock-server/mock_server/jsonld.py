@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from litestar import Controller, Request, Response, get
+from pydantic import BaseModel
 
 from mock_server.config import get_settings
 
@@ -113,6 +114,8 @@ def to_jsonld_resource(data: dict[str, Any], resource_type: str, *, include_cont
             result[key] = [_annotate_identifier(x) if isinstance(x, dict) else x for x in value]
         elif key == "identity_documents" and isinstance(value, list):
             result[key] = [_annotate_identity_document(x) if isinstance(x, dict) else x for x in value]
+        elif key == "identifier" and isinstance(value, dict):
+            result[key] = _annotate_identifier(value)
         elif key == "memberships" and isinstance(value, list):
             result[key] = [_annotate_membership(x) if isinstance(x, dict) else x for x in value]
         else:
@@ -125,10 +128,7 @@ def to_jsonld_paginated(page: dict[str, Any], resource_type: str) -> dict[str, A
     """Wrap a paginated response with ``@context`` and per-item JSON-LD annotations."""
     return {
         "@context": get_settings().publicschema_context_url,
-        "items": [
-            to_jsonld_resource(item, resource_type, include_context=False)
-            for item in page.get("items", [])
-        ],
+        "items": [to_jsonld_resource(item, resource_type, include_context=False) for item in page.get("items", [])],
         "total": page.get("total", 0),
         "limit": page.get("limit", 50),
         "offset": page.get("offset", 0),
@@ -138,16 +138,20 @@ def to_jsonld_paginated(page: dict[str, Any], resource_type: str) -> dict[str, A
 
 def negotiate_response(
     request: Request,
-    payload: Any,
+    payload: BaseModel,
     resource_type: str,
     *,
     paginated: bool = False,
     status_code: int = 200,
-) -> Any:
-    """Return a JSON-LD ``Response`` when requested, otherwise return ``payload`` as-is."""
+) -> Response[Any]:
+    """Return ``payload`` as JSON-LD when requested, otherwise as flat JSON.
+
+    Handlers annotate their return as ``Response[SomeOut]``. The annotation is
+    what puts the response schema into the OpenAPI document.
+    """
     if not wants_jsonld(request):
-        return payload
-    raw = payload.model_dump(mode="json") if hasattr(payload, "model_dump") else payload
+        return Response(content=payload, status_code=status_code)
+    raw = payload.model_dump(mode="json")
     body = to_jsonld_paginated(raw, resource_type) if paginated else to_jsonld_resource(raw, resource_type)
     return Response(content=body, status_code=status_code, media_type=JSONLD_MEDIA_TYPE)
 

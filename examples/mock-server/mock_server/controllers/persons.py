@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated
 
-from litestar import Controller, Request, delete, get, patch, post
+from litestar import Controller, Request, Response, delete, get, patch, post
 from litestar.params import Parameter
 from litestar.status_codes import HTTP_201_CREATED, HTTP_204_NO_CONTENT
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,7 +49,7 @@ class PersonController(Controller):
         limit: Annotated[int, Parameter(ge=1, le=500)] = 50,
         offset: Annotated[int, Parameter(ge=0)] = 0,
         search: str | None = None,
-    ) -> Any:
+    ) -> Response[PaginatedResponse[PersonOut]]:
         """Paged list of persons (sorted by ``updated_at`` ascending)."""
         svc = PersonService(db_session)
         rows, total = await svc.list(updated_since=updated_since, limit=limit, offset=offset, search=search)
@@ -64,14 +64,16 @@ class PersonController(Controller):
         return negotiate_response(request, page, "Person", paginated=True)
 
     @get("/{uuid:str}")
-    async def get_person(self, uuid: str, request: Request, db_session: AsyncSession) -> Any:
+    async def get_person(self, uuid: str, request: Request, db_session: AsyncSession) -> Response[PersonOut]:
         """Fetch a single Person by UUID."""
         svc = PersonService(db_session)
         person = await svc.get(uuid)
         return negotiate_response(request, _to_out(person), "Person")
 
     @post("/", status_code=HTTP_201_CREATED)
-    async def create_person(self, data: CreatePerson, request: Request, db_session: AsyncSession) -> Any:
+    async def create_person(
+        self, data: CreatePerson, request: Request, db_session: AsyncSession
+    ) -> Response[PersonOut]:
         """Create a Person and auto-assign its ``system_id`` identifier."""
         svc = PersonService(db_session)
         person = await svc.create(data)
@@ -80,7 +82,7 @@ class PersonController(Controller):
     @patch("/{uuid:str}")
     async def update_person(
         self, uuid: str, data: UpdatePerson, request: Request, db_session: AsyncSession
-    ) -> Any:
+    ) -> Response[PersonOut]:
         """Patch a Person. Honours the optional ``If-Match`` header."""
         if_match = request.headers.get("if-match")
         svc = PersonService(db_session)
@@ -96,7 +98,9 @@ class PersonController(Controller):
     # ----- sub-resources -----------------------------------------------------
 
     @post("/{uuid:str}/identifiers", status_code=HTTP_201_CREATED)
-    async def add_identifier(self, uuid: str, data: CreateIdentifier, db_session: AsyncSession) -> IdentifierOut:
+    async def add_identifier(
+        self, uuid: str, data: CreateIdentifier, request: Request, db_session: AsyncSession
+    ) -> Response[IdentifierOut]:
         """Attach a non-``system_id`` identifier to a Person."""
         svc = PersonService(db_session)
         # Ensure person exists (raises NotFoundError if not).
@@ -108,13 +112,17 @@ class PersonController(Controller):
             identifier_scheme_id=data.identifier_scheme_id,
             identifier_scheme_name=data.identifier_scheme_name,
         )
-        return IdentifierOut.model_validate(ident)
+        return negotiate_response(
+            request, IdentifierOut.model_validate(ident), "Identifier", status_code=HTTP_201_CREATED
+        )
 
     @post("/{uuid:str}/identity-documents", status_code=HTTP_201_CREATED)
     async def add_identity_document(
-        self, uuid: str, data: CreateIdentityDocument, db_session: AsyncSession
-    ) -> IdentityDocumentOut:
+        self, uuid: str, data: CreateIdentityDocument, request: Request, db_session: AsyncSession
+    ) -> Response[IdentityDocumentOut]:
         """Attach an IdentityDocument (auto-creates the backing Identifier)."""
         svc = PersonService(db_session)
         doc = await svc.add_identity_document(uuid, data)
-        return IdentityDocumentOut.model_validate(doc)
+        return negotiate_response(
+            request, IdentityDocumentOut.model_validate(doc), "IdentityDocument", status_code=HTTP_201_CREATED
+        )

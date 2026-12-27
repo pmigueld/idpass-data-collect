@@ -19,8 +19,9 @@
 
 import { SyncLevel, type FormSubmission } from "@idpass/data-collect-core";
 import { v4 as uuidv4 } from "uuid";
-import type { Enrollment, Identifier } from "../types";
-import { MOCK_SYNC_USER_ID } from "./personToFormSubmission";
+import { withUtcZone } from "../timestamps.js";
+import type { Enrollment } from "../types.js";
+import { MOCK_SYNC_USER_ID, realIdentifiers, setField } from "./personToFormSubmission.js";
 
 /**
  * Transform a mock-registry `Enrollment` into a DC `FormSubmission` targeting
@@ -45,31 +46,16 @@ export function enrollmentToFormSubmission(
   };
 
   if (parentEntityGuid) {
+    // The web client reads `parentId`, the mobile client reads `parentGuid`.
     data.parentId = parentEntityGuid;
+    data.parentGuid = parentEntityGuid;
   }
-  if (enrollment.program_uuid) {
-    data.program_uuid = enrollment.program_uuid;
-  }
-  if (enrollment.program_uri) {
-    data.program_uri = enrollment.program_uri;
-  }
-  if (enrollment.enrollment_date) {
-    data.enrollment_date = enrollment.enrollment_date;
-  }
-  if (enrollment.exit_date) {
-    data.exit_date = enrollment.exit_date;
-  }
-  if (enrollment.exit_reason) {
-    data.exit_reason = enrollment.exit_reason;
-  }
-
-  const realIdentifiers = (enrollment.identifiers ?? []).filter(
-    (id): id is Identifier =>
-      !!id && id.identifier_type !== "system_id" && !!id.identifier_value,
-  );
-  if (realIdentifiers.length > 0) {
-    data.identifiers = realIdentifiers;
-  }
+  setField(data, "program_uuid", enrollment.program_uuid);
+  setField(data, "program_uri", enrollment.program_uri);
+  setField(data, "enrollment_date", enrollment.enrollment_date);
+  setField(data, "exit_date", enrollment.exit_date);
+  setField(data, "exit_reason", enrollment.exit_reason);
+  setField(data, "identifiers", realIdentifiers(enrollment.identifiers));
 
   const entityGuid = existingEntityGuid ?? uuidv4();
 
@@ -78,7 +64,7 @@ export function enrollmentToFormSubmission(
     entityGuid,
     type: existingEntityGuid ? "update-record" : "create-record",
     data,
-    timestamp: enrollment.updated_at ?? new Date().toISOString(),
+    timestamp: enrollment.updated_at ? withUtcZone(enrollment.updated_at) : new Date().toISOString(),
     userId: MOCK_SYNC_USER_ID,
     syncLevel: SyncLevel.EXTERNAL,
   };

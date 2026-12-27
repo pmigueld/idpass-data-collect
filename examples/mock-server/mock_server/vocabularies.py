@@ -72,6 +72,4 @@ def validate_vocab(value: str | None, allowed: frozenset[str], field_name: str) 
     if value in allowed or value.startswith("urn:"):
         return value
     allowed_str = ", ".join(sorted(allowed))
-    raise ValueError(
-        f"Invalid {field_name} {value!r}. Expected one of [{allowed_str}] or a custom 'urn:' URI."
-    )
+    raise ValueError(f"Invalid {field_name} {value!r}. Expected one of [{allowed_str}] or a custom 'urn:' URI.")

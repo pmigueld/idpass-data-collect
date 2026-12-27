@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mock_server.config import Settings, get_settings
+from mock_server.db import utc_now
 from mock_server.errors import ConflictError, ForbiddenError, NotFoundError
 from mock_server.models import Enrollment, Group, Identifier, Person
 from mock_server.models.identifier import SYSTEM_ID_TYPE
@@ -73,18 +74,33 @@ class IdentifierService:
         identifier_scheme_id: str | None = None,
         identifier_scheme_name: str | None = None,
     ) -> Identifier:
-        """Attach a new non-system_id identifier to a Person."""
+        """Attach a non-system_id identifier to a Person.
+
+        Repeating a request returns the identifier the Person already has. An
+        identifier held by someone else is a conflict.
+        """
         if identifier_type == SYSTEM_ID_TYPE:
             raise ForbiddenError(f"Identifier type '{SYSTEM_ID_TYPE}' is reserved and assigned by the server.")
         person = await self.session.get(Person, person_uuid)
         if person is None:
             raise NotFoundError(f"Person {person_uuid} not found")
 
+        scheme = identifier_scheme_id or self.settings.identifier_scheme
+        stmt = select(Identifier).where(
+            Identifier.person_uuid == person_uuid,
+            Identifier.identifier_type == identifier_type,
+            Identifier.identifier_value == identifier_value,
+            Identifier.identifier_scheme_id == scheme,
+        )
+        existing = (await self.session.execute(stmt)).scalar_one_or_none()
+        if existing is not None:
+            return existing
+
         ident = Identifier(
             person_uuid=person_uuid,
             identifier_type=identifier_type,
             identifier_value=identifier_value,
-            identifier_scheme_id=identifier_scheme_id or self.settings.identifier_scheme,
+            identifier_scheme_id=scheme,
             identifier_scheme_name=identifier_scheme_name,
         )
         self.session.add(ident)
@@ -94,6 +110,9 @@ class IdentifierService:
             raise ConflictError(
                 f"An identifier with scheme/value already exists: {identifier_type}={identifier_value}"
             ) from exc
+        # Bump person.updated_at so sync notices the new identifier.
+        person.updated_at = utc_now()
+        await self.session.flush()
         return ident
 
     async def add_group_identifier(
@@ -170,33 +189,3 @@ class IdentifierService:
         if ident.identifier_type == SYSTEM_ID_TYPE:
             raise ForbiddenError("system_id identifiers cannot be modified or removed.")
         return ident
-
-    async def find_or_create_identifier_for_person(
-        self,
-        person_uuid: str,
-        *,
-        identifier_type: str,
-        identifier_value: str,
-        identifier_scheme_id: str | None = None,
-        identifier_scheme_name: str | None = None,
-    ) -> Identifier:
-        """Return a Person's matching identifier or create one."""
-        if identifier_type == SYSTEM_ID_TYPE:
-            raise ForbiddenError(f"Identifier type '{SYSTEM_ID_TYPE}' is reserved and assigned by the server.")
-        scheme = identifier_scheme_id or self.settings.identifier_scheme
-        stmt = select(Identifier).where(
-            Identifier.person_uuid == person_uuid,
-            Identifier.identifier_type == identifier_type,
-            Identifier.identifier_value == identifier_value,
-            Identifier.identifier_scheme_id == scheme,
-        )
-        existing = (await self.session.execute(stmt)).scalar_one_or_none()
-        if existing is not None:
-            return existing
-        return await self.add_person_identifier(
-            person_uuid,
-            identifier_type=identifier_type,
-            identifier_value=identifier_value,
-            identifier_scheme_id=scheme,
-            identifier_scheme_name=identifier_scheme_name,
-        )

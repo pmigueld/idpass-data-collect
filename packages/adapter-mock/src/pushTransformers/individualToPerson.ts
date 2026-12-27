@@ -18,8 +18,8 @@
  */
 
 import type { EntityDoc } from "@idpass/data-collect-core";
-import { DEFAULT_DC_IDENTIFIER_TYPE } from "../config";
-import type { Identifier, PersonCreate, PersonUpdate } from "../types";
+import { DEFAULT_DC_IDENTIFIER_TYPE, safeDcIdentifierType } from "../config.js";
+import type { Identifier, IdentityDocument, PersonCreate, PersonUpdate } from "../types.js";
 
 /** DC gender (ISO 5218 or human label) → ISO 5218 numeric code. */
 const GENDER_TO_CODE: Record<string, string> = {
@@ -34,6 +34,14 @@ const GENDER_TO_CODE: Record<string, string> = {
   other: "9",
   unknown: "0",
 };
+
+/**
+ * First value that is present, where `null` counts as present. The canonical
+ * field comes first, so clearing it is not undone by an older alias.
+ */
+export function firstDefined(...values: unknown[]): unknown {
+  return values.find((value) => value !== undefined);
+}
 
 /**
  * Normalize optional string fields from Form.io: empty/whitespace strings
@@ -77,10 +85,7 @@ export function buildPushIdentifiers(
   identifierScheme: string,
   dcIdentifierType: string = DEFAULT_DC_IDENTIFIER_TYPE,
 ): Identifier[] {
-  const safeDcType =
-    dcIdentifierType && dcIdentifierType !== "system_id"
-      ? dcIdentifierType
-      : DEFAULT_DC_IDENTIFIER_TYPE;
+  const safeDcType = safeDcIdentifierType(dcIdentifierType);
 
   const seen = new Set<string>();
   const identifiers: Identifier[] = [];
@@ -88,6 +93,8 @@ export function buildPushIdentifiers(
   const pushUnique = (id: Identifier) => {
     if (!id.identifier_type || !id.identifier_value) return;
     if (id.identifier_type === "system_id") return; // reserved by server
+    // This type links a registry record to a local entity, so it only ever names this one.
+    if (id.identifier_type === safeDcType && id.identifier_value !== entity.guid) return;
     const key = `${id.identifier_scheme_id}|${id.identifier_type}|${id.identifier_value}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -132,6 +139,49 @@ export function buildPushIdentifiers(
 }
 
 /**
+ * Identity documents entered on an individual, normalized for comparison and
+ * sending. A document needs a type and an identifier to exist in the registry;
+ * `incomplete` counts the ones that lack either. Rows left blank in a form are
+ * ignored.
+ */
+export function toPushDocuments(
+  entity: EntityDoc,
+  identifierScheme: string,
+): { documents: IdentityDocument[]; incomplete: number } {
+  const rows = Array.isArray(entity.data?.identity_documents)
+    ? (entity.data.identity_documents as (IdentityDocument | null)[])
+    : [];
+  const documents: IdentityDocument[] = [];
+  let incomplete = 0;
+  for (const row of rows) {
+    const type = normalizeOptionalString(row?.document_type);
+    const identifierType = normalizeOptionalString(row?.identifier?.identifier_type);
+    const identifierValue = normalizeOptionalString(row?.identifier?.identifier_value);
+    const lifecycle = {
+      issuing_authority: normalizeOptionalString(row?.issuing_authority),
+      issuing_jurisdiction: normalizeOptionalString(row?.issuing_jurisdiction),
+      issue_date: normalizeDateOnly(row?.issue_date),
+      expiry_date: normalizeDateOnly(row?.expiry_date),
+    };
+    if (type && identifierType && identifierValue) {
+      documents.push({
+        document_type: type,
+        ...lifecycle,
+        identifier: {
+          identifier_type: identifierType,
+          identifier_value: identifierValue,
+          identifier_scheme_id: row?.identifier?.identifier_scheme_id || identifierScheme,
+          identifier_scheme_name: row?.identifier?.identifier_scheme_name,
+        },
+      });
+    } else if ([type, identifierType, identifierValue, ...Object.values(lifecycle)].some(Boolean)) {
+      incomplete++;
+    }
+  }
+  return { documents, incomplete };
+}
+
+/**
  * Transform a DC individual entity into the payload shape for
  * `POST /v1/persons`. Attaches a `dc_guid` (never `system_id`) identifier
  * holding the DC entity guid so the server can round-trip the record.
@@ -145,9 +195,9 @@ export function individualToPersonCreate(
   const identifiers = buildPushIdentifiers(entity, identifierScheme, dcIdentifierType);
 
   const payload: PersonCreate = {
-    given_name: normalizeOptionalString(data.given_name ?? data.firstName ?? data.first_name) ?? null,
-    family_name: normalizeOptionalString(data.family_name ?? data.lastName ?? data.last_name) ?? null,
-    date_of_birth: normalizeDateOnly(data.date_of_birth ?? data.dateOfBirth) ?? null,
+    given_name: normalizeOptionalString(firstDefined(data.given_name, data.firstName, data.first_name)) ?? null,
+    family_name: normalizeOptionalString(firstDefined(data.family_name, data.lastName, data.last_name)) ?? null,
+    date_of_birth: normalizeDateOnly(firstDefined(data.date_of_birth, data.dateOfBirth)) ?? null,
     gender: mapGender(data.gender) ?? null,
     identifiers,
   };
@@ -178,10 +228,10 @@ export function individualToPersonUpdate(entity: EntityDoc): PersonUpdate {
   const patch: PersonUpdate = {};
 
   if (data.given_name !== undefined || data.firstName !== undefined || data.first_name !== undefined) {
-    patch.given_name = normalizeOptionalString(data.given_name ?? data.firstName ?? data.first_name) ?? null;
+    patch.given_name = normalizeOptionalString(firstDefined(data.given_name, data.firstName, data.first_name)) ?? null;
   }
   if (data.family_name !== undefined || data.lastName !== undefined || data.last_name !== undefined) {
-    patch.family_name = normalizeOptionalString(data.family_name ?? data.lastName ?? data.last_name) ?? null;
+    patch.family_name = normalizeOptionalString(firstDefined(data.family_name, data.lastName, data.last_name)) ?? null;
   }
   if (data.preferred_name !== undefined) {
     patch.preferred_name = normalizeOptionalString(data.preferred_name) ?? null;
@@ -193,7 +243,7 @@ export function individualToPersonUpdate(entity: EntityDoc): PersonUpdate {
     patch.family_name_at_birth = normalizeOptionalString(data.family_name_at_birth) ?? null;
   }
   if (data.date_of_birth !== undefined || data.dateOfBirth !== undefined) {
-    patch.date_of_birth = normalizeDateOnly(data.date_of_birth ?? data.dateOfBirth) ?? null;
+    patch.date_of_birth = normalizeDateOnly(firstDefined(data.date_of_birth, data.dateOfBirth)) ?? null;
   }
   if (data.gender !== undefined) {
     const mapped = mapGender(data.gender);

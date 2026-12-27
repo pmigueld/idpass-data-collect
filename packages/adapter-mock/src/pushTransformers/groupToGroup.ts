@@ -18,13 +18,14 @@
  */
 
 import type { EntityDoc } from "@idpass/data-collect-core";
-import { DEFAULT_DC_IDENTIFIER_TYPE } from "../config";
-import type { GroupCreate, GroupUpdate } from "../types";
+import { DEFAULT_DC_IDENTIFIER_TYPE } from "../config.js";
+import type { GroupCreate, GroupUpdate } from "../types.js";
 import {
   buildPushIdentifiers,
+  firstDefined,
   normalizeDateOnly,
   normalizeOptionalString,
-} from "./individualToPerson";
+} from "./individualToPerson.js";
 
 const DEFAULT_GROUP_TYPE = "household";
 
@@ -49,7 +50,7 @@ export function groupToGroupCreate(
   const payload: GroupCreate = {
     name,
     group_type:
-      normalizeOptionalString(data.group_type ?? data.groupType) ??
+      normalizeOptionalString(firstDefined(data.group_type, data.groupType)) ??
       DEFAULT_GROUP_TYPE,
     identifiers,
   };
@@ -78,7 +79,7 @@ export function groupToGroupUpdate(entity: EntityDoc): GroupUpdate {
     patch.name = newName;
   }
 
-  const newType = normalizeOptionalString(data.group_type ?? data.groupType);
+  const newType = normalizeOptionalString(firstDefined(data.group_type, data.groupType));
   if (newType) {
     patch.group_type = newType;
   }

@@ -19,7 +19,8 @@
 
 import { SyncLevel, type FormSubmission } from "@idpass/data-collect-core";
 import { v4 as uuidv4 } from "uuid";
-import type { Identifier, Person } from "../types";
+import { withUtcZone } from "../timestamps.js";
+import type { Identifier, Person } from "../types.js";
 
 /**
  * User ID recorded on sync-originated form submissions.
@@ -47,18 +48,29 @@ function normalizeGenderToIso5218(gender: string): string {
   return GENDER_TO_ISO_5218[gender.toLowerCase()] ?? gender;
 }
 
-function setField(
+/**
+ * Copy a registry field into event data. Event data is merged into the entity,
+ * so `null` and empty lists have to be copied to clear a value. Only a field
+ * that the registry left out is skipped.
+ */
+export function setField(
   data: Record<string, unknown>,
   canonicalKey: string,
   value: unknown,
   fieldMappings?: Record<string, string>,
 ): void {
-  if (value === undefined || value === null) return;
+  if (value === undefined) return;
   data[canonicalKey] = value;
   const mappedKey = fieldMappings?.[canonicalKey];
   if (mappedKey && mappedKey !== canonicalKey) {
     data[mappedKey] = value;
   }
+}
+
+/** Identifiers for downstream consumers, without the server-assigned `system_id`. */
+export function realIdentifiers(identifiers: Identifier[] | null | undefined): Identifier[] | undefined {
+  if (identifiers === undefined) return undefined;
+  return (identifiers ?? []).filter((id) => !!id && id.identifier_type !== "system_id" && !!id.identifier_value);
 }
 
 /**
@@ -71,8 +83,6 @@ function setField(
  */
 export function personToFormSubmission(
   person: Person,
-  _identifierScheme: string,
-  _identifierType: string,
   existingEntityGuid?: string,
   fieldMappings?: Record<string, string>,
 ): FormSubmission | null {
@@ -92,36 +102,22 @@ export function personToFormSubmission(
   setField(data, "given_name_at_birth", person.given_name_at_birth, fieldMappings);
   setField(data, "family_name_at_birth", person.family_name_at_birth, fieldMappings);
 
-  const computedName =
-    person.name ||
-    [person.given_name, person.family_name].filter(Boolean).join(" ") ||
-    undefined;
-  if (computedName) {
-    data.name = computedName;
+  if (person.name !== undefined || person.given_name !== undefined || person.family_name !== undefined) {
+    // The fallback matches what core calls an individual without a name.
+    data.name =
+      person.name || [person.given_name, person.family_name].filter(Boolean).join(" ") || "Unnamed Individual";
   }
 
   setField(data, "date_of_birth", person.date_of_birth, fieldMappings);
-  if (person.gender) {
-    setField(data, "gender", normalizeGenderToIso5218(person.gender), fieldMappings);
-  }
+  setField(data, "gender", person.gender ? normalizeGenderToIso5218(person.gender) : person.gender, fieldMappings);
   setField(data, "nationality", person.nationality, fieldMappings);
   setField(data, "marital_status", person.marital_status, fieldMappings);
   setField(data, "contact_phone", person.contact_phone, fieldMappings);
   setField(data, "contact_email", person.contact_email, fieldMappings);
   setField(data, "address", person.address, fieldMappings);
 
-  // Preserve non-system_id identifiers so downstream consumers can see them.
-  const realIdentifiers = (person.identifiers ?? []).filter(
-    (id): id is Identifier =>
-      !!id && id.identifier_type !== "system_id" && !!id.identifier_value,
-  );
-  if (realIdentifiers.length > 0) {
-    data.identifiers = realIdentifiers;
-  }
-
-  if (person.identity_documents && person.identity_documents.length > 0) {
-    data.identity_documents = person.identity_documents;
-  }
+  setField(data, "identifiers", realIdentifiers(person.identifiers));
+  setField(data, "identity_documents", person.identity_documents);
 
   data.externalId = externalId;
 
@@ -132,7 +128,7 @@ export function personToFormSubmission(
     entityGuid,
     type: existingEntityGuid ? "update-individual" : "create-individual",
     data,
-    timestamp: person.updated_at ?? new Date().toISOString(),
+    timestamp: person.updated_at ? withUtcZone(person.updated_at) : new Date().toISOString(),
     userId: MOCK_SYNC_USER_ID,
     syncLevel: SyncLevel.EXTERNAL,
   };

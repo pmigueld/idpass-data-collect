@@ -38,7 +38,7 @@ The adapter is registered under the type `"mock"`:
       "clientId": "mock-client",
       "clientSecret": "mock-secret",
       "identifierScheme": "urn:mock:vocab:id-type",
-      "identifierType": "system_id"
+      "dcIdentifierType": "dc_guid"
     }
   }
 }
@@ -49,15 +49,31 @@ The adapter is registered under the type `"mock"`:
 | `url` | yes | — | Base URL of the mock registry server |
 | `clientId` | yes | `mock-client` | OAuth2 client ID |
 | `clientSecret` | yes | — | OAuth2 client secret |
-| `identifierScheme` | no | `urn:mock:vocab:id-type` | Identifier scheme URI used when resolving identifiers |
-| `identifierType` | no | `system_id` | Default identifier type used for DC entities without real-world IDs |
+| `identifierScheme` | no | `urn:mock:vocab:id-type` | Scheme URI for identifiers that DataCollect sends |
+| `dcIdentifierType` | no | `dc_guid` | Identifier type that carries the DataCollect GUID on registry records. `system_id` is reserved for the registry |
+| `useJsonLd` | no | `false` | Ask for `application/ld+json` responses |
+| `fieldMappings` | no | — | Object of registry field name to form field name, for forms that use other names |
+| `timeout` | no | `30000` | HTTP timeout in milliseconds |
 
 ## Protocol summary
 
 - **Auth** — `POST /oauth/token` with `{grant_type, client_id, client_secret}`; JWT is cached in memory and refreshed from the `exp` claim.
-- **Pull** — `GET /v1/persons?updated_since=&limit=&offset=` and `GET /v1/groups?updated_since=&limit=&offset=` with pagination, transformed to `FormSubmission` and pushed through `EventApplierService.submitForm`.
-- **Push** — reads `getModifiedEntitiesSince`, filters out entities whose only change was an external pull (`externalId && initial.version === modified.version`), then POSTs new entities or PATCHes existing ones. `PATCH` uses `If-Match: <updated_at>` for optimistic concurrency; 412 responses are surfaced as non-retryable skips.
-- **Watermark** — `lastPushExternalSyncTimestamp` advances only when every entity pushed cleanly, so failed entities remain eligible on the next sync.
+- **Pull** — `GET /v1/persons`, `/v1/groups` and `/v1/enrollments` with `updated_since`, transformed to `FormSubmission` and applied through `EventApplierService.submitForm`. A group's members travel inside the group's own event, so clients can replay events in any page split.
+- **Pull position** — one cursor per feed, in the registry's own time. A cursor stops before a record that failed, so that record is read again. The adapter sets `managesPullCursor`, so `ExternalSyncManager` neither passes nor stores a pull time.
+- **Push** — new entities are POSTed, changed ones PATCHed with `If-Match: <updated_at>`. Identifiers, identity documents and group members follow, and only the ones the registry does not hold yet are sent.
+- **Sync state** — `EntityDoc.externalSync` records which entity version the registry holds. It is set after the last write for an entity, to the version that was sent. An edit saved during the push stays pending.
+- **Conflicts** — if both sides changed, the later change wins, including a group's members.
+- **Watermark** — `lastPushExternalSyncTimestamp` moves to the start of the push, and only if nothing failed or has to wait.
+
+A push reports these cases in `errors` without counting them as failed:
+
+| Code | Meaning | Tried again |
+|------|---------|-------------|
+| `PUSH_STALE` | The registry record changed during the push (412) | next sync |
+| `PUSH_WAITING_FOR_MEMBERS` | Some group members are not in the registry yet | next sync |
+| `PUSH_WAITING_FOR_BENEFICIARY` | The enrollment's person or group is not in the registry yet | next sync |
+| `PUSH_CONFLICT` | The registry refused the record (409) | after the next edit |
+| `PUSH_DOCUMENT_INCOMPLETE` | An identity document has no type or no identifier. The rest of the person was sent | after the next edit |
 
 ## Running against the mock server
 

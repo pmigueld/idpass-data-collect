@@ -50,7 +50,7 @@ export interface Identifier extends JsonLdMetadata {
   identifier_type: string;
   identifier_value: string;
   identifier_scheme_id: string;
-  identifier_scheme_name?: string;
+  identifier_scheme_name?: string | null;
 }
 
 /**
@@ -58,10 +58,10 @@ export interface Identifier extends JsonLdMetadata {
  */
 export interface IdentityDocument extends JsonLdMetadata {
   document_type: string;
-  issuing_authority?: string;
-  issuing_jurisdiction?: string;
-  issue_date?: string;
-  expiry_date?: string;
+  issuing_authority?: string | null;
+  issuing_jurisdiction?: string | null;
+  issue_date?: string | null;
+  expiry_date?: string | null;
   identifier?: Identifier;
 }
 
@@ -71,7 +71,7 @@ export interface IdentityDocument extends JsonLdMetadata {
 export interface Membership extends JsonLdMetadata {
   group_uuid?: string;
   person_uuid?: string;
-  role?: string;
+  role?: string | null;
   joined_at?: string;
   ended_at?: string | null;
   start_date?: string;

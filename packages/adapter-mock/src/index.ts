@@ -17,7 +17,7 @@
  * under the License.
  */
 
-export { MockRegistrySyncAdapter } from "./MockRegistrySyncAdapter";
+export { MockRegistrySyncAdapter } from "./MockRegistrySyncAdapter.js";
 export {
   MockRegistryClient,
   AuthError,
@@ -26,7 +26,7 @@ export {
   NotFoundError,
   PreconditionFailedError,
   RetryableError,
-} from "./MockRegistryClient";
+} from "./MockRegistryClient.js";
 export {
   mockConfigSchema,
   DEFAULT_CLIENT_ID,
@@ -34,7 +34,7 @@ export {
   DEFAULT_IDENTIFIER_SCHEME,
   DEFAULT_IDENTIFIER_TYPE,
   type MockConfig,
-} from "./config";
+} from "./config.js";
 export type {
   Enrollment,
   EnrollmentCreate,
@@ -53,4 +53,4 @@ export type {
   PersonCreate,
   PersonUpdate,
   Program,
-} from "./types";
+} from "./types.js";

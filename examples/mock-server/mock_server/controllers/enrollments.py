@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any
 
-from litestar import Controller, Request, delete, get, patch, post
+from litestar import Controller, Request, Response, delete, get, patch, post
 from litestar.params import Parameter
 from litestar.status_codes import HTTP_201_CREATED, HTTP_204_NO_CONTENT
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,7 +45,7 @@ class ProgramController(Controller):
         db_session: AsyncSession,
         limit: Annotated[int, Parameter(ge=1, le=500)] = 50,
         offset: Annotated[int, Parameter(ge=0)] = 0,
-    ) -> Any:
+    ) -> Response[PaginatedResponse[ProgramOut]]:
         svc = ProgramService(db_session)
         rows, total = await svc.list(limit=limit, offset=offset)
         next_offset = offset + limit if offset + limit < total else None
@@ -64,7 +64,7 @@ class ProgramController(Controller):
         data: CreateProgram,
         request: Request,
         db_session: AsyncSession,
-    ) -> Any:
+    ) -> Response[ProgramOut]:
         svc = ProgramService(db_session)
         program = await svc.create(data)
         return negotiate_response(request, _program_out(program), "Program", status_code=HTTP_201_CREATED)
@@ -85,7 +85,7 @@ class EnrollmentController(Controller):
         updated_since: Annotated[datetime | None, Parameter()] = None,
         limit: Annotated[int, Parameter(ge=1, le=500)] = 50,
         offset: Annotated[int, Parameter(ge=0)] = 0,
-    ) -> Any:
+    ) -> Response[PaginatedResponse[EnrollmentOut]]:
         svc = EnrollmentService(db_session)
         rows, total = await svc.list(updated_since=updated_since, limit=limit, offset=offset)
         next_offset = offset + limit if offset + limit < total else None
@@ -99,7 +99,7 @@ class EnrollmentController(Controller):
         return negotiate_response(request, page, "Enrollment", paginated=True)
 
     @get("/{uuid:str}")
-    async def get_enrollment(self, uuid: str, request: Request, db_session: AsyncSession) -> Any:
+    async def get_enrollment(self, uuid: str, request: Request, db_session: AsyncSession) -> Response[EnrollmentOut]:
         svc = EnrollmentService(db_session)
         return negotiate_response(request, _enrollment_out(await svc.get(uuid)), "Enrollment")
 
@@ -109,7 +109,7 @@ class EnrollmentController(Controller):
         data: CreateEnrollment,
         request: Request,
         db_session: AsyncSession,
-    ) -> Any:
+    ) -> Response[EnrollmentOut]:
         svc = EnrollmentService(db_session)
         enrollment = await svc.create(data)
         return negotiate_response(
@@ -126,7 +126,7 @@ class EnrollmentController(Controller):
         data: UpdateEnrollment,
         request: Request,
         db_session: AsyncSession,
-    ) -> Any:
+    ) -> Response[EnrollmentOut]:
         if_match = request.headers.get("if-match")
         svc = EnrollmentService(db_session)
         enrollment = await svc.update(uuid, data, if_match=if_match)

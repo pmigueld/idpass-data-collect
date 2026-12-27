@@ -18,13 +18,13 @@
  */
 
 import type { EntityDoc } from "@idpass/data-collect-core";
-import { DEFAULT_DC_IDENTIFIER_TYPE } from "../config";
-import type { EnrollmentCreate, EnrollmentUpdate } from "../types";
+import { DEFAULT_DC_IDENTIFIER_TYPE } from "../config.js";
+import type { Enrollment, EnrollmentCreate, EnrollmentUpdate } from "../types.js";
 import {
   buildPushIdentifiers,
   normalizeDateOnly,
   normalizeOptionalString,
-} from "./individualToPerson";
+} from "./individualToPerson.js";
 
 /**
  * Transform a DC enrollment `RecordDoc` into `POST /v1/enrollments` payload.
@@ -67,8 +67,11 @@ export function recordToEnrollmentCreate(
 
 /**
  * Transform a DC enrollment `RecordDoc` into `PATCH /v1/enrollments/{uuid}` payload.
+ *
+ * A program change made by UUID leaves the entity with the URI of the old
+ * program. That URI is dropped so the registry takes the new program's URI.
  */
-export function recordToEnrollmentUpdate(entity: EntityDoc): EnrollmentUpdate {
+export function recordToEnrollmentUpdate(entity: EntityDoc, current?: Enrollment): EnrollmentUpdate {
   const data = entity.data ?? {};
   const patch: EnrollmentUpdate = {};
 
@@ -90,6 +93,11 @@ export function recordToEnrollmentUpdate(entity: EntityDoc): EnrollmentUpdate {
   }
   if (data.exit_reason !== undefined) {
     patch.exit_reason = normalizeOptionalString(data.exit_reason) ?? null;
+  }
+
+  const programChanged = !!patch.program_uuid && patch.program_uuid !== current?.program_uuid;
+  if (current && programChanged && patch.program_uri === current.program_uri) {
+    delete patch.program_uri;
   }
 
   return patch;

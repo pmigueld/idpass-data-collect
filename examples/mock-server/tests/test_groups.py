@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import pytest
-
 from httpx import AsyncClient
+from sqlalchemy import update
+
+from mock_server.db import get_sessionmaker, utc_now
+from mock_server.models import GroupMembership
 
 
 async def test_create_group_auto_system_id(client: AsyncClient, auth_headers: dict[str, str]) -> None:
@@ -108,3 +111,24 @@ async def test_create_group_with_identifiers_household_fields_and_vocab(client, 
         headers=auth_headers,
     )
     assert bad_type.status_code == 422
+
+
+async def test_ended_membership_can_be_reactivated(client: AsyncClient, auth_headers: dict[str, str]) -> None:
+    """Adding a person whose membership ended reopens it and returns the current members."""
+    group = (await client.post("/v1/groups", json={"name": "Reopened"}, headers=auth_headers)).json()
+    person = (await client.post("/v1/persons", json={"given_name": "Pat"}, headers=auth_headers)).json()
+    url = f"/v1/groups/{group['uuid']}/members"
+
+    added = await client.post(url, json={"person_uuid": person["uuid"], "role": "head"}, headers=auth_headers)
+    assert [m["role"] for m in added.json()["memberships"]] == ["head"]
+
+    async with get_sessionmaker()() as session:
+        await session.execute(update(GroupMembership).values(ended_at=utc_now()))
+        await session.commit()
+    ended = (await client.get(f"/v1/groups/{group['uuid']}", headers=auth_headers)).json()
+    assert ended["member_count"] == 0
+
+    again = await client.post(url, json={"person_uuid": person["uuid"], "role": "spouse"}, headers=auth_headers)
+    assert again.status_code == 201, again.text
+    assert again.json()["member_count"] == 1
+    assert [(m["role"], m["ended_at"]) for m in again.json()["memberships"]] == [("spouse", None)]

@@ -34,7 +34,7 @@ import type {
   PersonCreate,
   PersonUpdate,
   Program,
-} from "./types";
+} from "./types.js";
 
 /** Default HTTP timeout (ms) for all mock registry requests. */
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -305,12 +305,13 @@ export class MockRegistryClient {
     personUuid: string,
     document: IdentityDocument,
   ): Promise<IdentityDocument> {
+    // `undefined` is left out of the JSON body; `null` is sent and clears the field.
     const payload: Record<string, unknown> = {
       document_type: document.document_type,
-      ...(document.issuing_authority ? { issuing_authority: document.issuing_authority } : {}),
-      ...(document.issuing_jurisdiction ? { issuing_jurisdiction: document.issuing_jurisdiction } : {}),
-      ...(document.issue_date ? { issue_date: document.issue_date } : {}),
-      ...(document.expiry_date ? { expiry_date: document.expiry_date } : {}),
+      issuing_authority: document.issuing_authority,
+      issuing_jurisdiction: document.issuing_jurisdiction,
+      issue_date: document.issue_date,
+      expiry_date: document.expiry_date,
       ...(document.identifier
         ? {
             identifier_type: document.identifier.identifier_type,

@@ -124,3 +124,29 @@ async def test_program_and_enrollment_crud_and_sync(client, auth_headers):
         headers=auth_headers,
     )
     assert del_resp.status_code == 204
+
+
+async def test_program_uri_follows_the_program(client, auth_headers):
+    """Moving an enrollment to another program takes that program's URI along."""
+    programs = [
+        (await client.post("/v1/programs", json={"name": n, "program_uri": f"urn:{n}"}, headers=auth_headers)).json()
+        for n in ("a", "b")
+    ]
+    group = (await client.post("/v1/groups", json={"name": "Home"}, headers=auth_headers)).json()
+    created = await client.post(
+        "/v1/enrollments",
+        json={"beneficiary_uuid": group["uuid"], "beneficiary_type": "group", "program_uuid": programs[0]["uuid"]},
+        headers=auth_headers,
+    )
+    url = f"/v1/enrollments/{created.json()['uuid']}"
+    assert created.json()["program_uri"] == "urn:a"
+
+    async def patch(**body):
+        resp = await client.patch(url, json=body, headers=auth_headers)
+        assert resp.status_code == 200, resp.text
+        return resp.json()["program_uri"]
+
+    assert await patch(program_uuid=programs[1]["uuid"]) == "urn:b"
+    assert await patch(program_uuid=programs[1]["uuid"], program_uri="urn:custom") == "urn:custom"
+    assert await patch(program_uuid=programs[1]["uuid"], enrollment_status="suspended") == "urn:custom"
+    assert await patch(program_uuid=None) is None

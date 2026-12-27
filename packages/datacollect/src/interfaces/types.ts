@@ -75,6 +75,29 @@ export interface EntityDoc {
   lastUpdated: string;
   /** Multiple typed identifiers per entity (national ID, UNHCR ID, etc.) */
   identifiers?: IdentifierRecord[];
+  /** What the external system holds for this entity. Written by adapters that track it. */
+  externalSync?: ExternalSyncState;
+}
+
+/**
+ * What an external system is known to hold for an entity.
+ *
+ * This is separate from the `initial`/`modified` pair, which describes what
+ * devices and the server have exchanged. A device edit that the server accepted
+ * is settled between those two and still has to reach the external system.
+ */
+export interface ExternalSyncState {
+  /** Entity version that the external record reflects, or 0 for none. */
+  version: number;
+  /** Modification time of the external record that this entity already accounts for. */
+  revision?: string;
+  /** Modification time of the external record last seen by a pull. */
+  pulledRevision?: string;
+  /**
+   * Set while a push is unconfirmed. The external record may then be newer than
+   * `revision` because of our own write.
+   */
+  pushing?: boolean;
 }
 
 /**

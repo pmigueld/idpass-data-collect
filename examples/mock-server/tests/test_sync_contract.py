@@ -13,11 +13,10 @@ Walks through the adapter contract exactly as a real adapter would:
 
 from __future__ import annotations
 
-import pytest
-
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from urllib.parse import quote
 
+import pytest
 from httpx import AsyncClient
 
 
@@ -119,3 +118,61 @@ async def test_health_returns_503_when_db_fails(client, monkeypatch):
     resp = await client.get("/health")
     assert resp.status_code == 503
     assert resp.json() == {"status": "degraded", "db": "error"}
+
+
+async def test_updated_since_compares_instants_on_every_feed(
+    client: AsyncClient, auth_headers: dict[str, str], seeded: None
+) -> None:
+    """An offset in ``updated_since`` changes the notation, not the instant."""
+    plus_eight = timezone(timedelta(hours=8))
+    for feed in ("persons", "groups", "enrollments"):
+        rows = await _paginate(client, auth_headers, f"/v1/{feed}")
+        assert rows
+        stamps = [datetime.fromisoformat(r["updated_at"]) for r in rows]
+        assert all(s.utcoffset() == timedelta(0) for s in stamps)
+
+        before = (min(stamps) - timedelta(minutes=1)).astimezone(plus_eight).isoformat()
+        after = (max(stamps) + timedelta(minutes=1)).astimezone(plus_eight).isoformat()
+        assert len(await _paginate(client, auth_headers, f"/v1/{feed}?updated_since={quote(before)}")) == len(rows)
+        assert await _paginate(client, auth_headers, f"/v1/{feed}?updated_since={quote(after)}") == []
+
+
+async def test_identifier_post_reaches_the_next_delta_once(client: AsyncClient, auth_headers: dict[str, str]) -> None:
+    """A new identifier moves its person into the next delta; a repeat does not."""
+    person = (await client.post("/v1/persons", json={"given_name": "Ida"}, headers=auth_headers)).json()
+    url = f"/v1/persons/{person['uuid']}"
+    ident = {"identifier_type": "national_id_number", "identifier_value": "NID-9"}
+
+    assert (await client.post(f"{url}/identifiers", json=ident, headers=auth_headers)).status_code == 201
+    delta = await _paginate(client, auth_headers, f"/v1/persons?updated_since={quote(person['updated_at'])}")
+    assert [p["uuid"] for p in delta] == [person["uuid"]]
+
+    assert (await client.post(f"{url}/identifiers", json=ident, headers=auth_headers)).status_code == 201
+    assert (await client.get(url, headers=auth_headers)).json() == delta[0]
+
+    other = (await client.post("/v1/persons", json={"given_name": "Eve"}, headers=auth_headers)).json()
+    taken = await client.post(f"/v1/persons/{other['uuid']}/identifiers", json=ident, headers=auth_headers)
+    assert taken.status_code == 409
+
+
+async def test_identity_document_post_is_idempotent(client: AsyncClient, auth_headers: dict[str, str]) -> None:
+    """Reposting a document keeps one row and only a changed field touches the person."""
+    person = (await client.post("/v1/persons", json={"given_name": "Doc"}, headers=auth_headers)).json()
+    url = f"/v1/persons/{person['uuid']}"
+    doc = {
+        "document_type": "passport",
+        "expiry_date": "2030-01-01",
+        "identifier_type": "passport_number",
+        "identifier_value": "PP-1",
+    }
+
+    assert (await client.post(f"{url}/identity-documents", json=doc, headers=auth_headers)).status_code == 201
+    first = (await client.get(url, headers=auth_headers)).json()
+    assert (await client.post(f"{url}/identity-documents", json=doc, headers=auth_headers)).status_code == 201
+    assert (await client.get(url, headers=auth_headers)).json() == first
+
+    renewed = {**doc, "expiry_date": "2040-01-01"}
+    assert (await client.post(f"{url}/identity-documents", json=renewed, headers=auth_headers)).status_code == 201
+    second = (await client.get(url, headers=auth_headers)).json()
+    assert [d["expiry_date"] for d in second["identity_documents"]] == ["2040-01-01"]
+    assert second["updated_at"] > first["updated_at"]
