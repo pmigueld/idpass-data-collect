@@ -40,13 +40,34 @@ const INTERNAL_KEYS = new Set([
 const SENSITIVE_KEY_PATTERN =
   /password|passwd|secret|token|passcode|credential|biometric|fingerprint|iris|private_?key|api_?key/i
 
-const PIN_TOKEN_PATTERN = /\bpin\b/i
+const PIN_TOKEN_PATTERN = /\bpin\d*\b/i
+
+// An upper-case PIN token followed directly by lower-case text, e.g. "PINcode"
+const PIN_ACRONYM_PATTERN = /(?:^|[^A-Z])PIN(?![A-Z])/
+
+/** Form.io components that group fields visually without adding a data path segment. */
+const LAYOUT_TYPES = new Set(['panel', 'columns', 'table', 'tabs', 'well', 'fieldset'])
+
+interface FormComponent {
+  key?: unknown
+  type?: unknown
+  input?: unknown
+  inputType?: unknown
+  protected?: unknown
+  mask?: unknown
+  hidden?: unknown
+  components?: unknown
+  columns?: unknown
+  rows?: unknown
+}
 
 const DATA_URI_PATTERN = /^data:[^,]*;base64,/i
 
 const RAW_BASE64_CHARSET = /^[A-Za-z0-9+/=_-]{64,}$/
 
-const isBase64Blob = (value: string): boolean => {
+const isBase64Blob = (raw: string): boolean => {
+  // MIME encoders wrap base64 across lines
+  const value = raw.replace(/\s*[\r\n]+\s*/g, '')
   if (DATA_URI_PATTERN.test(value)) return true
   if (!RAW_BASE64_CHARSET.test(value)) return false
   // Require mixed character classes so plain repeated-letter strings are not misclassified
@@ -61,10 +82,47 @@ const isExcludedKey = (key: string): boolean => {
   if (INTERNAL_KEYS.has(key)) return true
   if (SENSITIVE_KEY_PATTERN.test(key)) return true
   const normalized = key
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/[_-]+/g, ' ')
-  if (PIN_TOKEN_PATTERN.test(normalized)) return true
-  return false
+  return PIN_ACRONYM_PATTERN.test(key) || PIN_TOKEN_PATTERN.test(normalized)
+}
+
+const joinPath = (parent: string, key: string): string => (parent ? `${parent}.${key}` : key)
+
+const childComponents = (component: FormComponent): FormComponent[] =>
+  [component.components, component.columns, component.rows]
+    .flatMap((children) => (Array.isArray(children) ? children.flat() : []))
+    .filter((child): child is FormComponent => child !== null && typeof child === 'object')
+
+// `mask` is Form.io's "Hide Input" option; `inputMask` only formats the value.
+const isRestrictedComponent = (component: FormComponent): boolean =>
+  component.type === 'password' ||
+  component.inputType === 'password' ||
+  component.type === 'hidden' ||
+  component.protected === true ||
+  component.mask === true ||
+  component.hidden === true
+
+/** Adds the data path of every restricted field; nested fields inherit from their parent. */
+const collectRestrictedPaths = (
+  component: FormComponent,
+  parentPath: string,
+  parentRestricted: boolean,
+  paths: Set<string>,
+): void => {
+  const { key, type } = component
+  const holdsData =
+    typeof key === 'string' &&
+    typeof type === 'string' &&
+    component.input !== false &&
+    !LAYOUT_TYPES.has(type)
+  const path = holdsData ? joinPath(parentPath, key) : parentPath
+  const restricted = parentRestricted || isRestrictedComponent(component)
+  if (holdsData && restricted) paths.add(path)
+  for (const child of childComponents(component)) {
+    collectRestrictedPaths(child, path, restricted, paths)
+  }
 }
 
 export const formatFieldLabel = (key: string): string => {
@@ -80,7 +138,25 @@ const truncateString = (value: string): string => {
   return `${value.slice(0, MAX_VALUE_LENGTH - 1)}…`
 }
 
-const hasNonEmptyContent = (raw: unknown): boolean => {
+const visibleEntries = (
+  raw: object,
+  path: string,
+  restrictedPaths: Set<string>,
+): Array<[string, unknown]> =>
+  Object.entries(raw).filter(([key, value]) => {
+    const entryPath = joinPath(path, key)
+    return (
+      !isExcludedKey(key) &&
+      !restrictedPaths.has(entryPath) &&
+      hasNonEmptyContent(value, entryPath, restrictedPaths)
+    )
+  })
+
+const hasNonEmptyContent = (
+  raw: unknown,
+  path: string,
+  restrictedPaths: Set<string>,
+): boolean => {
   if (raw === null || raw === undefined) return false
   if (typeof raw === 'string') {
     const trimmed = raw.trim()
@@ -89,16 +165,18 @@ const hasNonEmptyContent = (raw: unknown): boolean => {
   if (typeof raw === 'number') return Number.isFinite(raw)
   if (typeof raw === 'boolean') return true
   if (raw instanceof Date) return !Number.isNaN(raw.getTime())
-  if (Array.isArray(raw)) return raw.some((item) => hasNonEmptyContent(item))
-  if (typeof raw === 'object') {
-    return Object.entries(raw as Record<string, unknown>).some(
-      ([k, v]) => !isExcludedKey(k) && hasNonEmptyContent(v),
-    )
+  if (Array.isArray(raw)) {
+    return raw.some((item) => hasNonEmptyContent(item, path, restrictedPaths))
   }
+  if (typeof raw === 'object') return visibleEntries(raw, path, restrictedPaths).length > 0
   return false
 }
 
-const formatFieldValue = (raw: unknown): string | null => {
+const formatFieldValue = (
+  raw: unknown,
+  path: string,
+  restrictedPaths: Set<string>,
+): string | null => {
   if (raw === null || raw === undefined) return null
   if (raw instanceof Date) {
     return Number.isNaN(raw.getTime()) ? null : raw.toISOString().slice(0, 10)
@@ -118,34 +196,45 @@ const formatFieldValue = (raw: unknown): string | null => {
     if (raw.length === 0) return null
     const hasObjectItems = raw.some((item) => item !== null && typeof item === 'object' && !(item instanceof Date))
     if (hasObjectItems) {
-      const nonEmptyCount = raw.filter((item) => hasNonEmptyContent(item)).length
+      const nonEmptyCount = raw.filter((item) =>
+        hasNonEmptyContent(item, path, restrictedPaths),
+      ).length
       if (nonEmptyCount === 0) return null
       return `${nonEmptyCount} ${nonEmptyCount === 1 ? 'item' : 'items'}`
     }
     const items = raw
-      .map((item) => formatFieldValue(item))
+      .map((item) => formatFieldValue(item, path, restrictedPaths))
       .filter((item): item is string => item !== null)
     return items.length > 0 ? truncateString(items.join(', ')) : null
   }
   if (typeof raw === 'object') {
-    const nonEmptyEntries = Object.entries(raw as Record<string, unknown>).filter(
-      ([k, v]) => !isExcludedKey(k) && hasNonEmptyContent(v),
-    )
-    if (nonEmptyEntries.length === 0) return null
-    return `${nonEmptyEntries.length} ${nonEmptyEntries.length === 1 ? 'field' : 'fields'}`
+    const fieldCount = visibleEntries(raw, path, restrictedPaths).length
+    if (fieldCount === 0) return null
+    return `${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}`
   }
   return truncateString(String(raw))
 }
 
+/**
+ * Lists the entity values that can be shown inline. Field visibility comes from the
+ * Form.io definitions; the key filters cover data without a matching component.
+ */
 export const extractEntitySummaryFields = (
   data: Record<string, unknown> | undefined,
+  formDefinitions: unknown[] = [],
 ): EntitySummaryField[] => {
   if (!data || typeof data !== 'object') return []
 
+  const restrictedPaths = new Set<string>()
+  for (const definition of formDefinitions) {
+    const components = (definition as FormComponent | null | undefined)?.components
+    collectRestrictedPaths({ components }, '', false, restrictedPaths)
+  }
+
   const fields: EntitySummaryField[] = []
   for (const [key, raw] of Object.entries(data)) {
-    if (isExcludedKey(key)) continue
-    const value = formatFieldValue(raw)
+    if (isExcludedKey(key) || restrictedPaths.has(key)) continue
+    const value = formatFieldValue(raw, key, restrictedPaths)
     if (value === null) continue
     fields.push({
       key,
