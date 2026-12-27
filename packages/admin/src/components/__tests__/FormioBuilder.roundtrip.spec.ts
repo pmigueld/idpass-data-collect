@@ -25,7 +25,7 @@ import FormioBuilder from '../FormioBuilder.vue'
 
 const vuetify = createVuetify()
 
-type Handler = () => void
+type Handler = (event: unknown) => void
 const handlers = new Map<string, Handler[]>()
 
 const builderInstance = {
@@ -43,6 +43,7 @@ const builderInstance = {
 
 vi.mock('@formio/js', () => ({
   Formio: {
+    Components: { components: {} },
     builder: vi.fn(async (_el: HTMLElement, initial: object) => {
       builderInstance.schema = JSON.parse(JSON.stringify(initial))
       return builderInstance
@@ -57,8 +58,9 @@ vi.mock('@/formio/loadBuilderAssets', () => ({
 // See FormioBuilder.spec.ts: registration needs the real Formio.Components
 // registry (absent from the @formio/js mock); stub it for the lifecycle tests.
 vi.mock('@/formio/builderComponents', () => ({
+  INJI_CREDENTIAL_TEMPLATES_SOURCE: 'injiCredentialTemplates',
+  credentialTemplateSource: vi.fn(),
   registerBuilderComponents: vi.fn(),
-  setCredentialTemplates: vi.fn(),
 }))
 
 describe('FormioBuilder schema round-trip', () => {
@@ -68,7 +70,7 @@ describe('FormioBuilder schema round-trip', () => {
       global: { plugins: [vuetify] },
     })
     await flushPromises()
-    handlers.get('change')?.forEach((h) => h())
+    handlers.get('change')?.forEach((h) => h(builderInstance.schema))
     await flushPromises()
     const emitted = wrapper.emitted('update:modelValue')
     expect(emitted).toBeTruthy()
