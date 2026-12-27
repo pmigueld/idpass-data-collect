@@ -230,4 +230,202 @@ test.describe('Entity summary', () => {
     await page.waitForURL(`**/app/${TEST_APP_ID}/person/*/detail`, { timeout: 10000 })
     await expectSummary(page, { Name: 'Ana Reyes', Employed: 'yes', Occupation: 'Farmer' })
   })
+
+  const chainForm = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      textField(
+        `q${index}`,
+        index === 0
+          ? {}
+          : {
+              conditional: {
+                show: true,
+                conjunction: 'all',
+                conditions: Array.from({ length: index }, (__, earlier) => ({
+                  component: `q${earlier}`,
+                  operator: 'isEqual',
+                  value: 'yes',
+                })),
+              },
+            },
+      ),
+    )
+
+  /** Writes a record the way a pull would, after the program store exists. */
+  const installRecord = async (
+    page: Page,
+    formName: string,
+    entityName: string,
+    data: Record<string, string>,
+    events: Array<{ type: string; entityName: string }>,
+  ) => {
+    const guid = `record-${entityName}-${events.length}-${formName}`
+    await page.evaluate(
+      async ({ appId, guid, formName, data, events }) => {
+        const openDb = (name: string) =>
+          new Promise<IDBDatabase>((resolve, reject) => {
+            const request = indexedDB.open(name)
+            request.onsuccess = () => resolve(request.result)
+            request.onerror = () => reject(request.error)
+          })
+        const write = (db: IDBDatabase, store: string, value: unknown) =>
+          new Promise<void>((resolve, reject) => {
+            const tx = db.transaction(store, 'readwrite')
+            tx.objectStore(store).put(value)
+            tx.oncomplete = () => resolve()
+            tx.onerror = () => reject(tx.error)
+          })
+        const entities = await openDb(`entityStore_${appId}`)
+        const eventDb = await openDb(`eventStore_${appId}`)
+        const stamp = new Date().toISOString()
+        const latest = { ...data, entityName: events.at(-1)?.entityName }
+        const doc = {
+          guid,
+          type: 'individual',
+          version: events.length,
+          lastUpdated: stamp,
+          name: data.name,
+          data: latest,
+        }
+        await write(entities, 'entities', { id: guid, guid, initial: doc, modified: doc })
+        for (const [index, event] of events.entries()) {
+          await write(eventDb, 'events', {
+            guid: `${guid}-${index}`,
+            entityGuid: guid,
+            type: event.type,
+            timestamp: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
+            userId: 'adapter',
+            syncLevel: 2,
+            data: { ...data, entityName: event.entityName },
+          })
+        }
+        entities.close()
+        eventDb.close()
+        return formName
+      },
+      { appId: TEST_APP_ID, guid, formName, data, events },
+    )
+    return `/app/${TEST_APP_ID}/${formName}/${guid}/detail`
+  }
+
+  const openInstalled = async (page: Page, detailUrl: string) => {
+    await page.goto(detailUrl)
+    await expect(page.locator('button[aria-label="View JSON"]')).toBeVisible({ timeout: 10000 })
+  }
+
+  test('keeps the summary after an adapter update names the entity type', async ({ page }) => {
+    await loginAndNavigateToApp(
+      page,
+      configWith({ farmer: [textField('name'), textField('village')] }),
+    )
+    await page.goto(`/app/${TEST_APP_ID}/farmer/new`)
+    await fillForm(page, { name: 'Ana', village: 'San Isidro' })
+    await submitForm(page)
+    await page.waitForURL(`**/app/${TEST_APP_ID}/farmer`, { timeout: 10000 })
+    await page.locator('.v-list-item').first().click()
+    await page.waitForURL(`**/app/${TEST_APP_ID}/farmer/*/detail`, { timeout: 10000 })
+    await expectSummary(page, { Name: 'Ana', Village: 'San Isidro' })
+
+    const guid = page.url().split('/').at(-2)
+    await page.evaluate(
+      async ({ appId, guid }) => {
+        const openDb = (name: string) =>
+          new Promise<IDBDatabase>((resolve, reject) => {
+            const request = indexedDB.open(name)
+            request.onsuccess = () => resolve(request.result)
+            request.onerror = () => reject(request.error)
+          })
+        const entities = await openDb(`entityStore_${appId}`)
+        const eventDb = await openDb(`eventStore_${appId}`)
+        const stored = await new Promise<{
+          modified: { data: Record<string, string>; version: number; lastUpdated: string }
+        }>((resolve, reject) => {
+          const request = entities.transaction('entities').objectStore('entities').get(guid)
+          request.onsuccess = () => resolve(request.result)
+          request.onerror = () => reject(request.error)
+        })
+        stored.modified.data.entityName = 'individual'
+        stored.modified.version += 1
+        const stamp = new Date().toISOString()
+        stored.modified.lastUpdated = stamp
+        await new Promise<void>((resolve, reject) => {
+          const tx = entities.transaction('entities', 'readwrite')
+          tx.objectStore('entities').put(stored)
+          tx.oncomplete = () => resolve()
+          tx.onerror = () => reject(tx.error)
+        })
+        await new Promise<void>((resolve, reject) => {
+          const tx = eventDb.transaction('events', 'readwrite')
+          tx.objectStore('events').put({
+            guid: `adapter-${guid}`,
+            entityGuid: guid,
+            type: 'update-individual',
+            timestamp: stamp,
+            userId: 'adapter',
+            syncLevel: 2,
+            data: { ...stored.modified.data, entityName: 'individual' },
+          })
+          tx.oncomplete = () => resolve()
+          tx.onerror = () => reject(tx.error)
+        })
+        entities.close()
+        eventDb.close()
+      },
+      { appId: TEST_APP_ID, guid },
+    )
+    await page.reload()
+    await expectSummary(page, { Name: 'Ana', Village: 'San Isidro' })
+  })
+
+  test('shows a pulled record when one form has that entity type', async ({ page }) => {
+    await loginAndNavigateToApp(
+      page,
+      configWith({
+        farmer: [textField('name'), textField('village'), textField('secret', { mask: true })],
+      }),
+    )
+    await openInstalled(
+      page,
+      await installRecord(
+        page,
+        'farmer',
+        'individual',
+        { name: 'Ana', village: 'San Isidro', secret: 'hidden' },
+        [{ type: 'create-individual', entityName: 'individual' }],
+      ),
+    )
+    await expectSummary(page, { Name: 'Ana', Village: 'San Isidro' })
+  })
+
+  test('shows nothing when two forms have the pulled entity type', async ({ page }) => {
+    await loginAndNavigateToApp(
+      page,
+      configWith({
+        farmer: [textField('name')],
+        member: [textField('name')],
+      }),
+    )
+    await openInstalled(
+      page,
+      await installRecord(page, 'farmer', 'individual', { name: 'Ana' }, [
+        { type: 'create-individual', entityName: 'individual' },
+      ]),
+    )
+    await expect(page.locator('[data-testid="entity-summary-card"]')).toHaveCount(0)
+  })
+
+  test('opens a long equality chain without delaying the detail page', async ({ page }) => {
+    const count = 20
+    await loginAndNavigateToApp(page, configWith({ screen: chainForm(count) }))
+    const answers = Object.fromEntries(
+      Array.from({ length: count }, (_, index) => [`q${index}`, 'yes']),
+    )
+    const detailUrl = await installRecord(page, 'screen', 'screen', answers, [
+      { type: 'create-individual', entityName: 'screen' },
+    ])
+    await page.goto(detailUrl, { waitUntil: 'commit' })
+    await expect(page.locator('[data-testid="entity-summary-card"] dt')).toHaveCount(count, {
+      timeout: 1500,
+    })
+  })
 })

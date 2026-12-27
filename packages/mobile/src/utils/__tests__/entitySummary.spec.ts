@@ -29,7 +29,11 @@ const field = (key: string, options: Component = {}): Component => ({
   ...options,
 })
 
-const form = (name: string, components: Component[]) => ({ name, formio: { components } })
+const form = (name: string, components: Component[], entityType?: string) => ({
+  name,
+  entityType,
+  formio: { components },
+})
 
 const save = (type: string, entityName: string | undefined, data: Record<string, unknown>) => ({
   type,
@@ -39,7 +43,11 @@ const save = (type: string, entityName: string | undefined, data: Record<string,
 type Save = ReturnType<typeof save>
 
 /** Applies the saves in order, as the entity store does, and summarizes the result. */
-const summarize = (forms: ReturnType<typeof form>[], saves: Save[], openedAs = 'person') => {
+const summarize = (
+  forms: Array<{ name: string; entityType?: string; formio?: unknown }>,
+  saves: Save[],
+  openedAs = 'person',
+) => {
   const data = Object.assign({}, ...saves.map((entry) => entry.data))
   const events = saves.map((entry, index) => ({
     ...entry,
@@ -319,7 +327,6 @@ describe('entitySummary', () => {
     expect(summarize([person], [save('create-individual', undefined, data)])).toEqual([])
     expect(summarize([person], [save('update-individual', 'person', data)])).toEqual([])
     expect(summarize([person], [])).toEqual([])
-    expect(summarize([person], [created, save('update-individual', 'missing', data)])).toEqual([])
   })
 
   it('keeps the visibility set by every form that saved the record', () => {
@@ -456,6 +463,101 @@ describe('entitySummary', () => {
     })
   })
 
+  describe('entity type names', () => {
+    const farmer = form(
+      'farmer',
+      [field('name'), field('village'), field('secret', { mask: true })],
+      'individual',
+    )
+    const member = form('member', [field('name')], 'individual')
+    const values = { name: 'Ana', village: 'San Isidro', secret: 'hidden' }
+
+    it('keeps a record created here after an update names the entity type', () => {
+      const created = save('create-individual', 'farmer', values)
+      const updated = save('update-individual', 'individual', values)
+      expect(keysOf(summarize([farmer], [created, updated], 'farmer'))).toEqual(['name', 'village'])
+    })
+
+    it('shows a pulled record when one form has that entity type', () => {
+      const pulled = save('create-individual', 'individual', values)
+      expect(keysOf(summarize([farmer], [pulled], 'farmer'))).toEqual(['name', 'village'])
+    })
+
+    it('shows nothing for a pulled record when the entity type is not unique', () => {
+      const pulled = save('create-individual', 'individual', values)
+      expect(summarize([farmer, member], [pulled], 'farmer')).toEqual([])
+      expect(summarize([farmer, member], [pulled], 'member')).toEqual([])
+      expect(summarize([form('person', [field('name')])], [pulled], 'person')).toEqual([])
+    })
+
+    it('keeps fields saved by a resolved form when a later event names an unknown form', () => {
+      const person = form('person', [field('village')])
+      const data = { village: 'San Isidro' }
+      const created = save('create-individual', 'person', data)
+      expect(
+        keysOf(summarize([person], [created, save('update-individual', 'missing', data)])),
+      ).toEqual(['village'])
+    })
+
+    it('does not let an unresolved type name hide fields the creating form saved', () => {
+      const created = save('create-individual', 'farmer', values)
+      const updated = save('update-individual', 'individual', { ...values, extra: 'later' })
+      expect(keysOf(summarize([farmer, member], [created, updated], 'farmer'))).toEqual([
+        'name',
+        'village',
+      ])
+    })
+
+    it('does not treat another configured name as an entity type', () => {
+      const home = form('home', [field('name')], 'group')
+      const pulled = save('create-group', 'household', { name: 'Ana' })
+      expect(summarize([home], [pulled], 'home')).toEqual([])
+    })
+
+    it('prefers a form of that name over the entity type', () => {
+      const named = form('individual', [field('code')])
+      const pulled = save('create-individual', 'individual', { name: 'Ana', code: '1' })
+      expect(keysOf(summarize([named, farmer], [pulled], 'individual'))).toEqual(['code'])
+    })
+  })
+
+  it('decides a 20-question equality chain from the saved data without rechecking it', () => {
+    const count = 20
+    const components = Array.from({ length: count }, (_, index) =>
+      field(
+        `q${index}`,
+        index === 0
+          ? {}
+          : {
+              conditional: {
+                show: true,
+                conjunction: 'all',
+                conditions: Array.from({ length: index }, (__, earlier) => ({
+                  component: `q${earlier}`,
+                  operator: 'isEqual',
+                  value: 'yes',
+                })),
+              },
+            },
+      ),
+    )
+    const data = Object.fromEntries(components.map((component) => [component.key, 'yes']))
+    const started = performance.now()
+    const fields = summarizeOne(components, data)
+    expect(performance.now() - started).toBeLessThan(200)
+    expect(keysOf(fields)).toEqual(components.map((component) => component.key))
+
+    const hidden = summarizeOne(components, { ...data, q0: 'no' })
+    expect(keysOf(hidden)).toEqual(['q0'])
+  })
+
+  it('leaves out a field whose conditions lead back to it', () => {
+    const components = [
+      field('a', { conditional: { show: true, when: 'b', eq: 'yes' } }),
+      field('b', { conditional: { show: true, when: 'a', eq: 'yes' } }),
+    ]
+    expect(keysOf(summarizeOne(components, { a: 'yes', b: 'yes' }))).toEqual([])
+  })
   it('returns an empty array for undefined input', () => {
     expect(
       extractEntitySummaryFields(undefined, { forms: [], openedAs: 'person', events: [] }),

@@ -27,7 +27,7 @@ export interface EntitySummaryField {
 
 export interface EntitySummarySource {
   /** Form definitions of the program. */
-  forms: Array<{ name: string; formio?: unknown }>
+  forms: Array<{ name: string; entityType?: string; formio?: unknown }>
   /** Name of the form the record is opened under. */
   openedAs: string
   /** Saved events of the record, in any order. */
@@ -196,36 +196,52 @@ const equalityControllers = (component: FormComponent): string[] | null => {
 }
 
 /**
- * Whether the saved data establishes that a field was displayed by its form. Conditions
- * in repeated rows depend on the row, so they are left undecided like custom ones.
+ * Whether the saved data establishes that a field was displayed by its form.
+ * Each field is decided once for this form and data. A condition that leads back
+ * to a field still being decided stays withheld. Conditions in repeated rows
+ * depend on the row, so they are left undecided like custom ones.
  */
-const isDisplayed = (
-  field: FormField,
+const displayedFields = (
   fields: FormField[],
   form: FormComponent,
   data: Record<string, unknown>,
-  visited: FormField[] = [],
-): boolean => {
-  if (visited.includes(field)) return false
-  return field.chain.every((component, depth) => {
-    const controllers = equalityControllers(component)
-    if (controllers === null) return false
-    if (controllers.length === 0) return true
-    if (field.chain.slice(0, depth).some(({ type }) => ROW_TYPES.has(String(type)))) return false
-    const controlled = controllers.every((path) => {
-      const matches = fields.filter(
-        (candidate) => candidate.path === path || candidate.path.endsWith(`.${path}`),
-      )
+): ((field: FormField) => boolean) => {
+  const decided = new Map<FormField, boolean>()
+  const deciding = new Set<FormField>()
+
+  const isDisplayed = (field: FormField): boolean => {
+    const known = decided.get(field)
+    if (known !== undefined) return known
+    if (deciding.has(field)) return false
+    deciding.add(field)
+    const shown = field.chain.every((component, depth) => {
+      const controllers = equalityControllers(component)
+      if (controllers === null) return false
+      if (controllers.length === 0) return true
+      if (field.chain.slice(0, depth).some(({ type }) => ROW_TYPES.has(String(type)))) return false
+      const controlled = controllers.every((path) => {
+        const matches = fields.filter(
+          (candidate) => candidate.path === path || candidate.path.endsWith(`.${path}`),
+        )
+        return matches.length > 0 && matches.every((match) => isDisplayed(match))
+      })
       return (
-        matches.length > 0 &&
-        matches.every((match) => isDisplayed(match, fields, form, data, [...visited, field]))
+        controlled &&
+        Utils.checkCondition(
+          component as FormioComponent,
+          data,
+          data,
+          form as FormioForm,
+          undefined,
+        )
       )
     })
-    return (
-      controlled &&
-      Utils.checkCondition(component as FormioComponent, data, data, form as FormioForm, undefined)
-    )
-  })
+    deciding.delete(field)
+    decided.set(field, shown)
+    return shown
+  }
+
+  return isDisplayed
 }
 
 const declaredParts = ({ chain }: FormField): string[] => {
@@ -243,11 +259,12 @@ const readFormVisibility = (
 
   const root: FormComponent = { components: form.components }
   const fields = listFields(root)
+  const isDisplayed = displayedFields(fields, form, data)
   const visibility: FormVisibility = { shown: new Map(), withheld: new Set() }
   for (const field of fields) {
     const { path, type, chain } = field
     const kind = VALUE_TYPES.has(type) ? 'value' : GROUP_TYPES.has(type) ? 'group' : null
-    if (!kind || chain.some(isRestrictedComponent) || !isDisplayed(field, fields, form, data)) {
+    if (!kind || chain.some(isRestrictedComponent) || !isDisplayed(field)) {
       visibility.withheld.add(path)
       continue
     }
@@ -347,11 +364,21 @@ export const extractEntitySummaryFields = (
 ): EntitySummaryField[] => {
   if (!data || typeof data !== 'object') return []
 
+  // `individual` and `group` name an entity type. They select a form only when
+  // one form has that type. Any other name has to be a form name.
+  const resolveForm = (name: unknown) => {
+    if (typeof name !== 'string' || name === '') return undefined
+    const named = forms.find((candidate) => candidate.name === name)
+    if (named) return named
+    if (name !== 'individual' && name !== 'group') return undefined
+    const typed = forms.filter((candidate) => candidate.entityType === name)
+    return typed.length === 1 ? typed[0] : undefined
+  }
+
   const visibilities = new Map<unknown, FormVisibility | null>()
   const visibilityOf = (name: unknown): FormVisibility | null => {
     if (!visibilities.has(name)) {
-      const form = forms.find((candidate) => candidate.name === name)
-      visibilities.set(name, readFormVisibility(form?.formio, data))
+      visibilities.set(name, readFormVisibility(resolveForm(name)?.formio, data))
     }
     return visibilities.get(name) ?? null
   }
@@ -361,23 +388,30 @@ export const extractEntitySummaryFields = (
       Number(isCreateEvent(b)) - Number(isCreateEvent(a)) || a.timestamp.localeCompare(b.timestamp),
   )
   const created = history.find(isCreateEvent)
-  const required = [openedAs, created?.data.entityName, data.entityName].map(visibilityOf)
-  if (required.includes(null)) return []
+  const opened = visibilityOf(openedAs)
+  const creating = visibilityOf(created?.data.entityName)
+  if (!opened || !creating) return []
 
-  const withheld = new Set(
-    [...required, ...history.map((event) => visibilityOf(event.data.entityName))].flatMap(
-      (visibility) => [...(visibility?.withheld ?? [])],
-    ),
-  )
+  const withheld = new Set<string>()
+  const remember = (visibility: FormVisibility | null) => {
+    visibility?.withheld.forEach((path) => withheld.add(path))
+  }
+  remember(opened)
+  remember(creating)
+  remember(visibilityOf(data.entityName))
+  history.forEach((event) => remember(visibilityOf(event.data.entityName)))
 
   const fields: EntitySummaryField[] = []
   for (const [key, raw] of Object.entries(data)) {
     if (isExcludedKey(key)) continue
+    // An event whose form cannot be resolved is ignored, so it cannot hide a
+    // value the creating form already established.
     const savedBy = history
       .filter((event) => !isBlank(event.data[key]))
       .map((event) => visibilityOf(event.data.entityName))
+      .filter((visibility): visibility is FormVisibility => visibility !== null)
     const [origin] = savedBy
-    if (!origin || savedBy.includes(null)) continue
+    if (!origin) continue
     const value = formatFieldValue(raw, key, { shown: origin.shown, withheld })
     if (value === null) continue
     fields.push({ key, label: formatFieldLabel(key), value })
