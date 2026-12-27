@@ -201,6 +201,30 @@ test.describe('Entity summary', () => {
     }
   })
 
+  test('uses the first saving form after program changes', async ({ page }) => {
+    const person = [textField('name')]
+    const review = [textField('name'), textField('memo')]
+    const visit = [textField('name'), textField('memo', { mask: true })]
+    await loginAndNavigateToApp(page, configWith({ person, visit, review }))
+    await createPerson(page, { name: 'Ana' })
+    await expectSummary(page, { Name: 'Ana' })
+    const visitUrl = page.url().replace('/person/', '/visit/')
+    await page.goto(visitUrl.replace(/detail$/, 'edit'))
+    await fillForm(page, { memo: 'sample' })
+    await submitForm(page)
+    await page.waitForURL(visitUrl)
+    const reviewUrl = visitUrl.replace('/visit/', '/review/')
+    await page.goto(reviewUrl.replace(/detail$/, 'edit'))
+    await expect(page.locator(field('memo'))).toHaveValue('sample')
+    await fillForm(page, { name: 'Ana Reyes' })
+    await submitForm(page)
+    await page.waitForURL(reviewUrl)
+    await expectSummary(page, { Name: 'Ana Reyes' })
+    await seedTenantConfig(page, configWith({ person, review }))
+    await page.reload()
+    await expectSummary(page, { Name: 'Ana Reyes' })
+  })
+
   test('follows field conditions for the saved data', async ({ page }) => {
     await loginAndNavigateToApp(
       page,

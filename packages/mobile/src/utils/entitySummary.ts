@@ -404,13 +404,8 @@ export const extractEntitySummaryFields = (
   const fields: EntitySummaryField[] = []
   for (const [key, raw] of Object.entries(data)) {
     if (isExcludedKey(key)) continue
-    // An event whose form cannot be resolved is ignored, so it cannot hide a
-    // value the creating form already established.
-    const savedBy = history
-      .filter((event) => !isBlank(event.data[key]))
-      .map((event) => visibilityOf(event.data.entityName))
-      .filter((visibility): visibility is FormVisibility => visibility !== null)
-    const [origin] = savedBy
+    const firstSave = history.find((event) => !isBlank(event.data[key]))
+    const origin = visibilityOf(firstSave?.data.entityName)
     if (!origin) continue
     const value = formatFieldValue(raw, key, { shown: origin.shown, withheld })
     if (value === null) continue

@@ -329,6 +329,16 @@ describe('entitySummary', () => {
     expect(summarize([person], [])).toEqual([])
   })
 
+  it('uses the first saving form after program changes', () => {
+    const forms = [form('person', [field('name')]), form('review', [field('name'), field('memo')])]
+    const saves = [
+      save('create-individual', 'person', { name: 'Ana' }),
+      save('update-individual', 'visit', { memo: 'sample' }),
+      save('update-individual', 'review', { name: 'Ana Reyes', memo: 'sample' }),
+    ]
+    expect(keysOf(summarize(forms, saves, 'review'))).toEqual(['name'])
+  })
+
   it('keeps the visibility set by every form that saved the record', () => {
     const person = form('person', [field('name'), field('village'), field('memo', { mask: true })])
     const visit = form('visit', [field('name'), field('memo'), field('occupation')])
