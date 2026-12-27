@@ -725,8 +725,10 @@ export const redactSyncPayload = (
   const events: EntitySummaryEvent[] = []
   collectEventRecords(payload, events, new WeakSet<object>())
 
-  const redactValue = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map((item) => redactValue(item))
+  const redactValue = (value: unknown, allowSystemMetadata: boolean): unknown => {
+    if (Array.isArray(value)) {
+      return value.map((item) => redactValue(item, false))
+    }
     if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
       const record = value as Record<string, unknown>
       if (isEventRecord(record)) {
@@ -742,12 +744,12 @@ export const redactSyncPayload = (
       }
       const result: Record<string, unknown> = {}
       for (const [key, child] of Object.entries(record)) {
-        if (SYSTEM_FIELD_KEYS.has(key)) {
-          result[key] = isScalar(child) ? cloneDeep(child) : redactValue(child)
+        if (allowSystemMetadata && SYSTEM_FIELD_KEYS.has(key)) {
+          result[key] = isScalar(child) ? cloneDeep(child) : redactValue(child, false)
         } else if (isExcludedKey(key)) {
           result[key] = HIDDEN_VALUE
         } else if (child !== null && typeof child === 'object') {
-          result[key] = redactValue(child)
+          result[key] = redactValue(child, false)
         } else {
           result[key] = HIDDEN_VALUE
         }
@@ -757,5 +759,5 @@ export const redactSyncPayload = (
     return HIDDEN_VALUE
   }
 
-  return redactValue(payload)
+  return redactValue(payload, true)
 }

@@ -654,6 +654,67 @@ describe('restricted data redaction', () => {
     expect(JSON.stringify(redacted)).not.toMatch(/SECRET/)
   })
 
+  it('hides nested system-named scalar values in sync diagnostic payloads', () => {
+    const redacted = redactSyncPayload(
+      {
+        id: 'PAYLOAD-ID',
+        status: {
+          id: 'SYNC-NESTED-ID-SECRET',
+          status: 'SYNC-NESTED-STATUS-SECRET',
+        },
+        response: {
+          data: {
+            status: 'SYNC-DATA-STATUS-SECRET',
+            name: 'SYNC-DATA-NAME-SECRET',
+            userId: 'SYNC-USER-ID',
+          },
+          id: 'SYNC-RESP-ID',
+        },
+        failed: [
+          {
+            index: 0,
+            eventGuid: 'g',
+            error: 'failed',
+            data: { status: 'FAILED-DATA-STATUS-SECRET', name: 'n' },
+          },
+        ],
+      },
+      [form('person', [field('name')])],
+    ) as {
+      id: string
+      status: { id: string; status: string }
+      response: { data: { status: string; name: string; userId: string }; id: string }
+      failed: Array<{
+        index: number
+        eventGuid: string
+        error: string
+        data: { status: string; name: string }
+      }>
+    }
+
+    expect(redacted).toEqual({
+      id: 'PAYLOAD-ID',
+      status: { id: HIDDEN_VALUE, status: HIDDEN_VALUE },
+      response: {
+        data: {
+          status: HIDDEN_VALUE,
+          name: HIDDEN_VALUE,
+          userId: HIDDEN_VALUE,
+        },
+        id: HIDDEN_VALUE,
+      },
+      failed: [
+        {
+          index: HIDDEN_VALUE,
+          eventGuid: HIDDEN_VALUE,
+          error: HIDDEN_VALUE,
+          data: { status: HIDDEN_VALUE, name: HIDDEN_VALUE },
+        },
+      ],
+    })
+    expect(JSON.stringify(redacted)).not.toMatch(/SECRET|SYNC-USER-ID|SYNC-RESP-ID/)
+  })
+
   it('uses the current record data for conditional visibility in older events', () => {
     const components = [
       field('name'),
