@@ -209,17 +209,18 @@ describeIfPostgres("Authorized program", () => {
   });
 
   it("authorizes an attachment upload against the program in the parsed form", async () => {
+    const entityGuid = uuidv4();
     const upload = await request(app.httpServer)
       .post("/api/attachments/upload?configId=" + OWN)
       .set("Authorization", `Bearer ${token}`)
-      .field("entityGuid", uuidv4())
+      .field("entityGuid", entityGuid)
       .field("configId", OTHER)
       .attach("file", Buffer.from("record"), { filename: "record.txt", contentType: "text/plain" });
     expect(upload.status).toBe(400);
 
     const pool = new Pool({ connectionString: postgresUrl });
     try {
-      const stored = await pool.query("SELECT guid FROM attachments");
+      const stored = await pool.query("SELECT guid FROM attachments WHERE entity_guid = $1", [entityGuid]);
       expect(stored.rows).toEqual([]);
     } finally {
       await pool.end();
