@@ -23,6 +23,7 @@ import {
   computeFormHash,
   bumpFormVersion,
   bumpSemver,
+  isNewerProgramVersion,
   resolveEntityForm,
 } from "../formVersioning";
 import { EventApplierService } from "../../services/EventApplierService";
@@ -111,6 +112,31 @@ describe("formVersioning utilities", () => {
     expect(bumpSemver("1", "patch")).toBe("1.0.1");
     expect(bumpSemver("v1.2.3", "patch")).toBe("1.2.4");
     expect(bumpSemver("V2.0.0", "minor")).toBe("2.1.0");
+  });
+
+  test.each(["1.2.3.4", "2024.spring", "release 7"])("bumpSemver keeps %s, which it cannot parse", (version) => {
+    expect(bumpSemver(version, "patch")).toBe(version);
+    expect(bumpSemver(` ${version} `, "major")).toBe(version);
+  });
+
+  test("bumpFormVersion tells definitions apart by hash when the version cannot be parsed", () => {
+    const first = bumpFormVersion("1.2.3.4", "abcdef1234567890");
+    expect(first).toBe("1.2.3.4+abcdef12");
+    expect(bumpFormVersion(first, "1234567890abcdef")).toBe("1.2.3.4+12345678");
+  });
+
+  test.each([
+    ["1.0.1", "1.0.0", true],
+    ["1.0.10", "1.0.9", true],
+    ["2", "1.9.9", true],
+    ["1.2.3.5", "1.2.3.4", true],
+    ["1.0.0", undefined, true],
+    ["1.0.0", "1.0.0", false],
+    ["1", "1.0.0", false],
+    ["1.0.1", "1.2.3.4", false],
+    [undefined, "1.0.0", false],
+  ])("isNewerProgramVersion(%s, %s) is %s", (incoming, existing, expected) => {
+    expect(isNewerProgramVersion(incoming, existing)).toBe(expected);
   });
 
   test("computeFormHash normalizes empty strings to null for optional metadata", () => {

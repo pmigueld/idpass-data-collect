@@ -306,6 +306,7 @@ export {
   computeFormHash,
   bumpSemver,
   bumpFormVersion,
+  isNewerProgramVersion,
   resolveEntityForm,
 } from "./utils/formVersioning";
 export type {

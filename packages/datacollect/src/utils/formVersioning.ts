@@ -228,6 +228,9 @@ export function computeFormHash(
 
 /**
  * Bumps a semver string (without build metadata).
+ *
+ * A version that is not semver, such as `1.2.3.4`, comes back as it is: a guess could be lower, and
+ * devices refuse a program version that is not newer. Ask for a new version when nothing changed.
  */
 export function bumpSemver(
   currentVersion: string | null | undefined,
@@ -238,9 +241,10 @@ export function bumpSemver(
   }
   const core = currentVersion.trim().replace(/^v/i, "").split("+")[0].split("-")[0];
   const match = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(core);
-  const major = match ? parseInt(match[1], 10) : 1;
-  const minor = match && match[2] !== undefined ? parseInt(match[2], 10) : 0;
-  const patch = match && match[3] !== undefined ? parseInt(match[3], 10) : 0;
+  if (!match) {
+    return currentVersion.trim();
+  }
+  const [major, minor, patch] = match.slice(1).map((part) => parseInt(part ?? "0", 10));
 
   if (bump === "major") {
     return `${major + 1}.0.0`;
@@ -252,8 +256,28 @@ export function bumpSemver(
 }
 
 /**
+ * Whether a device that has `existing` accepts `incoming` as an update of a program. Versions are
+ * compared part by part as numbers, a missing or non-numeric part counts as 0.
+ */
+export function isNewerProgramVersion(
+  incoming: string | null | undefined,
+  existing: string | null | undefined,
+): boolean {
+  const parse = (version: string | null | undefined): number[] =>
+    (version ?? "").split(".").map((part) => parseInt(part, 10) || 0);
+  const a = parse(incoming);
+  const b = parse(existing);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const difference = (a[i] ?? 0) - (b[i] ?? 0);
+    if (difference !== 0) return difference > 0;
+  }
+  return false;
+}
+
+/**
  * Produces a form version string with an 8-character hash build suffix (e.g. `1.0.0+a1b2c3d4`).
- * When `currentVersion` is omitted, initializes at `1.0.0+<hash8>`.
+ * When `currentVersion` is omitted, initializes at `1.0.0+<hash8>`. A version that is not semver
+ * only gets the new suffix, which is enough to tell the two definitions apart.
  */
 export function bumpFormVersion(
   currentVersion: string | null | undefined,
@@ -262,7 +286,7 @@ export function bumpFormVersion(
 ): string {
   const shortHash = formHash.slice(0, 8);
   const nextSemver = currentVersion && currentVersion.trim() ? bumpSemver(currentVersion, bump) : "1.0.0";
-  return `${nextSemver}+${shortHash}`;
+  return `${nextSemver.split("+")[0]}+${shortHash}`;
 }
 
 /**
