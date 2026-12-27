@@ -19,7 +19,8 @@
 
 import { SyncLevel, type FormSubmission } from "@idpass/data-collect-core";
 import { v4 as uuidv4 } from "uuid";
-import type { Identifier, Person } from "../types";
+import { withUtcZone } from "../timestamps.js";
+import type { Identifier, Person } from "../types.js";
 
 /**
  * User ID recorded on sync-originated form submissions.
@@ -27,43 +28,63 @@ import type { Identifier, Person } from "../types";
 export const MOCK_SYNC_USER_ID = "mock-registry-sync";
 
 /**
- * ISO 5218 gender code → DC gender value.
+ * Normalize gender to ISO 5218 numeric codes (`"0" | "1" | "2" | "9"`),
+ * passing through custom `urn:` values unchanged.
  */
-const GENDER_FROM_CODE: Record<string, string> = {
-  "1": "male",
-  "2": "female",
-  "9": "other",
-  "0": "unknown",
+const GENDER_TO_ISO_5218: Record<string, string> = {
+  "0": "0",
+  "1": "1",
+  "2": "2",
+  "9": "9",
+  unknown: "0",
+  male: "1",
+  m: "1",
+  female: "2",
+  f: "2",
+  other: "9",
 };
+
+function normalizeGenderToIso5218(gender: string): string {
+  return GENDER_TO_ISO_5218[gender.toLowerCase()] ?? gender;
+}
+
+/**
+ * Copy a registry field into event data. Event data is merged into the entity,
+ * so `null` and empty lists have to be copied to clear a value. Only a field
+ * that the registry left out is skipped.
+ */
+export function setField(
+  data: Record<string, unknown>,
+  canonicalKey: string,
+  value: unknown,
+  fieldMappings?: Record<string, string>,
+): void {
+  if (value === undefined) return;
+  data[canonicalKey] = value;
+  const mappedKey = fieldMappings?.[canonicalKey];
+  if (mappedKey && mappedKey !== canonicalKey) {
+    data[mappedKey] = value;
+  }
+}
+
+/** Identifiers for downstream consumers, without the server-assigned `system_id`. */
+export function realIdentifiers(identifiers: Identifier[] | null | undefined): Identifier[] | undefined {
+  if (identifiers === undefined) return undefined;
+  return (identifiers ?? []).filter((id) => !!id && id.identifier_type !== "system_id" && !!id.identifier_value);
+}
 
 /**
  * Transform a mock-registry `Person` into a DC `FormSubmission`.
  *
- * The external identifier for round-trip purposes is always the server-issued
- * `person.uuid`. Using the server UUID — not any business identifier from
- * `identifiers[]` — guarantees that the key we store (`externalId = uuid`) on
- * create and the key we look up on re-pull are identical, preventing the
- * duplicate-entity class of bugs that arise when resolver priority diverges
- * from storage.
- *
- * Business identifiers from the server are preserved on `data.identifiers`
- * (minus `system_id` bookkeeping rows) so downstream consumers can still see
- * them — they just are not used for identity reconciliation.
- *
- * @param person The API person payload.
- * @param _identifierScheme Kept for signature compatibility; no longer used
- *   for externalId resolution.
- * @param _identifierType Kept for signature compatibility; no longer used
- *   for externalId resolution.
- * @param existingEntityGuid If a DC entity already exists for this external
- *   identifier, pass its guid so the submission becomes an `update-individual`
- *   referencing the same DC entity.
+ * Emits canonical PublicSchema keys (`given_name`, `family_name`,
+ * `preferred_name`, `date_of_birth`, `gender` ISO 5218, `nationality`,
+ * `marital_status`, `address`, `identity_documents`) plus `name` for DC display
+ * compatibility. Honors `fieldMappings` when configured.
  */
 export function personToFormSubmission(
   person: Person,
-  _identifierScheme: string,
-  _identifierType: string,
   existingEntityGuid?: string,
+  fieldMappings?: Record<string, string>,
 ): FormSubmission | null {
   if (!person.uuid) {
     return null;
@@ -75,30 +96,31 @@ export function personToFormSubmission(
     entityName: "individual",
   };
 
-  if (person.given_name) data.firstName = person.given_name;
-  if (person.family_name) data.lastName = person.family_name;
-  if (person.given_name || person.family_name) {
-    data.name = [person.given_name, person.family_name].filter(Boolean).join(" ");
-  }
-  if (person.date_of_birth) data.dateOfBirth = person.date_of_birth;
-  if (person.gender) {
-    data.gender = GENDER_FROM_CODE[person.gender] ?? person.gender;
+  setField(data, "given_name", person.given_name, fieldMappings);
+  setField(data, "family_name", person.family_name, fieldMappings);
+  setField(data, "preferred_name", person.preferred_name, fieldMappings);
+  setField(data, "given_name_at_birth", person.given_name_at_birth, fieldMappings);
+  setField(data, "family_name_at_birth", person.family_name_at_birth, fieldMappings);
+
+  if (person.name !== undefined || person.given_name !== undefined || person.family_name !== undefined) {
+    // The fallback matches what core calls an individual without a name.
+    data.name =
+      person.name || [person.given_name, person.family_name].filter(Boolean).join(" ") || "Unnamed Individual";
   }
 
-  // Preserve identifier list so downstream consumers can see the full set.
-  const realIdentifiers = (person.identifiers ?? []).filter(
-    (id): id is Identifier =>
-      !!id && id.identifier_type !== "system_id" && !!id.identifier_value,
-  );
-  if (realIdentifiers.length > 0) {
-    data.identifiers = realIdentifiers;
-  }
+  setField(data, "date_of_birth", person.date_of_birth, fieldMappings);
+  setField(data, "gender", person.gender ? normalizeGenderToIso5218(person.gender) : person.gender, fieldMappings);
+  setField(data, "nationality", person.nationality, fieldMappings);
+  setField(data, "marital_status", person.marital_status, fieldMappings);
+  setField(data, "contact_phone", person.contact_phone, fieldMappings);
+  setField(data, "contact_email", person.contact_email, fieldMappings);
+  setField(data, "address", person.address, fieldMappings);
+
+  setField(data, "identifiers", realIdentifiers(person.identifiers));
+  setField(data, "identity_documents", person.identity_documents);
 
   data.externalId = externalId;
 
-  // Stable DC entity guid. If the entity already exists locally, reuse its
-  // guid so submitForm routes to `update-individual`. Otherwise generate a
-  // fresh uuid for the new entity.
   const entityGuid = existingEntityGuid ?? uuidv4();
 
   return {
@@ -106,7 +128,7 @@ export function personToFormSubmission(
     entityGuid,
     type: existingEntityGuid ? "update-individual" : "create-individual",
     data,
-    timestamp: person.updated_at ?? new Date().toISOString(),
+    timestamp: person.updated_at ? withUtcZone(person.updated_at) : new Date().toISOString(),
     userId: MOCK_SYNC_USER_ID,
     syncLevel: SyncLevel.EXTERNAL,
   };

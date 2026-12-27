@@ -90,3 +90,105 @@ test.describe('FormioBuilder migration smoke', () => {
     await expect(page.locator('.formcomponents').first()).toBeVisible()
   })
 })
+
+test.describe('Form.io builder extensions', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/e2e/fixtures/form-builders.html')
+    await expect(page.locator('.formio-builder-host .formarea')).toHaveCount(2)
+  })
+
+  test('edit dialogs keep the owning builder’s tabs, options and templates after a sibling unmounts', async ({ page }) => {
+    async function checkDialog(id: string) {
+      const field = page.locator('#' + id + ' .formarea .builder-component').first()
+      await field.hover()
+      await field.locator('[ref="editComponent"]').click()
+      const dialog = page.locator('.formio-dialog')
+      await dialog.getByText(id + ' metadata', { exact: true }).click()
+      await expect(dialog.getByText('Program ' + id, { exact: true })).toBeVisible()
+      await dialog.getByText('Inji Verification', { exact: true }).click()
+      await dialog.getByRole('combobox').click()
+      await expect(dialog.getByText('credential-' + id, { exact: true }).filter({ visible: true })).toBeVisible()
+      await dialog.locator('[ref="cancelButton"]').click()
+      await expect(dialog).toHaveCount(0)
+    }
+    await checkDialog('Alpha')
+    await checkDialog('Beta')
+    await page.getByRole('button', { name: 'Unmount Beta' }).click()
+    await expect(page.locator('#Beta .formio-builder-host')).toHaveCount(0)
+    await checkDialog('Alpha')
+  })
+
+  test('the owning validator guards a real settings save and only the saved schema reaches the parent', async ({ page }) => {
+    const host = page.locator('#Alpha')
+    const field = host.locator('.formarea .builder-component').first()
+    await field.hover()
+    await field.locator('[ref="editComponent"]').click()
+    const dialog = page.locator('.formio-dialog')
+    await dialog.getByText('Alpha metadata', { exact: true }).click()
+    const program = dialog.getByRole('textbox', { name: 'Program Alpha' })
+    await program.fill('Beta')
+    await dialog.locator('[ref="saveButton"]').click()
+    await expect(dialog.getByText('Expected Alpha', { exact: true }).first()).toBeVisible()
+    await expect(host.locator('output')).toHaveAttribute('data-updates', '0')
+    await program.fill('Alpha')
+    await dialog.locator('[ref="saveButton"]').click()
+    await expect(dialog).toHaveCount(0)
+    await expect(host.locator('output')).toHaveAttribute('data-updates', '1')
+    await expect(host.locator('output')).toContainText('"program":"Alpha"')
+    await expect(page.locator('#Beta output')).toHaveAttribute('data-updates', '0')
+  })
+
+  test('a delayed change cannot overwrite the accepted JSON, canvas or preview', async ({ page }) => {
+    const host = page.locator('#Alpha')
+    const accepted = {
+      components: [
+        { type: 'textfield', key: 'name', label: 'Accepted', input: true },
+        { type: 'button', key: 'submit', label: 'Submit', action: 'submit', input: true },
+      ],
+    }
+    const model = host.locator('output')
+    const editor = host.getByTestId('builder-json-editor')
+    await host.getByTestId('builder-mode-json').click()
+    await editor.fill(JSON.stringify(accepted))
+    await expect(model).toHaveText(JSON.stringify(accepted))
+    await editor.evaluate(async (element) => {
+      const input = element as HTMLTextAreaElement
+      input.value = JSON.stringify({ components: [{ type: 'textfield', key: 'name', label: 'Stale' }] })
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      // Let the design start to load, then invalidate its input before it finishes.
+      await Promise.resolve()
+      input.value = '{'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    await expect(host.getByTestId('builder-json-error')).toBeVisible()
+    await expect(editor).toHaveValue('{')
+    await host.getByTestId('builder-mode-design').click()
+    await expect(host.locator('.formarea label')).toHaveText('Accepted')
+    await host.getByTestId('builder-mode-preview').click()
+    await expect(host.locator('.formio-renderer-host label')).toHaveText('Accepted')
+    await host.getByTestId('builder-preview-mobile').click()
+    await expect(host.getByTestId('builder-preview-pane')).toHaveClass(/--mobile/)
+    await host.getByTestId('builder-mode-json').click()
+    await expect(editor).toHaveValue(JSON.stringify(accepted, null, 2))
+    await expect(model).toHaveText(JSON.stringify(accepted))
+    await expect(model).toHaveAttribute('data-updates', '1')
+  })
+
+  test('search opens collapsed matches, restores their state and hides empty groups', async ({ page }) => {
+    const host = page.locator('#Alpha')
+    const search = host.getByTestId('builder-palette-search')
+    const panels = host.locator('.form-builder-panel:visible')
+    const date = host.locator('.formcomponent').filter({ hasText: 'Date / Time' })
+    await expect(panels).toHaveCount(2)
+    await expect(date).toBeHidden()
+    await search.fill('date')
+    await expect(date).toBeVisible()
+    await expect(panels).toHaveCount(1)
+    await expect(page.locator('#Beta .form-builder-panel:visible')).toHaveCount(2)
+    await search.clear()
+    await expect(date).toBeHidden()
+    await expect(panels).toHaveCount(2)
+    await expect(panels.filter({ hasText: 'No Matches Found' })).toHaveCount(0)
+  })
+})

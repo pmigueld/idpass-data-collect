@@ -21,7 +21,7 @@
  * Tests for POST /api/apps — atomicity / error semantics around external-sync.
  *
  * Regression for the "500 on save, but the program is there on refresh" bug:
- * the handler persisted the config (`saveConfig`) and only THEN ran
+ * the handler persisted the config (`updateConfig`) and only THEN ran
  * `createAppInstance`, whose `ExternalSyncManager.initialize()` throws when the
  * adapter config is invalid (e.g. the `mock` adapter without clientId/
  * clientSecret). The write had already committed, so the client got a 500 for
@@ -83,8 +83,9 @@ function buildMockStores() {
       return found;
     }),
     getConfigByArtifactId: jest.fn(),
-    saveConfig: jest.fn().mockImplementation(async (c: AppConfig) => {
-      saved.push({ ...c });
+    saveConfig: jest.fn(),
+    updateConfig: jest.fn().mockImplementation(async (id: string, update: Parameters<AppConfigStore["updateConfig"]>[1]) => {
+      saved.push({ ...update(saved.find((c) => c.id === id) ?? null) });
     }),
     archiveConfig: jest.fn(),
     restoreConfig: jest.fn(),
@@ -131,7 +132,7 @@ describe("POST /api/apps — external-sync error semantics", () => {
     });
 
     expect(res.status).toBe(400);
-    expect(appConfigStore.saveConfig).not.toHaveBeenCalled();
+    expect(appConfigStore.updateConfig).not.toHaveBeenCalled();
     expect(appInstanceStore.createAppInstance).not.toHaveBeenCalled();
     expect(saved).toHaveLength(0);
   });
@@ -152,7 +153,7 @@ describe("POST /api/apps — external-sync error semantics", () => {
     expect(res.body.status).toBe("success");
     expect(Array.isArray(res.body.warnings)).toBe(true);
     expect(res.body.warnings.length).toBeGreaterThan(0);
-    expect(appConfigStore.saveConfig).toHaveBeenCalledTimes(1);
+    expect(appConfigStore.updateConfig).toHaveBeenCalledTimes(1);
     expect(saved).toHaveLength(1);
   });
 
@@ -165,7 +166,7 @@ describe("POST /api/apps — external-sync error semantics", () => {
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("success");
     expect(res.body.warnings ?? []).toHaveLength(0);
-    expect(appConfigStore.saveConfig).toHaveBeenCalledTimes(1);
+    expect(appConfigStore.updateConfig).toHaveBeenCalledTimes(1);
     expect(appInstanceStore.createAppInstance).toHaveBeenCalledTimes(1);
     expect(saved).toHaveLength(1);
   });

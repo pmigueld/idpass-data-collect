@@ -31,9 +31,16 @@ export type FormioBuilderEvent =
   | 'removeComponent'
 
 export interface FormioBuilderInstance {
-  schema: { components: unknown[]; [key: string]: unknown }
-  setForm(schema: object): Promise<void>
-  on(event: FormioBuilderEvent, handler: () => void): void
+  schema: { components: { key?: string }[]; [key: string]: unknown }
+  /** The live definition, with every Form.io default filled in. `schema` is the compact version. */
+  form: { components: { key?: string }[] }
+  /** The open component settings dialog. It is attached to the page, not to the builder. */
+  dialog?: { close(): void } | null
+  /** The component being moved with the keyboard. */
+  selectedComponent?: { element?: HTMLElement } | null
+  stopMoving(component: object): void
+  updateComponentPlacement(up: boolean): void
+  on(event: FormioBuilderEvent, handler: (event: unknown) => void): void
   destroy(): Promise<void> | void
 }
 
@@ -42,4 +49,63 @@ export interface FormioBuilderInstance {
 // `Promise<any>`, so we cast at the call site (see FormioRenderer.vue).
 export interface FormioFormInstance {
   destroy(): Promise<void> | void
+}
+
+export interface FormioOptionItem {
+  label: string
+  value: string
+}
+
+export type FormioOptionSource = () => FormioOptionItem[]
+
+export type FormioBuilderComponentConfig = boolean | Record<string, unknown>
+
+export interface FormioBuilderGroupConfig {
+  title?: string
+  weight?: number
+  default?: boolean
+  components?: Record<string, FormioBuilderComponentConfig>
+  [key: string]: unknown
+}
+
+export interface FormioPaletteConfig {
+  includeGroups?: string[]
+  excludeGroups?: string[]
+  includeComponents?: string[]
+  excludeComponents?: string[]
+  customGroups?: Record<string, FormioBuilderGroupConfig>
+}
+
+export interface FormioCustomValidator {
+  message: string
+  check: (value: unknown, setting: unknown, component: unknown) => boolean
+}
+
+export interface EditFormTabContext {
+  componentType: string
+  getOptions: (sourceKey: string) => FormioOptionItem[]
+}
+
+export interface EditFormTabSchema {
+  key: string
+  label: string
+  weight?: number
+  components: Array<Record<string, unknown>>
+  [key: string]: unknown
+}
+
+export interface EditFormTabSpec {
+  key: string
+  label: string
+  weight?: number
+  targetTypes?: string[] | '*'
+  excludeTypes?: string[]
+  build: (context: EditFormTabContext) => EditFormTabSchema
+}
+
+export interface FormioBuilderExtensionConfig {
+  palette?: FormioPaletteConfig
+  validators?: Record<string, FormioCustomValidator>
+  optionSources?: Record<string, FormioOptionSource>
+  editFormTabs?: EditFormTabSpec[]
 }

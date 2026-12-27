@@ -63,6 +63,8 @@ interface EntityForm {
   entityType?: "group" | "individual" | "record"; // Storage type for this entity
   nameField?: string;                         // Form field key used as entity display name
   formio: object;                             // Form.io configuration object
+  version?: string;                           // Version of this definition (managed for you)
+  formHash?: string;                          // Hash of this definition (computed by the server)
 }
 ```
 
@@ -79,6 +81,18 @@ interface EntityForm {
 - **`nameField`**: Optional field that specifies which form field key should be used as the entity's display name. For example, if your form has a field with `key: "fullName"`, setting `nameField: "fullName"` will display "John Smith" instead of the entity's GUID. Falls back to the `name` key if not set, and to the entity GUID if neither exists. Can be configured in the admin wizard via the "Display Name Field" dropdown.
 
 - **`formio`**: The complete Form.io configuration object that defines the form's fields, validation rules, and behavior.
+
+- **`version`** and **`formHash`**: Identify this exact definition. See [Form Versions](#form-versions).
+
+## Form Versions
+
+Every form has a version such as `1.0.1+a1b2c3d4`: a semantic version followed by the first characters of the form's hash. The hash covers `formio`, `entityType`, `dependsOn` and `nameField`, so changing any of them needs a new version. Forms saved without a version count as `1.0.0`.
+
+- **Editing in the admin interface** bumps the version for you. Choose a patch, minor or major bump before saving.
+- **Updating through the API** (`PUT /api/apps/{id}`) is rejected if a changed form keeps its version, or takes a version that already belongs to a different definition.
+- **Uploading a config file over an existing program** gives changed forms the next version that no other definition has. The upload is rejected if there is none, or if that version would be longer than 128 characters. Give the form a version yourself in that case.
+
+Replaced and removed forms move to `entityFormHistory` in the program config, which is part of what devices download. Each entity records the version it was last captured with, and the web and mobile apps show and edit it with that version. When a newer version is active, the user can choose to upgrade the entity to it.
 
 ## Hierarchical Data Relationships
 

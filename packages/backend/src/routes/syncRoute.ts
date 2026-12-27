@@ -39,6 +39,7 @@ import { AppInstanceStore, Role } from "../types";
 import { createLogger } from "../utils/logger";
 import { processTransactionalBatch } from "../utils/transactionalEdm";
 import { stripServerManagedEventFields } from "../utils/eventSanitize";
+import { FORM_VERSION_MAX_LENGTH } from "../utils/entityFormVersions";
 import { createIpRateLimiter, RATE_LIMITS } from "../middlewares/rateLimit";
 import { SyncEventStore } from "../stores/SyncEventStore";
 import { SyncJobRegistry } from "../stores/SyncJobRegistry";
@@ -107,6 +108,8 @@ const SyncPushPayloadSchema = z.object({
     userId: z.string(),
     syncLevel: z.number(),
     schemaVersion: z.number().optional(),
+    // Null and "" mean "no version": the entity then keeps the version it already has.
+    formVersion: z.string().max(FORM_VERSION_MAX_LENGTH).nullish().transform((version) => version || undefined),
   })),
   configId: z.string().optional(),
 });
@@ -448,6 +451,9 @@ export function createSyncRouter(
       const allEvents: FormSubmission[] = sorted.map((event) =>
         stripServerManagedEventFields({ ...event, syncLevel: 1 }),
       );
+      if (allEvents.some((event, index) => event.data !== sorted[index].data && !Object.keys(event.data).length)) {
+        return res.status(400).json({ status: "error", message: "Form submission has no data" });
+      }
 
       // ---------------------------------------------------------------
       // Per-event scope validation (Phase 3)

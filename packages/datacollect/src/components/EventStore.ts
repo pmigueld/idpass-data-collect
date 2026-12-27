@@ -45,6 +45,15 @@ const HASH_V2_PREFIX = "v2:";
 const HASH_V3_PREFIX = "v3:";
 
 /**
+ * Version prefix for hash anchors that also cover `formVersion`. A client from before form versions
+ * stores the field with the events it pulls but leaves it out of the hash, so a v3 anchor has to be
+ * checked without it.
+ *
+ * @private
+ */
+const HASH_V4_PREFIX = "v4:";
+
+/**
  * Computes a SHA256 hash of the given data string.
  *
  * @private
@@ -119,7 +128,21 @@ function normalizeEventForHash(event: FormSubmission): FormSubmission {
   if (event.schemaVersion !== undefined) {
     normalized.schemaVersion = event.schemaVersion;
   }
+  // Only present when set, so events saved without a form version keep their hash.
+  if (event.formVersion) {
+    normalized.formVersion = event.formVersion;
+  }
   return normalized;
+}
+
+/** Computes the hash of the chain link that follows `previousHash`. */
+function nextHash(previousHash: string, event: FormSubmission): string {
+  return sha256(previousHash + deterministicStringify(normalizeEventForHash(event)));
+}
+
+/** Computes the latest hash of a chain of events, or an empty string when there are none. */
+function hashChain(events: FormSubmission[]): string {
+  return events.reduce(nextHash, "");
 }
 
 /**
@@ -228,61 +251,49 @@ export class EventStoreImpl implements EventStore {
     // Only flag tampering when there are actual events and both hashes are
     // non-empty — an empty store or a first-run store will have no anchor yet.
     const rawAnchor = await this.storageAdapter.getPersistedHashAnchor();
-    await this.rebuildHashChain();
+    const events = await this.storageAdapter.getEvents();
+    this.latestHash = hashChain(events);
+    if (this.latestHash === "") return;
 
-    if (rawAnchor !== null && rawAnchor !== "" && this.latestHash !== "") {
-      if (rawAnchor.startsWith(HASH_V3_PREFIX)) {
-        // v3 algorithm — strict tamper check (excludes mutable syncLevel)
-        const persistedHash = rawAnchor.slice(HASH_V3_PREFIX.length);
-        if (persistedHash !== this.latestHash) {
-          // Workaround: tamper check trips on benign
-          // drift (suspected timestamp µs precision rounding across pg/JS or
-          // event reordering on REMOTE applies). Throwing here bricks sync —
-          // every /api/sync/push returns 422 and the mobile cannot reconcile
-          // anything. Downgrade to a warn + auto-reanchor so the chain
-          // self-heals; revisit once the root cause is confirmed.
-          log.warn(
-            { persistedHash, recomputedHash: this.latestHash },
-            "Hash chain anchor mismatch — auto-re-anchoring",
-          );
-        }
-      } else if (rawAnchor.startsWith(HASH_V2_PREFIX)) {
-        // v2 anchor included syncLevel in the hash, which changes during sync
-        // and caused false tamper detection. Migrate to v3 algorithm.
-        log.info("Migrating hash anchor from v2 to v3 algorithm (excludes mutable syncLevel)");
-      } else {
-        // Legacy anchor (no version prefix) — the old algorithm used non-deterministic
-        // JSON.stringify which breaks on PostgreSQL JSONB key reordering. Migrate
-        // gracefully by re-persisting with the deterministic algorithm.
-        log.info("Migrating hash anchor from legacy format to v3 algorithm");
+    if (rawAnchor?.startsWith(HASH_V4_PREFIX)) {
+      // v4 algorithm — strict tamper check
+      const persistedHash = rawAnchor.slice(HASH_V4_PREFIX.length);
+      if (persistedHash !== this.latestHash) {
+        // Workaround: tamper check trips on benign
+        // drift (suspected timestamp µs precision rounding across pg/JS or
+        // event reordering on REMOTE applies). Throwing here bricks sync —
+        // every /api/sync/push returns 422 and the mobile cannot reconcile
+        // anything. Downgrade to a warn + auto-reanchor so the chain
+        // self-heals; revisit once the root cause is confirmed.
+        log.warn(
+          { persistedHash, recomputedHash: this.latestHash },
+          "Hash chain anchor mismatch — auto-re-anchoring",
+        );
       }
+    } else if (rawAnchor?.startsWith(HASH_V3_PREFIX)) {
+      const persistedHash = rawAnchor.slice(HASH_V3_PREFIX.length);
+      const recomputedHash = hashChain(events.map((event) => ({ ...event, formVersion: undefined })));
+      if (persistedHash !== recomputedHash) {
+        // Not a difference between the algorithms. Moving the anchor to v4 would vouch for a chain
+        // that was never verified, so it stays until an event is saved.
+        log.warn({ persistedHash, recomputedHash }, "Hash chain anchor mismatch — keeping the v3 anchor");
+        return;
+      }
+      log.info("Migrating hash anchor from v3 to v4 algorithm (covers formVersion)");
+    } else if (rawAnchor?.startsWith(HASH_V2_PREFIX)) {
+      // v2 anchor included syncLevel in the hash, which changes during sync
+      // and caused false tamper detection.
+      log.info("Migrating hash anchor from v2 to v4 algorithm (excludes mutable syncLevel)");
+    } else if (rawAnchor) {
+      // Legacy anchor (no version prefix) — the old algorithm used non-deterministic
+      // JSON.stringify which breaks on PostgreSQL JSONB key reordering. Migrate
+      // gracefully by re-persisting with the deterministic algorithm.
+      log.info("Migrating hash anchor from legacy format to v4 algorithm");
     }
 
     // Persist the current hash anchor with version prefix so future restarts
-    // can detect tampering using the v3 algorithm.
-    if (this.latestHash !== "") {
-      await this.storageAdapter.persistHashAnchor(HASH_V3_PREFIX + this.latestHash);
-    }
-  }
-
-  /**
-   * Rebuilds the hash chain from all events in storage.
-   * Called on initialization to compute the latest hash.
-   */
-  private async rebuildHashChain(): Promise<void> {
-    const events = await this.storageAdapter.getEvents();
-    let hash = "";
-    for (const event of events) {
-      hash = sha256(hash + deterministicStringify(normalizeEventForHash(event)));
-    }
-    this.latestHash = hash;
-  }
-
-  /**
-   * Computes the next hash in the chain for a given event.
-   */
-  private computeNextHash(event: FormSubmission): string {
-    return sha256(this.latestHash + deterministicStringify(normalizeEventForHash(event)));
+    // can detect tampering using the v4 algorithm.
+    await this.storageAdapter.persistHashAnchor(HASH_V4_PREFIX + this.latestHash);
   }
 
   /**
@@ -306,8 +317,8 @@ export class EventStoreImpl implements EventStore {
           }
           const guids = await this.storageAdapter.saveEvents([formToSave]);
           if (guids.length > 0) {
-            this.latestHash = this.computeNextHash(formToSave);
-            await this.storageAdapter.persistHashAnchor(HASH_V3_PREFIX + this.latestHash);
+            this.latestHash = nextHash(this.latestHash, formToSave);
+            await this.storageAdapter.persistHashAnchor(HASH_V4_PREFIX + this.latestHash);
           }
           resolve(guids[0] ?? formToSave.guid);
         } catch (error) {
@@ -367,12 +378,7 @@ export class EventStoreImpl implements EventStore {
    * @returns `true` if the chain is intact, `false` if tampering is detected.
    */
   async verifyHashChain(): Promise<boolean> {
-    const events = await this.storageAdapter.getEvents();
-    let hash = "";
-    for (const event of events) {
-      hash = sha256(hash + deterministicStringify(normalizeEventForHash(event)));
-    }
-    return hash === this.latestHash;
+    return hashChain(await this.storageAdapter.getEvents()) === this.latestHash;
   }
 
   /**
@@ -413,7 +419,7 @@ export class EventStoreImpl implements EventStore {
    *
    * Note: Purge does NOT extend the hash chain. It is a local data-
    * minimization operation, so the chain anchor is intentionally not updated;
-   * a subsequent rebuildHashChain on the next initialize would recompute
+   * the hash chain computed on the next initialize would recompute
    * from remaining events if needed.
    *
    * @param entityGuid The entity guid whose events should be removed.

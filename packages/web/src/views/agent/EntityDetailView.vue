@@ -23,6 +23,7 @@ import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { useTenantStore } from "@/stores/tenant";
 import { getEntity, getEntityEvents, getEntityMembers, type EntityRecord, type EventRecord } from "@/api/entities";
+import { resolveEntityForm } from "@idpass/data-collect-core";
 import LoadingState from "@/components/LoadingState.vue";
 import EntityCard from "@/components/EntityCard.vue";
 
@@ -42,10 +43,30 @@ const membersError = ref<string | null>(null);
 const tenantId = route.params.tenantId as string;
 const guid = route.params.guid as string;
 
-// Find the form that created this entity by matching entityName
+// Find the form that created this entity by matching entityName + formVersion
 const entityForm = computed(() => {
   if (!entity.value?.entityName || !tenantStore.currentConfig?.entityForms) return null;
-  return tenantStore.currentConfig.entityForms.find((f) => f.name === entity.value!.entityName) ?? null;
+  return (
+    resolveEntityForm(
+      tenantStore.currentConfig.entityForms,
+      tenantStore.currentConfig.entityFormHistory,
+      entity.value.entityName,
+      entity.value.formVersion,
+    ) ?? null
+  );
+});
+
+const activeFormVersion = computed(() => {
+  if (!entity.value?.entityName || !tenantStore.currentConfig?.entityForms) return undefined;
+  return tenantStore.currentConfig.entityForms.find((f) => f.name === entity.value!.entityName)?.version;
+});
+
+const isDifferentFormVersion = computed(() => {
+  return Boolean(
+    entity.value?.formVersion &&
+      activeFormVersion.value &&
+      entity.value.formVersion !== activeFormVersion.value,
+  );
 });
 
 // Derive available actions: child forms that depend on this entity's form
@@ -156,7 +177,19 @@ function viewMember(memberGuid: string) {
       <!-- Profile data -->
       <v-card v-if="entity" class="mb-4">
         <v-card-title>{{ entity.name || entity.entityName || entity.guid }}</v-card-title>
-        <v-card-subtitle>{{ entity.entityName || entity.type }} &middot; {{ entity.guid.substring(0, 8) }}</v-card-subtitle>
+        <v-card-subtitle>
+          {{ entity.entityName || entity.type }} &middot; {{ entity.guid.substring(0, 8) }}
+          <v-chip
+            v-if="isDifferentFormVersion"
+            size="x-small"
+            color="warning"
+            variant="tonal"
+            class="ml-2"
+            data-testid="different-form-version-badge"
+          >
+            Different form version: v{{ entity.formVersion }}
+          </v-chip>
+        </v-card-subtitle>
         <v-card-text>
           <v-table density="compact">
             <tbody>

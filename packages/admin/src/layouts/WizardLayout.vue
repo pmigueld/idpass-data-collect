@@ -227,7 +227,9 @@ const isFormDesignerOpen = computed(() => route.name === 'wizard-form-design')
 const designerActions = reactive<{
   save: (() => void) | null
   cancel: (() => void) | null
-}>({ save: null, cancel: null })
+  /** The design is still loading and cannot be saved yet. */
+  busy: boolean
+}>({ save: null, cancel: null, busy: false })
 
 provide('designerActions', designerActions)
 
@@ -291,6 +293,7 @@ const dismissedSmallScreenNotice = ref(false)
             color="primary"
             size="small"
             prepend-icon="mdi-content-save"
+            :disabled="designerActions.busy"
             @click="designerActions.save?.()"
           >
             Save Form Design

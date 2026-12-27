@@ -24,7 +24,7 @@ export type TenantAppData = Config
 
 export const TenantAppSchema: RxJsonSchema<TenantAppData> = {
   title: 'TenantApp',
-  version: 3,
+  version: 4,
   type: 'object',
   primaryKey: 'name',
   properties: {
@@ -34,6 +34,7 @@ export const TenantAppSchema: RxJsonSchema<TenantAppData> = {
     version: { type: 'string' },
     url: { type: 'string', format: 'url' },
     entityForms: { type: 'array' },
+    entityFormHistory: { type: 'array', default: [] },
     entityData: { type: 'array' },
     syncServerUrl: { type: 'string', format: 'url' },
     externalSync: { type: 'object', default: {} },

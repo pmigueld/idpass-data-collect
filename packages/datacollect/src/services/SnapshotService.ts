@@ -418,6 +418,7 @@ export class SnapshotService {
         timestamp: event.timestamp ? new Date(event.timestamp).toISOString() : "",
         userId: event.userId || "",
         syncLevel: event.syncLevel ?? SyncLevel.LOCAL,
+        ...(event.formVersion ? { formVersion: event.formVersion } : {}),
       };
 
       try {

@@ -150,6 +150,34 @@ test.describe('Navigation', () => {
     }
   })
 
+  test('returns to detail after saving a versioned individual without a leave prompt', async ({ page }) => {
+    const version = '1.0.0+abcd1234'
+    await loginAndNavigateToApp(page, {
+      ...FORM_CONFIG,
+      entityForms: [{ ...FORM_CONFIG.entityForms[0], entityType: 'individual', version }],
+    })
+    await createPerson(page, 'Ana')
+    const detailUrl = page.url()
+    const prompts: string[] = []
+    page.on('dialog', async (dialog) => {
+      prompts.push(dialog.message())
+      await dialog.accept()
+    })
+    await page.getByRole('button', { name: 'Edit' }).click()
+    await expect(page.locator('.v-app-bar-title')).toHaveText('Edit Person')
+    await expect(nameField(page)).toHaveValue('Ana')
+    await nameField(page).fill('Ana Reyes')
+    await page.locator('button[type="submit"]').click()
+    await page.waitForURL(detailUrl)
+    await expect(page.locator('.v-app-bar-title')).toHaveText('Ana Reyes')
+    expect(prompts).toEqual([])
+    for (const action of ['Create Individual', 'Update Individual']) {
+      const panel = page.locator('.v-expansion-panel').filter({ hasText: action })
+      await panel.locator('.v-expansion-panel-title').click()
+      await expect(panel.locator('pre').last()).toContainText(`"formVersion": "${version}"`)
+    }
+  })
+
   test('ends an expired session without leaving the program opened since', async ({ page }) => {
     const [first, second] = ['first', 'second'].map((id) => ({ ...TEST_TENANT_CONFIG, id, name: `Program ${id}` }))
     const signIn = async (id: string) => {

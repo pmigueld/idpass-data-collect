@@ -319,7 +319,12 @@ async function initializeDatabase(): Promise<RxDatabase> {
             // operator wires trust anchors + templates via PATCH /:id/inji.
             oldDoc.inji = { enabled: false, trustedIssuers: [], credentialTemplates: [] }
             return oldDoc
-          }
+          },
+          4: (oldDoc: Record<string, unknown>) => ({
+            // v3 → v4: introduce entityFormHistory array for multi-version form retention.
+            ...oldDoc,
+            entityFormHistory: oldDoc.entityFormHistory ?? []
+          })
         }
       }
     })

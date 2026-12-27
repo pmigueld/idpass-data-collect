@@ -18,60 +18,57 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
+import { Formio } from '@formio/js'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createVuetify } from 'vuetify'
 import fixture from '@/test/fixtures/formio-roundtrip-sample.json'
 import FormioBuilder from '../FormioBuilder.vue'
 
-const vuetify = createVuetify()
+vi.mock('@/formio/loadBuilderAssets', () => ({ loadBuilderAssets: () => {} }))
 
-type Handler = () => void
-const handlers = new Map<string, Handler[]>()
-
-const builderInstance = {
-  schema: { ...fixture } as object,
-  setForm: vi.fn(async (s: object) => {
-    builderInstance.schema = JSON.parse(JSON.stringify(s))
-  }),
-  on: vi.fn((event: string, handler: Handler) => {
-    const list = handlers.get(event) ?? []
-    list.push(handler)
-    handlers.set(event, list)
-  }),
-  destroy: vi.fn(),
-}
-
-vi.mock('@formio/js', () => ({
-  Formio: {
-    builder: vi.fn(async (_el: HTMLElement, initial: object) => {
-      builderInstance.schema = JSON.parse(JSON.stringify(initial))
-      return builderInstance
-    }),
-  },
-}))
-
-vi.mock('@/formio/loadBuilderAssets', () => ({
-  loadBuilderAssets: vi.fn(),
-}))
-
-// See FormioBuilder.spec.ts: registration needs the real Formio.Components
-// registry (absent from the @formio/js mock); stub it for the lifecycle tests.
-vi.mock('@/formio/builderComponents', () => ({
-  registerBuilderComponents: vi.fn(),
-  setCredentialTemplates: vi.fn(),
-}))
-
-describe('FormioBuilder schema round-trip', () => {
-  it('emits the input schema unchanged when no edits occur', async () => {
+describe('FormioBuilder schema round-trip with the installed Form.io runtime', () => {
+  it('publishes nothing on mount and only the edited field after a settings save', async () => {
+    // jsdom loads no scripts, so let the date picker fail instead of waiting for it.
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(Formio, 'requireLibrary').mockImplementation(async (name: string) => {
+      if (name === 'flatpickr') throw new Error('No scripts in jsdom')
+    })
+    const builderSpy = vi.spyOn(Formio, 'builder')
     const wrapper = mount(FormioBuilder, {
-      props: { modelValue: JSON.parse(JSON.stringify(fixture)) },
-      global: { plugins: [vuetify] },
+      attachTo: document.body,
+      props: { modelValue: structuredClone(fixture) },
+    })
+    await vi.waitFor(() => expect(wrapper.emitted('update:busy')!.at(-1)).toEqual([false]), {
+      timeout: 10_000,
+    })
+    // Form.io emits its own change events on a timer after rendering.
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+
+    const builder = await builderSpy.mock.results[0].value
+    await wrapper.get('.formarea [ref="editComponent"]').trigger('click')
+    await vi.waitFor(() => expect(builder.editForm.data.key).toBe('firstName'), { timeout: 10_000 })
+    builder.editForm.getComponent('label').setValue('Given name')
+    document.querySelector<HTMLElement>('.formio-dialog [ref="saveButton"]')!.click()
+    await vi.waitFor(() => expect(wrapper.emitted('update:modelValue')).toHaveLength(1), {
+      timeout: 10_000,
     })
     await flushPromises()
-    handlers.get('change')?.forEach((h) => h())
-    await flushPromises()
-    const emitted = wrapper.emitted('update:modelValue')
-    expect(emitted).toBeTruthy()
-    expect(emitted![emitted!.length - 1][0]).toEqual(fixture)
-  })
+
+    const [published] = wrapper.emitted('update:modelValue')![0] as [typeof fixture]
+    expect(published.display).toBe('form')
+    expect(published.components).toHaveLength(fixture.components.length)
+    published.components.forEach((component, index) => {
+      const original = fixture.components[index]
+      const { type, key, label, validate, data } = component
+      expect({ type, key, label, validate: { ...validate }, values: data?.values }).toEqual({
+        type: original.type,
+        key: original.key,
+        label: index === 0 ? 'Given name' : (original.label ?? label),
+        validate: { ...validate, ...original.validate },
+        values: original.data?.values,
+      })
+    })
+    wrapper.unmount()
+    vi.restoreAllMocks()
+  }, 30_000)
 })

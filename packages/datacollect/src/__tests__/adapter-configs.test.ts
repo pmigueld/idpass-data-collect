@@ -184,11 +184,22 @@ describe("adapter-configs", () => {
       expect(schemeField?.default).toBe("urn:mock:vocab:id-type");
     });
 
-    it("has optional identifierType with default", () => {
-      const typeField = MockRegistryAdapterConfig.fields.find((f) => f.name === "identifierType");
+    it("has optional dcIdentifierType with default", () => {
+      const typeField = MockRegistryAdapterConfig.fields.find((f) => f.name === "dcIdentifierType");
       expect(typeField).toBeDefined();
       expect(typeField?.required).toBe(false);
-      expect(typeField?.default).toBe("system_id");
+      expect(typeField?.default).toBe("dc_guid");
+    });
+
+    it("offers JSON-LD responses, off by default", () => {
+      const jsonLdField = MockRegistryAdapterConfig.fields.find((f) => f.name === "useJsonLd");
+      expect(jsonLdField?.required).toBe(false);
+      expect(jsonLdField?.default).toBe("false");
+      expect(jsonLdField?.options?.map((option) => option.value)).toEqual(["true", "false"]);
+    });
+
+    it("does not offer the identifier type that is reserved for the registry", () => {
+      expect(MockRegistryAdapterConfig.fields.map((f) => f.name)).not.toContain("identifierType");
     });
   });
 });

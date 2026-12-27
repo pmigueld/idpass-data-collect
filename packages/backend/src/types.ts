@@ -80,10 +80,18 @@ export interface EntityForm {
   id: string;
   name: string;
   title: string;
+  version?: string;
+  formHash?: string;
   dependsOn?: string;
   entityType?: "group" | "individual" | "record";
   nameField?: string;
   formio: object;
+}
+
+export interface EntityFormHistoryEntry extends EntityForm {
+  version: string;
+  formHash: string;
+  archivedAt?: string;
 }
 
 export interface EntityDataItem {
@@ -209,6 +217,7 @@ export interface AppConfig {
   version?: string;
   url?: string;
   entityForms?: EntityForm[];
+  entityFormHistory?: EntityFormHistoryEntry[];
   entityData?: EntityData[];
   externalSync?: ExternalSyncConfig;
   authConfigs?: AuthConfig[];
@@ -245,7 +254,15 @@ export interface AppConfigStore {
   getConfigs(includeArchived?: boolean): Promise<AppConfig[]>;
   getConfig(id: string): Promise<AppConfig>;
   getConfigByArtifactId(artifactId: string): Promise<AppConfig>;
+  /** Writes the config as given. To change a config based on what is stored, use `updateConfig`. */
   saveConfig(config: AppConfig): Promise<void>;
+  /**
+   * Replaces the config stored under `id` with what `update` returns for it. The read and the write
+   * are one step: an overlapping update of the same id waits, then sees this one. `update` gets null
+   * for an unused id, and nothing is written when it throws. It runs while the id is locked, so it
+   * is synchronous: do slow work before or after.
+   */
+  updateConfig(id: string, update: (stored: AppConfig | null) => AppConfig): Promise<void>;
   archiveConfig(id: string): Promise<void>;
   restoreConfig(id: string): Promise<void>;
   deleteConfig(id: string): Promise<void>;

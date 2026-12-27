@@ -22,6 +22,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProgramDraftStore } from '@/stores/programDraft'
 import { useSnackBarStore } from '@/stores/snackBar'
+import { apiErrorMessage } from '@/utils/apiErrorMessage'
 
 const router = useRouter()
 const draftStore = useProgramDraftStore()
@@ -79,6 +80,14 @@ const authTypeLabel = (type: string) => {
   return typeMap[type] || type || 'Unknown'
 }
 
+const canSave = computed(
+  () =>
+    allValid.value &&
+    draftStore.storedProgramStatus === 'checked' &&
+    !draftStore.conflict &&
+    draftStore.nextProgramVersion !== null,
+)
+
 const goToStep = (step: string) => {
   router.push({ name: `wizard-${step}` })
 }
@@ -112,12 +121,15 @@ const doSubmit = async () => {
     const success = await draftStore.submit()
     if (success) {
       const action = draftStore.mode === 'edit' ? 'updated' : 'created'
-      snackBarStore.showSnackbar(`Collection program ${action} successfully`, 'success')
+      snackBarStore.showProgramSaved(`Collection program ${action} successfully`, draftStore.saveWarnings)
       router.push('/')
+    } else {
+      // The step shows what to do about it.
+      snackBarStore.showSnackbar('Not saved yet. Check the message above the button.', 'warning')
     }
   } catch (error) {
     console.error('Error submitting program:', error)
-    snackBarStore.showSnackbar('Failed to save collection program', 'error')
+    snackBarStore.showSnackbar(apiErrorMessage(error, 'Failed to save collection program'), 'error', 10000)
   }
 }
 </script>
@@ -204,6 +216,35 @@ const doSubmit = async () => {
             No entity forms configured
           </div>
           <div v-else class="entity-forms-summary">
+            <v-alert
+              v-if="draftStore.changedFormVersions.length > 0"
+              type="info"
+              variant="tonal"
+              density="compact"
+              class="mb-3"
+            >
+              <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                <div>
+                  <strong>Form version bump:</strong>
+                  <span
+                    v-for="change in draftStore.changedFormVersions"
+                    :key="change.name"
+                    class="ml-2"
+                  >
+                    {{ change.title }}: {{ change.oldVersion }} &rarr; {{ change.newVersion }}
+                  </span>
+                </div>
+                <v-select
+                  v-model="draftStore.versionBumpLevel"
+                  :items="['patch', 'minor', 'major']"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                  style="max-width: 110px"
+                  aria-label="Version bump level"
+                />
+              </div>
+            </v-alert>
             <div
               v-for="(form, index) in draftStore.draft.entityForms"
               :key="index"
@@ -215,13 +256,18 @@ const doSubmit = async () => {
                   depends on {{ form.dependsOn }}
                 </span>
               </div>
-              <v-chip
-                :color="form.formio ? 'success' : 'warning'"
-                size="x-small"
-                variant="flat"
-              >
-                {{ form.formio ? 'Configured' : 'No form' }}
-              </v-chip>
+              <div class="d-flex align-center gap-2">
+                <v-chip v-if="form.version" size="x-small" variant="tonal" color="primary">
+                  v{{ form.version }}
+                </v-chip>
+                <v-chip
+                  :color="form.formio ? 'success' : 'warning'"
+                  size="x-small"
+                  variant="flat"
+                >
+                  {{ form.formio ? 'Configured' : 'No form' }}
+                </v-chip>
+              </div>
             </div>
           </div>
         </div>
@@ -401,11 +447,68 @@ const doSubmit = async () => {
         Please complete all required fields before submitting.
       </v-alert>
 
+      <v-alert
+        v-if="draftStore.storedProgramStatus === 'failed'"
+        type="error"
+        variant="tonal"
+        density="compact"
+        class="mb-4"
+        data-testid="stored-program-failed"
+      >
+        <p class="mb-2">
+          The saved program could not be loaded, so your draft can't be compared with it yet. Your draft is safe.
+        </p>
+        <v-btn size="small" variant="outlined" @click="draftStore.checkStoredProgram()">Try again</v-btn>
+      </v-alert>
+
+      <v-alert
+        v-if="draftStore.conflict"
+        type="warning"
+        variant="tonal"
+        density="compact"
+        class="mb-4 text-left"
+        data-testid="stored-program-conflict"
+      >
+        <p class="mb-2">
+          <template v-if="draftStore.conflict.changedSinceDraft">
+            The saved program has changed since you started this draft.
+          </template>
+          <template v-else>
+            This draft was started before the last system update, so we can't tell whether the saved
+            program has changed since then.
+          </template>
+          Your draft would replace these parts of it:
+        </p>
+        <ul class="ml-4 mb-2">
+          <li v-for="part in draftStore.conflict.differences" :key="part">{{ part }}</li>
+        </ul>
+        <v-btn size="small" variant="outlined" @click="draftStore.acceptConflict()">
+          Replace them with my draft
+        </v-btn>
+      </v-alert>
+
+      <v-alert
+        v-if="draftStore.nextProgramVersion === null"
+        type="warning"
+        variant="tonal"
+        density="compact"
+        class="mb-4"
+        data-testid="program-version-needed"
+      >
+        <p class="mb-2">
+          The forms changed, so devices need a program version higher than
+          {{ draftStore.storedProgramVersion }}. "{{ draftStore.draft.version }}" can't be raised to one
+          automatically.
+        </p>
+        <v-btn size="small" variant="outlined" @click="goToStep('general')">Change version</v-btn>
+      </v-alert>
+
       <v-btn
         color="primary"
         size="x-large"
-        :loading="isSubmitting"
-        :disabled="!allValid || isSubmitting"
+        :loading="isSubmitting || draftStore.storedProgramStatus === 'checking'"
+        :disabled="!canSave || isSubmitting"
+        data-testid="save-program"
         @click="submitProgram"
       >
         <v-icon start icon="mdi-check" />

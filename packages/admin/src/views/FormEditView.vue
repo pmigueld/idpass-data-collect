@@ -23,6 +23,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { getApp, updateApp, type InjiConfig } from '@/api'
 import { useSnackBarStore } from '@/stores/snackBar'
 import FormioBuilder from '@/components/FormioBuilder.vue'
+import { nextProgramVersion as programVersionAfter } from '@/utils/programVersion'
+import { ensureSubmitButton } from '@/formio/submitButton'
+import {
+  bumpFormVersion,
+  computeFormHash,
+  isNewerProgramVersion,
+  type VersionBumpLevel,
+} from '@idpass/data-collect-core'
 
 // Standalone single-form editor (#17). Opens the Form.io designer for ONE
 // form reached directly from the program detail page — no wizard, no draft
@@ -45,6 +53,7 @@ interface EntityForm {
 interface AppConfig {
   id: string
   name: string
+  version?: string
   entityForms?: EntityForm[]
   inji?: InjiConfig | null
   [key: string]: unknown
@@ -59,13 +68,63 @@ const formIndex = computed(() => Number.parseInt(route.params.formIndex as strin
 
 const config = ref<AppConfig | null>(null)
 const schema = ref<object>({})
+const baselineHash = ref<string>('')
+const bumpLevel = ref<VersionBumpLevel>('patch')
+/** Only asked for when the program version can't be bumped. */
+const enteredProgramVersion = ref('')
 const isLoading = ref(true)
 const isSaving = ref(false)
+/** The latest design is still loading, so `schema` may be out of date. */
+const isBuilderBusy = ref(false)
 const error = ref<string | null>(null)
 
 const currentForm = computed<EntityForm | null>(() => {
   if (!config.value?.entityForms) return null
   return config.value.entityForms[formIndex.value] ?? null
+})
+
+const hashOf = (formio: object) => {
+  if (!currentForm.value) return ''
+  return computeFormHash({
+    formio,
+    entityType: currentForm.value.entityType,
+    dependsOn: currentForm.value.dependsOn,
+    nameField: currentForm.value.nameField,
+  })
+}
+
+const publishedSchema = computed(() =>
+  hashOf(schema.value) === baselineHash.value ? schema.value : ensureSubmitButton(schema.value),
+)
+
+const currentHash = computed(() => hashOf(publishedSchema.value))
+
+const hasSchemaChanged = computed(() => {
+  return Boolean(baselineHash.value && currentHash.value && currentHash.value !== baselineHash.value)
+})
+
+/** Forms saved before versioning count as 1.0.0. */
+const currentFormVersion = computed(() => currentForm.value?.version || '1.0.0')
+
+const nextFormVersion = computed(() => {
+  if (!currentForm.value) return ''
+  if (!hasSchemaChanged.value) {
+    return currentForm.value.version || ''
+  }
+  return bumpFormVersion(currentFormVersion.value, currentHash.value, bumpLevel.value)
+})
+
+const bumpedProgramVersion = computed(() =>
+  hasSchemaChanged.value
+    ? programVersionAfter(config.value?.version ?? '', config.value?.version, bumpLevel.value)
+    : config.value?.version,
+)
+
+/** The program version that saving sends, or null while the user still has to enter a higher one. */
+const nextProgramVersion = computed(() => {
+  if (bumpedProgramVersion.value !== null) return bumpedProgramVersion.value
+  const entered = enteredProgramVersion.value.trim()
+  return isNewerProgramVersion(entered, config.value?.version) ? entered : null
 })
 
 const formTitle = computed(() => currentForm.value?.title || currentForm.value?.name || 'Form')
@@ -85,8 +144,10 @@ onMounted(async () => {
       error.value = 'The requested form could not be found.'
       return
     }
-    const formio = forms[formIndex.value]?.formio
+    const loadedForm = forms[formIndex.value]
+    const formio = loadedForm?.formio
     schema.value = formio ? JSON.parse(JSON.stringify(formio)) : {}
+    baselineHash.value = computeFormHash(loadedForm)
   } catch {
     error.value = 'Failed to load the collection program configuration.'
   } finally {
@@ -95,21 +156,29 @@ onMounted(async () => {
 })
 
 const save = async () => {
-  if (!config.value?.entityForms) return
+  const version = nextProgramVersion.value
+  if (!config.value?.entityForms || version === null || isBuilderBusy.value) return
   isSaving.value = true
   try {
     // Splice the edited schema into just this form, mirroring the wizard's
     // serialization: re-add `id: form.name` and strip the store-only
     // `nameField` when empty so the payload matches AppConfigSchema.
+    const schemaChanged = hasSchemaChanged.value
     const entityForms = config.value.entityForms.map((form, index) => {
       const { nameField, ...rest } = form
-      const formio = index === formIndex.value ? schema.value : form.formio
-      const withId = { ...rest, id: form.name, formio }
+      const isEdited = index === formIndex.value
+      const formio = isEdited ? publishedSchema.value : form.formio
+      const withId: Record<string, unknown> = { ...rest, id: form.name, formio }
+      if (isEdited && schemaChanged) {
+        withId.version = nextFormVersion.value
+        withId.formHash = currentHash.value
+      }
       return nameField ? { ...withId, nameField } : withId
     })
 
     const nextConfig = {
       ...config.value,
+      version,
       entityForms,
     }
 
@@ -139,12 +208,37 @@ const save = async () => {
         <h2 class="text-h6">Edit form: {{ formTitle }}</h2>
       </div>
       <div class="form-edit-view__actions">
+        <template v-if="hasSchemaChanged">
+          <v-chip color="info" size="small" variant="tonal" data-testid="version-bump-preview">
+            {{ currentFormVersion }} &rarr; {{ nextFormVersion }}
+          </v-chip>
+          <v-select
+            v-model="bumpLevel"
+            :items="['patch', 'minor', 'major']"
+            density="compact"
+            variant="outlined"
+            hide-details
+            style="max-width: 110px"
+            aria-label="Version bump level"
+          />
+        </template>
+        <v-text-field
+          v-if="bumpedProgramVersion === null"
+          v-model="enteredProgramVersion"
+          :label="`New program version (now ${config?.version})`"
+          density="compact"
+          variant="outlined"
+          hide-details="auto"
+          style="min-width: 260px"
+          data-testid="program-version"
+          :error-messages="nextProgramVersion === null ? 'Enter a higher version, or devices will not accept the update' : undefined"
+        />
         <v-btn variant="text" :disabled="isSaving" @click="goBack">Cancel</v-btn>
         <v-btn
           color="primary"
           variant="tonal"
           :loading="isSaving"
-          :disabled="isLoading || !!error"
+          :disabled="isLoading || !!error || isBuilderBusy || nextProgramVersion === null"
           @click="save"
         >
           Save
@@ -163,6 +257,7 @@ const save = async () => {
     <div v-else class="form-edit-view__builder">
       <FormioBuilder
         v-model="schema"
+        v-model:busy="isBuilderBusy"
         :credential-templates="config?.inji?.credentialTemplates ?? []"
         class="form-edit-view__builder-host"
       />

@@ -28,7 +28,7 @@ import { usePageTitle } from '@/composables/usePageTitle'
 import { useSyncService } from '@/store/syncService'
 import { v4 as uuidv4 } from 'uuid'
 import type { FormSubmission, EntityDoc } from '@idpass/data-collect-core'
-import { SyncLevel } from '@idpass/data-collect-core'
+import { SyncLevel, resolveEntityForm } from '@idpass/data-collect-core'
 import { extractEntitySummaryFields } from '@/utils/entitySummary'
 
 const route = useRoute()
@@ -224,14 +224,19 @@ onMounted(async () => {
       })
       .exec()
     tenantapp.value = foundDocuments[0]
-    entityForm.value = tenantapp.value.entityForms.find(
-      (entity) => entity.name === route.params.entity
-    )
     const entityData = await store.searchEntities([{ guid: route.params.guid }])
     storedEntityData.value = entityData
 
+    const entityFormVersion = entityData?.[0]?.modified?.formVersion
+    entityForm.value = resolveEntityForm(
+      tenantapp.value.entityForms,
+      tenantapp.value.entityFormHistory,
+      route.params.entity as string,
+      entityFormVersion
+    )
+
     dependentForms.value = tenantapp.value.entityForms.filter(
-      (entity) => entity.dependsOn === entityForm.value.name
+      (entity) => entity.dependsOn === entityForm.value?.name
     )
 
     const allEvents = await store.getAllEvents()
@@ -279,6 +284,16 @@ const summaryFields = computed(() => {
   })
 })
 
+const activeFormVersion = computed(() => {
+  const active = tenantapp.value?.entityForms?.find((f) => f.name === route.params.entity)
+  return active?.version
+})
+
+const isDifferentFormVersion = computed(() => {
+  const entityVer = storedEntityData.value?.[0]?.modified?.formVersion
+  return Boolean(entityVer && activeFormVersion.value && entityVer !== activeFormVersion.value)
+})
+
 const getEntityName = () => {
   if (!storedEntityData.value || storedEntityData.value.length === 0) {
     return entityForm.value?.title || 'Entity'
@@ -303,6 +318,15 @@ const getEntityName = () => {
               </v-chip>
               <v-chip size="x-small" variant="tonal">
                 Version {{ storedEntityData && storedEntityData[0] ? storedEntityData[0].modified.version : '' }}
+              </v-chip>
+              <v-chip
+                v-if="isDifferentFormVersion"
+                size="x-small"
+                color="warning"
+                variant="tonal"
+                data-testid="different-form-version-badge"
+              >
+                Different form version: v{{ storedEntityData[0].modified.formVersion }}
               </v-chip>
               <v-chip
                 v-if="claim169Provenance"

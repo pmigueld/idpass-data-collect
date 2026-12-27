@@ -30,6 +30,7 @@ from mock_server.auth.guards import SessionAuthRedirectError
 from mock_server.config import Settings, get_settings
 from mock_server.controllers.api_clients import ApiClientController
 from mock_server.controllers.auth import AuthController
+from mock_server.controllers.enrollments import EnrollmentController, ProgramController
 from mock_server.controllers.groups import GroupController
 from mock_server.controllers.health import DocsRedirectController, HealthController
 from mock_server.controllers.persons import PersonController
@@ -41,6 +42,7 @@ from mock_server.controllers.ui import (
     PersonsUIController,
 )
 from mock_server.errors import AppError
+from mock_server.jsonld import ContextController
 from mock_server.logging_conf import configure_logging
 
 logger = logging.getLogger(__name__)
@@ -219,9 +221,12 @@ def create_app(settings: Settings | None = None) -> Litestar:
         route_handlers=[
             HealthController,
             DocsRedirectController,
+            ContextController,
             AuthController,
             PersonController,
             GroupController,
+            ProgramController,
+            EnrollmentController,
             ApiClientController,
             LandingController,
             LoginController,

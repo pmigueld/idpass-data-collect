@@ -33,6 +33,7 @@ export interface FormSubmission {
   timestamp: string;
   userId: string;
   syncLevel: number;
+  formVersion?: string;
 }
 
 export function useFormRenderer() {
@@ -45,6 +46,7 @@ export function useFormRenderer() {
     formType: string;
     formData: Record<string, unknown>;
     entityName?: string;
+    formVersion?: string;
   }): Promise<{ success: boolean; submissionGuid?: string; entityGuid?: string }> {
     submitting.value = true;
     submitError.value = null;
@@ -69,6 +71,7 @@ export function useFormRenderer() {
       timestamp: new Date().toISOString(),
       userId,
       syncLevel: SYNC_LEVEL_SYNCED,
+      ...(params.formVersion ? { formVersion: params.formVersion } : {}),
     };
 
     try {
