@@ -94,11 +94,12 @@ vi.mock('@/store/index', () => {
     closeStore: mockCloseStore,
     saveRefreshTokenForReauth: vi.fn().mockResolvedValue(undefined),
     clearRefreshTokenForReauth: vi.fn().mockResolvedValue(undefined),
+    endProgramSession: vi.fn().mockResolvedValue(undefined),
   }
 })
 
 // Import the mocked module to get access to the mocked functions
-import { store as mockStore } from '@/store/index'
+import { store as mockStore, endProgramSession } from '@/store/index'
 
 describe('AuthManager Store', () => {
   let authManagerStore: ReturnType<typeof useAuthManagerStore>
@@ -112,6 +113,7 @@ describe('AuthManager Store', () => {
     // Setup mocks
     mockTenantStore = {
       getTenant: vi.fn(),
+      findTenant: vi.fn(),
     }
     vi.mocked(useTenantStore).mockReturnValue(mockTenantStore as unknown as ReturnType<typeof useTenantStore>)
 
@@ -279,6 +281,7 @@ describe('AuthManager Store', () => {
         },
       }
       mockTenantStore.getTenant.mockResolvedValue(mockTenant)
+      mockTenantStore.findTenant.mockResolvedValue(mockTenant)
       vi.mocked(mockStore.isAuthenticated).mockResolvedValue(true)
       await authManagerStore.initialize('test-app-id')
     })
@@ -299,6 +302,15 @@ describe('AuthManager Store', () => {
       await expect(authManagerStore.logout('test-app-id')).rejects.toThrow('Logout failed')
       
       expect(authManagerStore.error).toBe('Logout failed')
+    })
+
+    it('should keep the open program signed in when ending the session of another', async () => {
+      await authManagerStore.logout('other-app-id')
+
+      expect(endProgramSession).toHaveBeenCalledExactlyOnceWith('other-app-id', [{ type: 'auth0', fields: {} }])
+      expect(vi.mocked(mockStore.logout)).not.toHaveBeenCalled()
+      expect(authManagerStore.isAuthenticated).toBe(true)
+      expect(authManagerStore.appId).toBe('test-app-id')
     })
 
     it('should return early if authManager is null', async () => {

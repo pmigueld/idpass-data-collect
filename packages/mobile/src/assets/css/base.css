@@ -211,6 +211,11 @@ a:hover {
   outline-offset: var(--focus-outline-offset);
 }
 
+/* Touch targets: keep standard/primary buttons at 48px without bloating small or icon buttons */
+.v-btn:not(.v-btn--icon):not(.v-btn--size-small):not(.v-btn--size-x-small) {
+  min-height: var(--touch-target, 48px);
+}
+
 /* Selection */
 ::selection {
   background-color: var(--brand-100);

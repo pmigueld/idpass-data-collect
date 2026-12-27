@@ -25,12 +25,14 @@ import { genderToString, imageFormatToMimeType, mapClaim169ToEntityData } from '
 import { normalizePhotoBytes, photoToDataUrl } from '@/utils/photoUtils'
 import { useDatabase } from '@/database'
 import { initStore } from '@/store'
+import { useSyncService } from '@/store/syncService'
 import { TenantAppData } from '@/schemas/tenantApp.schema'
 import { AuthConfig, SyncLevel } from '@idpass/data-collect-core'
 import { v4 as uuidv4 } from 'uuid'
 
 const router = useRouter()
 const database = useDatabase()
+const syncService = useSyncService()
 
 const verifiedIdentity = ref<VerifiedIdentity | null>(null)
 const tenantApps = ref<TenantAppData[]>([])
@@ -163,6 +165,7 @@ const saveToApp = async (app: TenantAppData) => {
       userId: 'admin',
       syncLevel: SyncLevel.LOCAL
     })
+    if (syncService.currentAppId === app.id) void syncService.refreshCounts()
 
     isSaved.value = true
   } catch (error) {

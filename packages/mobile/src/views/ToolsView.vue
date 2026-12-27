@@ -32,7 +32,15 @@ const router = useRouter()
 
     <div class="tools-grid">
       <!-- Claim-169 Identity Verification -->
-      <article class="tool-card" @click="router.push({ name: 'claim169-hub' })">
+      <article
+        class="tool-card"
+        role="button"
+        tabindex="0"
+        aria-label="Open Claim-169 Verification"
+        @click="router.push({ name: 'claim169-hub' })"
+        @keydown.enter="router.push({ name: 'claim169-hub' })"
+        @keydown.space.prevent="router.push({ name: 'claim169-hub' })"
+      >
         <div class="tool-card-icon tool-card-icon--identity">
           <v-icon size="28">mdi-shield-account-outline</v-icon>
         </div>

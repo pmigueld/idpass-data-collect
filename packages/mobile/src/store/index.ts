@@ -222,6 +222,19 @@ export const readProgramCounts = async (
   }
 }
 
+/**
+ * Sign a program out without opening it, so the program that is open stays open.
+ * Works on the stored session, because the program's own store may be closed.
+ */
+export const endProgramSession = async (appId: string, authConfigs: AuthConfig[] = []) => {
+  const authStorage = new IndexedDbAuthStorageAdapter(appId)
+  await authStorage.initialize()
+  const authManager = new AuthManager(authConfigs, '', authStorage)
+  await authManager.initialize()
+  await authManager.logout()
+  await clearRefreshTokenForReauth(appId)
+}
+
 export const closeStore = async (appId: string) => {
   if (storeCache.has(appId)) {
     const store = storeCache.get(appId)

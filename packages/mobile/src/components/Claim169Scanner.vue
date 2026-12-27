@@ -114,7 +114,6 @@ onMounted(() => {
 <template>
   <v-container fluid class="pa-4">
     <div class="d-flex align-center ga-3 mb-4">
-      <v-btn icon="mdi-arrow-left" variant="tonal" size="small" @click="handleBack" aria-label="Go back" />
       <span class="text-h6 font-weight-bold">Scan Identity QR</span>
     </div>
 

@@ -24,6 +24,7 @@ import { authMachine } from '@/machines/authMachine'
 import { MobileAuthStorage } from '@/authentication/MobileAuthStorage'
 import { detectPlatform } from '@/utils/device'
 import { useTenantStore } from '@/store/tenant'
+import { endProgramSession } from '@/store'
 import { App } from '@capacitor/app'
 import { AppLockService } from '@/services/AppLockService'
 
@@ -107,6 +108,16 @@ export const useAuthManagerStore = defineStore('authManager', () => {
   }
 
   async function logout(targetAppId: string) {
+    // Another program is open: sign out only the one named, and leave the open
+    // program's session, selection and lock as they are.
+    if (appId.value && appId.value !== targetAppId) {
+      // Read without selecting it, so the open program keeps its own config.
+      const tenant = await useTenantStore().findTenant(targetAppId)
+      await endProgramSession(targetAppId, tenant?._data?.authConfigs)
+      await new MobileAuthStorage(targetAppId).clearLastProvider()
+      return
+    }
+
     actor.send({ type: 'LOGOUT', appId: targetAppId })
     // Cross-machine coordination: lock on logout
     AppLockService.lock()

@@ -163,9 +163,12 @@ export async function clearAppState(page: Page) {
  * Perform full login flow and navigate to the app view.
  * Sets up tenant config, auth mocks, sync mocks, and logs in.
  */
-export async function loginAndNavigateToApp(page: Page) {
+export async function loginAndNavigateToApp(
+  page: Page,
+  config: Record<string, unknown> = TEST_TENANT_CONFIG,
+) {
   await page.goto('/')
-  await seedTenantConfig(page)
+  await seedTenantConfig(page, config)
   await mockAuthApis(page)
   await mockSyncApis(page)
 
