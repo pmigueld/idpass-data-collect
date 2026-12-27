@@ -18,6 +18,7 @@
  */
 
 import express from "express";
+import fs from "fs/promises";
 import request from "supertest";
 import jwt from "jsonwebtoken";
 import { Client } from "pg";
@@ -199,6 +200,67 @@ describeIfPostgres("Overlapping saves of one program config", () => {
     expect(hashes).toEqual(expect.arrayContaining(forms.map((form) => computeFormHash(form))));
     const assigned = responses.flatMap((response) => response.body.assignedFormVersions);
     expect([...active, ...archived].sort()).toEqual([...before, ...assigned.map((form) => form.version)].sort());
+  });
+
+  it.each(["put", "post"] as const)("stores what each %s sent when both files arrive in the same millisecond", async (method) => {
+    const v1 = await createProgram();
+    const edits = [makeForm("name", "age"), makeForm("name", "sex")].map((form) => nextVersion(v1, form));
+
+    // Neither upload is read before both files are on disk.
+    const readFile = fs.readFile;
+    let bothArrived = () => {};
+    const arrived = new Promise<void>((resolve) => (bothArrived = resolve));
+    let waiting = 0;
+    const now = jest.spyOn(Date, "now").mockReturnValue(Date.now());
+    const read = jest.spyOn(fs, "readFile").mockImplementation((async (...args: Parameters<typeof readFile>) => {
+      if (++waiting === edits.length) bothArrived();
+      await arrived;
+      return readFile(...args);
+    }) as typeof readFile);
+    let responses: request.Response[];
+    try {
+      responses = await Promise.all(
+        edits.map((form) => upload(method, { version: "1.0.1", entityForms: [form] }).then((response) => response)),
+      );
+    } finally {
+      read.mockRestore();
+      now.mockRestore();
+    }
+
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    const { config } = await storedVersions();
+    const stored = [...config.entityForms!, ...config.entityFormHistory!].map(({ version, formio }) => ({ version, formio }));
+    expect(stored).toHaveLength(3);
+    expect(stored).toEqual(expect.arrayContaining(edits.map(({ version, formio }) => ({ version, formio }))));
+  });
+
+  it.each(["put", "post"] as const)("reports a saved %s as saved when its file cannot be removed", async (method) => {
+    const v1 = await createProgram();
+    const edited = nextVersion(v1, makeForm("name", "age"));
+    const paths: string[] = [];
+    const unlink = jest.spyOn(fs, "unlink").mockImplementation(async (file) => {
+      paths.push(String(file));
+      throw new Error("busy");
+    });
+
+    const response = await upload(method, { version: "1.0.1", entityForms: [edited] });
+    unlink.mockRestore();
+    await Promise.all(paths.map((file) => fs.rm(file, { force: true })));
+
+    expect(response.status).toBe(200);
+    expect((await storedVersions()).active).toEqual([edited.version]);
+  });
+
+  it("changes nothing when the next form version would be too long to sync", async () => {
+    const version = "x".repeat(125);
+    expect((await upload("post", { entityForms: [{ ...makeForm("name"), version }] })).status).toBe(200);
+    const before = await store.getConfig(ID);
+
+    const refused = await upload("post", { name: "Renamed", entityForms: [makeForm("name", "age")] });
+
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatch(/longer than 128 characters/);
+    expect(await store.getConfig(ID)).toEqual(before);
   });
 
   it("changes nothing and frees the program when a save is refused", async () => {

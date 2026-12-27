@@ -90,7 +90,7 @@ Every form has a version such as `1.0.1+a1b2c3d4`: a semantic version followed b
 
 - **Editing in the admin interface** bumps the version for you. Choose a patch, minor or major bump before saving.
 - **Updating through the API** (`PUT /api/apps/{id}`) is rejected if a changed form keeps its version, or takes a version that already belongs to a different definition.
-- **Uploading a config file over an existing program** gives changed forms the next version.
+- **Uploading a config file over an existing program** gives changed forms the next version that no other definition has. The upload is rejected if there is none, or if that version would be longer than 128 characters. Give the form a version yourself in that case.
 
 Replaced and removed forms move to `entityFormHistory` in the program config, which is part of what devices download. Each entity records the version it was last captured with, and the web and mobile apps show and edit it with that version. When a newer version is active, the user can choose to upgrade the entity to it.
 

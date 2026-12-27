@@ -348,6 +348,73 @@ describe("Form config versioning routes", () => {
     });
   });
 
+  describe("versions the server assigns", () => {
+    const first = makeForm("individual", ["first"]);
+    const middle = makeForm("individual", ["middle"], { version: "1.0.0" });
+    const second = makeForm("individual", ["second"]);
+    const hash8 = computeFormHash(second).slice(0, 8);
+
+    /** Every stored definition by version. */
+    const definitions = async () => {
+      const { entityForms, entityFormHistory } = await store.getConfig(PROGRAM_ID);
+      return Object.fromEntries([...entityForms!, ...(entityFormHistory ?? [])].map((form) => [form.version, form.formio]));
+    };
+
+    test("skip a version that an archived definition already has", async () => {
+      const taken = bumpFormVersion("1.0.0", computeFormHash(second));
+      await send("post", { entityForms: [{ ...first, version: taken }] });
+      await send("post", { entityForms: [middle] });
+
+      const response = await send("post", { entityForms: [second] });
+
+      expect(response.status).toBe(200);
+      expect(response.body.assignedFormVersions).toEqual([
+        { name: "individual", version: `1.0.2+${hash8}`, previousVersion: "1.0.0" },
+      ]);
+      expect(await definitions()).toEqual({
+        [taken]: first.formio,
+        "1.0.0": middle.formio,
+        [`1.0.2+${hash8}`]: second.formio,
+      });
+    });
+
+    test("skip a version that the uploaded history already has", async () => {
+      const taken = `1.0.0+${hash8}`;
+
+      const response = await send("post", {
+        entityForms: [second],
+        entityFormHistory: [{ ...first, version: taken, formHash: "x" }],
+      });
+
+      expect(response.status).toBe(200);
+      expect(await definitions()).toEqual({ [taken]: first.formio, [`1.0.1+${hash8}`]: second.formio });
+    });
+
+    test("are refused when a version that is not semver leaves no free one", async () => {
+      await send("post", { entityForms: [{ ...first, version: `beta+${hash8}` }] });
+      await send("post", { entityForms: [{ ...middle, version: "beta" }] });
+      const before = await store.getConfig(PROGRAM_ID);
+
+      const response = await send("post", { entityForms: [second] });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toMatch(/already belongs to a different definition/);
+      expect(await store.getConfig(PROGRAM_ID)).toEqual(before);
+    });
+
+    test("may use the full length that sync accepts, and no more", async () => {
+      const fits = "x".repeat(FORM_VERSION_MAX_LENGTH - `+${hash8}`.length);
+      for (const [version, status] of [[fits, 200], [`${fits}x`, 400]] as const) {
+        await store.clearStore();
+        await send("post", { entityForms: [{ ...first, version }] });
+        expect((await send("post", { entityForms: [second] })).status).toBe(status);
+        expect(versionsOf((await store.getConfig(PROGRAM_ID)).entityForms)).toEqual([
+          status === 200 ? `${fits}+${hash8}` : version,
+        ]);
+      }
+    });
+  });
+
   describe("input limits", () => {
     const form = makeForm("individual", ["firstName"]);
     const tooLong = "1".repeat(FORM_VERSION_MAX_LENGTH + 1);

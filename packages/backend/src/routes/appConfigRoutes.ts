@@ -17,7 +17,7 @@
  * under the License.
  */
 
-import { randomBytes } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
 import path from "path";
 import { Router } from "express";
 import { z } from "zod";
@@ -229,12 +229,9 @@ const AppConfigSchema = z.object({
   archivedAt: z.unknown().nullish(),
 });
 
-/** Strip directory separators and special characters from filenames to prevent path traversal */
-function sanitizeFilename(filename: string): string {
-  // Extract only the base filename, removing any directory components
-  const basename = path.basename(filename);
-  // Remove any remaining path separators and null bytes
-  return basename.replace(/[\\/\0]/g, "_");
+/** Best effort: by the time this runs the outcome is decided, and a leftover file must not change it. */
+async function removeUpload(file: Express.Multer.File): Promise<void> {
+  await fs.unlink(file.path).catch((err) => log.warn({ err }, "Could not remove an uploaded config file"));
 }
 
 export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanceStore: AppInstanceStore, userStore?: UserStore): Router {
@@ -272,7 +269,8 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
     storage: multer.diskStorage({
       destination: uploadDestination,
       filename: (req, file, cb) => {
-        cb(null, `${Date.now()}-${sanitizeFilename(file.originalname)}`);
+        // Clients all send the same filename, so uploads that arrive together need names of their own.
+        cb(null, `${randomUUID()}.json`);
       },
     }),
     limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
@@ -508,7 +506,7 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
         });
 
         // Clean up - delete the uploaded file
-        await fs.unlink(req.file.path);
+        await removeUpload(req.file);
 
         const baseUrl = resolvePublicBaseUrl(req);
         const persistedConfig = await appConfigStore.getConfig(appConfig.id);
@@ -595,7 +593,7 @@ export function createAppConfigRoutes(appConfigStore: AppConfigStore, appInstanc
         }));
 
         // Clean up - delete the uploaded file
-        await fs.unlink(req.file.path);
+        await removeUpload(req.file);
 
         const baseUrl = resolvePublicBaseUrl(req);
         const persistedConfig = await appConfigStore.getConfig(id);

@@ -49,6 +49,31 @@ function withVersion<T extends EntityForm>(form: T): T & { version: string; form
 }
 
 /**
+ * The next version after `previous` for this definition. Version labels in an upload are arbitrary, so
+ * one that already names another definition is skipped.
+ */
+function nextFreeVersion(
+  name: string,
+  previous: string | undefined,
+  formHash: string,
+  knownHashes: ReadonlyMap<string, string>,
+): string {
+  let version = bumpFormVersion(previous, formHash);
+  for (;;) {
+    const knownHash = knownHashes.get(keyOf({ name, version }));
+    if (knownHash === undefined || knownHash === formHash) return version;
+    const next = bumpFormVersion(version, formHash);
+    if (next === version) {
+      // Not semver, so there is no next one to try.
+      throw new FormVersionError(
+        `Form '${name}' needs a new version, but '${version}' already belongs to a different definition. Give the form a new version.`,
+      );
+    }
+    version = next;
+  }
+}
+
+/**
  * Merges the forms of an incoming program config into the stored ones so that a `(name, version)`
  * pair identifies exactly one definition, on every device and for good.
  *
@@ -101,8 +126,14 @@ export function reconcileEntityForms(
       version = undefined;
     }
     if (!version) {
-      version = bumpFormVersion(previous?.version ?? claimed, formHash);
+      version = nextFreeVersion(form.name, previous?.version ?? claimed, formHash, knownHashes);
       assigned.push({ name: form.name, version, ...(previous && { previousVersion: previous.version }) });
+    }
+
+    if (version.length > FORM_VERSION_MAX_LENGTH) {
+      throw new FormVersionError(
+        `The next version of form '${form.name}' would be longer than ${FORM_VERSION_MAX_LENGTH} characters. Give the form a shorter version.`,
+      );
     }
 
     knownHashes.set(keyOf({ name: form.name, version }), formHash);
