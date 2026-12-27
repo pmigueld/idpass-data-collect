@@ -64,6 +64,9 @@ export class AppInstanceStoreImpl implements AppInstanceStore {
   private conflictPools = new WeakMap<AppInstance, Pool>();
   /** Last queued change per program. See `enqueue`. */
   private queues = new Map<string, Promise<unknown>>();
+  /** Replaced instances that stay open until their external sync ends. */
+  private finishing = new Set<AppInstance>();
+  private closing = new WeakMap<AppInstance, Promise<void>>();
   private closed = false;
 
   constructor(
@@ -123,14 +126,35 @@ export class AppInstanceStoreImpl implements AppInstanceStore {
     const previous = this.instances[configId];
     const instance = await this.buildInstance(configId);
     this.instances[configId] = instance;
-    if (previous) {
+    if (previous?.edm.isExternalSyncing()) {
+      this.closeAfterSync(previous);
+    } else if (previous) {
       await this.closeInstance(previous);
     }
     return instance;
   }
 
-  private async closeInstance(instance: AppInstance): Promise<void> {
-    await closeAll([() => instance.edm.closeConnection(), () => this.conflictPools.get(instance)?.end()]);
+  /**
+   * A sync creates a remote record first and stores its id afterwards. Closing the instance in between
+   * loses the id, and the next sync would create the record again.
+   */
+  private closeAfterSync(instance: AppInstance): void {
+    this.finishing.add(instance);
+    void instance.edm
+      .waitForExternalSync()
+      .then(() => this.closeInstance(instance))
+      .catch((err) => log.error({ err, configId: instance.configId }, "Failed to close a replaced app instance"))
+      .finally(() => this.finishing.delete(instance));
+  }
+
+  /** Closes an instance once, also when a purge or shutdown does not wait for its sync. */
+  private closeInstance(instance: AppInstance): Promise<void> {
+    let closing = this.closing.get(instance);
+    if (!closing) {
+      closing = closeAll([() => instance.edm.closeConnection(), () => this.conflictPools.get(instance)?.end()]);
+      this.closing.set(instance, closing);
+    }
+    return closing;
   }
 
   private async buildInstance(configId: string): Promise<AppInstance> {
@@ -316,13 +340,17 @@ export class AppInstanceStoreImpl implements AppInstanceStore {
     this.closed = true;
     // Changes that are already running finish first. The ones behind them are refused.
     await Promise.all(this.queues.values());
-    const instances = Object.values(this.instances);
+    // A sync can take arbitrarily long, so shutdown ends it instead of waiting.
+    const instances = [...Object.values(this.instances), ...this.finishing];
     this.instances = {};
     await closeAll(instances.map((instance) => () => this.closeInstance(instance)));
   }
 
   async clearAppInstance(configId: string): Promise<void> {
     await this.enqueue(configId, async () => {
+      // A sync that is still running must not write to the program after it is purged.
+      const finishing = [...this.finishing].filter((instance) => instance.configId === configId);
+      await closeAll(finishing.map((instance) => () => this.closeInstance(instance)));
       const instance = this.instances[configId];
       if (instance) {
         await instance.edm.clearStore();

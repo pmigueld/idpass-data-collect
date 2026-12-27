@@ -21,7 +21,7 @@ import { Pool } from "pg";
 import { AppConfigStoreImpl } from "../AppConfigStore";
 import { AppInstanceStoreImpl } from "../AppInstanceStore";
 import { initializeDatabase } from "../../db/initialize";
-import { AppConfig } from "../../types";
+import { AppConfig, AppInstance } from "../../types";
 import { describeIfPostgres, ensureDatabaseExists, getConnectionString } from "../../__tests__/helpers/testDb";
 
 const connectionString = getConnectionString("app_instance_overlap");
@@ -212,5 +212,54 @@ describeIfPostgres("AppInstanceStore with overlapping changes", () => {
     await shutdown;
     await expectOpenConnections(0);
     expectEachPoolClosedOnce();
+  });
+
+  describe("while the replaced instance runs an external sync", () => {
+    let replaced: AppInstance;
+    let endSync: () => void;
+
+    beforeEach(async () => {
+      replaced = await running("a");
+      let syncing = true;
+      const sync = new Promise<void>((resolve) => {
+        endSync = () => {
+          syncing = false;
+          resolve();
+        };
+      });
+      jest.spyOn(replaced.edm, "isExternalSyncing").mockImplementation(() => syncing);
+      jest.spyOn(replaced.edm, "waitForExternalSync").mockReturnValue(sync);
+      await store.updateAppInstance("a");
+    });
+
+    it("serves from the new instance and closes the old one when the sync ends", async () => {
+      expect(await running("a")).not.toBe(replaced);
+      await store.updateAppInstance("a");
+      await expect(replaced.edm.getAllEntities()).resolves.toEqual([]);
+      const closed = jest.spyOn(replaced.edm, "closeConnection");
+      expect(closed).not.toHaveBeenCalled();
+
+      endSync();
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(closed).toHaveBeenCalledTimes(1);
+      await expect(replaced.edm.getAllEntities()).rejects.toThrow();
+    });
+
+    it("shuts down without waiting for the sync and leaves nothing open", async () => {
+      await store.closeConnection();
+      await expectOpenConnections(0);
+      endSync();
+      await new Promise((resolve) => setImmediate(resolve));
+      expectEachPoolClosedOnce();
+    });
+
+    it("closes the old instance when the program is purged", async () => {
+      await store.clearAppInstance("a");
+      await expect(replaced.edm.getAllEntities()).rejects.toThrow();
+      endSync();
+      await new Promise((resolve) => setImmediate(resolve));
+      expectEachPoolClosedOnce();
+    });
   });
 });
