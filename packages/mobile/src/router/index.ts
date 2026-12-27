@@ -21,6 +21,8 @@ import { extractParentUUIDInPath } from '@/utils/formIoUtils'
 import {
   createRouter,
   createWebHistory,
+  isNavigationFailure,
+  NavigationFailureType,
   type RouteLocationNormalized,
   type RouteLocationRaw
 } from 'vue-router'
@@ -182,14 +184,24 @@ const guardProgramRoute = async (
 // manager. Routes without a program do not wait for them.
 let lastProgramCheck: Promise<unknown> = Promise.resolve()
 
+// The router follows a guard's redirect even when a newer navigation has
+// replaced the one it belongs to. An outdated check therefore returns `true`,
+// which lets the router cancel it.
+let latestNavigation: RouteLocationNormalized | undefined
+
 router.beforeEach((to) => {
+  latestNavigation = to
   const appId = to.params.id
   if (typeof appId !== 'string' || !appId) {
     if (!to.meta.requiresAuth) return true
     console.error('No app ID found in route')
     return { name: 'home' }
   }
-  const check = lastProgramCheck.then(() => guardProgramRoute(to, appId))
+  const check = lastProgramCheck.then(async () => {
+    if (latestNavigation !== to) return true
+    const result = await guardProgramRoute(to, appId)
+    return latestNavigation === to ? result : true
+  })
   lastProgramCheck = check.catch(() => undefined)
   return check
 })
@@ -197,6 +209,9 @@ router.beforeEach((to) => {
 // The active store follows the confirmed route, whether or not the program was
 // already open before.
 router.afterEach((to, _from, failure) => {
+  // Choosing the current page again also replaces a pending navigation, but the
+  // guard does not run for it
+  if (isNavigationFailure(failure, NavigationFailureType.duplicated)) latestNavigation = to
   const appId = to.params.id
   if (!failure && typeof appId === 'string') selectStore(appId)
 })
