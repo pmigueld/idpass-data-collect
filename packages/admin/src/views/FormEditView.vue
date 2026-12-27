@@ -23,6 +23,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getApp, updateApp, type InjiConfig } from '@/api'
 import { useSnackBarStore } from '@/stores/snackBar'
 import FormioBuilder from '@/components/FormioBuilder.vue'
+import { ensureSubmitButton } from '@/formio/submitButton'
 
 // Standalone single-form editor (#17). Opens the Form.io designer for ONE
 // form reached directly from the program detail page — no wizard, no draft
@@ -61,6 +62,8 @@ const config = ref<AppConfig | null>(null)
 const schema = ref<object>({})
 const isLoading = ref(true)
 const isSaving = ref(false)
+/** The latest design is still loading, so `schema` may be out of date. */
+const isBuilderBusy = ref(false)
 const error = ref<string | null>(null)
 
 const currentForm = computed<EntityForm | null>(() => {
@@ -95,7 +98,7 @@ onMounted(async () => {
 })
 
 const save = async () => {
-  if (!config.value?.entityForms) return
+  if (!config.value?.entityForms || isBuilderBusy.value) return
   isSaving.value = true
   try {
     // Splice the edited schema into just this form, mirroring the wizard's
@@ -103,7 +106,7 @@ const save = async () => {
     // `nameField` when empty so the payload matches AppConfigSchema.
     const entityForms = config.value.entityForms.map((form, index) => {
       const { nameField, ...rest } = form
-      const formio = index === formIndex.value ? schema.value : form.formio
+      const formio = index === formIndex.value ? ensureSubmitButton(schema.value) : form.formio
       const withId = { ...rest, id: form.name, formio }
       return nameField ? { ...withId, nameField } : withId
     })
@@ -144,7 +147,7 @@ const save = async () => {
           color="primary"
           variant="tonal"
           :loading="isSaving"
-          :disabled="isLoading || !!error"
+          :disabled="isLoading || !!error || isBuilderBusy"
           @click="save"
         >
           Save
@@ -163,6 +166,7 @@ const save = async () => {
     <div v-else class="form-edit-view__builder">
       <FormioBuilder
         v-model="schema"
+        v-model:busy="isBuilderBusy"
         :credential-templates="config?.inji?.credentialTemplates ?? []"
         class="form-edit-view__builder-host"
       />

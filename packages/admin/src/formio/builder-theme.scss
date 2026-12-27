@@ -195,23 +195,10 @@ $nav-tabs-link-active-color: $primary;
       scrollbar-gutter: stable;
     }
 
-    // Search box — breathing room below it before the first group.
+    // Hide Form.io's built-in sidebar search input so it does not duplicate
+    // the Vue toolbar's palette search control.
     .builder-sidebar_search {
-      width: 100%;
-      margin-bottom: var(--spacing-lg);
-      padding: var(--spacing-sm) var(--spacing-md);
-      border: 1px solid var(--border-default);
-      border-radius: var(--radius-md);
-      font-size: var(--font-size-sm);
-      transition:
-        border-color var(--transition-fast),
-        box-shadow var(--transition-fast);
-
-      &:focus {
-        border-color: var(--brand);
-        box-shadow: var(--focus-ring);
-        outline: none;
-      }
+      display: none;
     }
 
     // Group panels — separated as distinct cards.

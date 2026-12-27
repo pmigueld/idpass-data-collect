@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A design in the mobile app's form component</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <output></output>
+    <script type="module">
+      import { createApp, h } from 'vue'
+      import FormioWrapper from '../../../mobile/src/components/FormioWrapper.vue'
+
+      window.renderDesign = (form) =>
+        createApp({
+          render: () =>
+            h(FormioWrapper, {
+              form,
+              onSubmit: ({ data }) => {
+                document.querySelector('output').textContent = JSON.stringify(data)
+              },
+            }),
+        }).mount('#app')
+    </script>
+  </body>
+</html>

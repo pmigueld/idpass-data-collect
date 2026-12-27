@@ -20,6 +20,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { getApp, getApps as getAppsApi, createApp as createAppApi, updateApp as updateAppApi, type FieldMapping, type AppProgram, type Claim169Config, type InjiConfig } from '@/api'
+import { ensureSubmitButton } from '@/formio/submitButton'
 import type { OpenSppV2Field } from '@/api/opensppV2'
 import type { ExternalSyncField } from '@idpass/data-collect-core'
 
@@ -332,6 +333,8 @@ export const useProgramDraftStore = defineStore('programDraft', () => {
           dependsOn: f.dependsOn ?? '',
           entityType: f.entityType ?? '',
           nameField: (f.nameField as string) ?? '',
+          // A copy is a new program, so its forms follow the current rule from the start.
+          formio: f.formio ? ensureSubmitButton(f.formio) : f.formio,
         })),
         externalSync: {
           type: config.externalSync?.type,
