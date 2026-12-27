@@ -290,7 +290,7 @@ describeIfPostgres("Sync push connection handling", () => {
     try {
       const persistedAnchor = await adapter.getPersistedHashAnchor();
       await store.initialize();
-      expect(persistedAnchor).toBe(`v3:${store.getLatestHash()}`);
+      expect(persistedAnchor).toBe(`v4:${store.getLatestHash()}`);
       expect(await store.verifyHashChain()).toBe(true);
     } finally {
       await adapter.closeConnection();

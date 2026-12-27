@@ -30,6 +30,8 @@ import { useRouter } from 'vue-router'
 import { registerIssuerKey } from '@/services/claim169Service'
 import { invalidateSyncServerUrlCache } from '@/utils/getSyncServerByAppId'
 import { diagnoseSyncServerUrl, isHttpAllowed } from '@/utils/syncUrlDiagnostics'
+import { mergeEntityFormHistory } from '@/utils/formIoUtils'
+import { isNewerProgramVersion } from '@idpass/data-collect-core'
 
 interface AppStats {
   totalRecords: number
@@ -169,24 +171,6 @@ const scan = async () => {
   return url
 }
 
-const parseVersion = (version: string | undefined): number[] => {
-  if (!version) return [0]
-  return version.split('.').map((part) => parseInt(part, 10) || 0)
-}
-
-const isNewerVersion = (incoming: string | undefined, existing: string | undefined): boolean => {
-  const incomingParts = parseVersion(incoming)
-  const existingParts = parseVersion(existing)
-  const length = Math.max(incomingParts.length, existingParts.length)
-  for (let i = 0; i < length; i++) {
-    const a = incomingParts[i] ?? 0
-    const b = existingParts[i] ?? 0
-    if (a > b) return true
-    if (a < b) return false
-  }
-  return false
-}
-
 const resetProgramRuntime = async (appId: string) => {
   invalidateSyncServerUrlCache(appId)
   await closeStore(appId)
@@ -208,7 +192,7 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
   const existing = existingById[0] ?? existingByName[0] ?? null
 
   if (existing) {
-    if (!isNewerVersion(config.version, existing.version)) {
+    if (!isNewerProgramVersion(config.version, existing.version)) {
       throw new Error(
         `"${existing.name}" is already at version ${existing.version ?? '(unknown)'}. ` +
         `The incoming version ${config.version ?? '(unknown)'} is not newer.`
@@ -216,6 +200,12 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
     }
 
     const previousId = existing.id
+    const mergedHistory = mergeEntityFormHistory(
+      existing.entityForms,
+      existing.entityFormHistory,
+      config.entityFormHistory,
+      config.entityForms
+    )
 
     await existing.patch({
       id: config.id,
@@ -224,6 +214,7 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
       version: config.version,
       url: config.url || sourceUrl || existing.url,
       entityForms: config.entityForms,
+      entityFormHistory: mergedHistory,
       entityData: config.entityData,
       syncServerUrl: config.syncServerUrl,
       externalSync: config.externalSync,
@@ -246,6 +237,7 @@ const saveTenantApp = async (config: TenantAppData, sourceUrl = '') => {
 
   await database.tenantapps.upsert({
     ...config,
+    entityFormHistory: config.entityFormHistory ?? [],
     url: config.url || sourceUrl
   })
   await resetProgramRuntime(config.id)
@@ -373,7 +365,7 @@ const getCardAccentColor = (appId: string) => {
 </script>
 
 <template>
-  <div class="home">
+  <div class="home" :class="{ 'home--has-fab': tenantapps.length > 0 }">
     <!-- Header -->
     <header class="home-header">
       <h1 class="home-title">Collection Programs</h1>
@@ -402,8 +394,8 @@ const getCardAccentColor = (appId: string) => {
       </div>
     </div>
 
-    <!-- Quick action -->
-    <button class="quick-action" type="button" @click="showAddOptions = true">
+    <!-- Quick action — shown only in empty state when FAB is not present -->
+    <button v-if="!tenantapps.length" class="quick-action" type="button" @click="showAddOptions = true">
       <span class="quick-action-icon quick-action-icon--primary">
         <v-icon size="20">mdi-plus</v-icon>
       </span>
@@ -514,9 +506,9 @@ const getCardAccentColor = (appId: string) => {
       </article>
     </div>
 
-    <!-- FAB — only when scrolling through programs -->
+    <!-- FAB — whenever programs exist, including a search without matches -->
     <button
-      v-if="filteredApps.length"
+      v-if="tenantapps.length"
       class="fab"
       type="button"
       @click="showAddOptions = true"
@@ -620,8 +612,12 @@ const getCardAccentColor = (appId: string) => {
 .home {
   display: flex;
   flex-direction: column;
-  padding: 20px 16px 100px;
-  gap: 16px;
+  padding: 16px 16px 24px;
+  gap: 12px;
+}
+
+.home--has-fab {
+  padding-bottom: 80px;
 }
 
 .loading-overlay-content {
@@ -1039,7 +1035,7 @@ const getCardAccentColor = (appId: string) => {
 .fab {
   position: fixed;
   right: 20px;
-  bottom: 84px;
+  bottom: calc(64px + 16px + env(safe-area-inset-bottom, 0px));
   width: 52px;
   height: 52px;
   border-radius: 12px;

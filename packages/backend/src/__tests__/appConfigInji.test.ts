@@ -95,8 +95,9 @@ function buildMockStores(initial: AppConfig) {
       return current;
     }),
     getConfigByArtifactId: jest.fn(),
-    saveConfig: jest.fn().mockImplementation(async (c: AppConfig) => {
-      current = { ...c };
+    saveConfig: jest.fn(),
+    updateConfig: jest.fn().mockImplementation(async (id: string, update: Parameters<AppConfigStore["updateConfig"]>[1]) => {
+      current = { ...update(id === current.id ? current : null) };
     }),
     archiveConfig: jest.fn(),
     restoreConfig: jest.fn(),
@@ -141,7 +142,7 @@ describe("PATCH /api/apps/:id/inji", () => {
     expect(patchRes.body.status).toBe("success");
     expect(patchRes.body.inji).toEqual(SAMPLE_INJI);
 
-    expect(appConfigStore.saveConfig).toHaveBeenCalledTimes(1);
+    expect(appConfigStore.updateConfig).toHaveBeenCalledTimes(1);
     expect(appInstanceStore.updateAppInstance).toHaveBeenCalledWith(BASE_CONFIG.id);
     expect(generatePublicArtifacts).toHaveBeenCalledTimes(1);
     expect(getCurrent().inji).toEqual(SAMPLE_INJI);
@@ -206,12 +207,12 @@ describe("PATCH /api/apps/:id/inji", () => {
 
     expect(patchRes.status).toBe(400);
     expect(patchRes.body.error).toBe("Invalid inji payload");
-    expect(appConfigStore.saveConfig).not.toHaveBeenCalled();
+    expect(appConfigStore.updateConfig).not.toHaveBeenCalled();
     expect(generatePublicArtifacts).not.toHaveBeenCalled();
   });
 
   it("returns an error when the tenant id is unknown", async () => {
-    const { appConfigStore, appInstanceStore } = buildMockStores(BASE_CONFIG);
+    const { appConfigStore, appInstanceStore, getCurrent } = buildMockStores(BASE_CONFIG);
     const app = buildApp(appConfigStore, appInstanceStore);
 
     const patchRes = await request(app)
@@ -220,7 +221,7 @@ describe("PATCH /api/apps/:id/inji", () => {
       .send({ inji: { enabled: false, trustedIssuers: [], credentialTemplates: [] } });
 
     expect(patchRes.status).toBeGreaterThanOrEqual(400);
-    expect(appConfigStore.saveConfig).not.toHaveBeenCalled();
+    expect(getCurrent()).toEqual(BASE_CONFIG);
     expect(generatePublicArtifacts).not.toHaveBeenCalled();
   });
 });

@@ -98,6 +98,39 @@ describeIfPostgres("AppConfigStore", () => {
     ],
   };
 
+  describe("updateConfig", () => {
+    it("gives the update null for an unused id and creates the config", async () => {
+      const update = jest.fn(() => mockConfig);
+      await adapter.updateConfig(mockConfig.id, update);
+
+      expect(update).toHaveBeenCalledWith(null);
+      expect(await adapter.getConfig(mockConfig.id)).toMatchObject(mockConfig);
+    });
+
+    it("keeps the stored seed data when the new config omits it", async () => {
+      const entityData = [{ name: "people", data: [{ id: "1", name: "Ada" }] }];
+      await adapter.saveConfig({ ...mockConfig, entityData });
+
+      await adapter.updateConfig(mockConfig.id, (stored) => {
+        expect(stored).toMatchObject({ ...mockConfig, entityData });
+        return { ...mockConfig, name: "Renamed" };
+      });
+
+      expect(await adapter.getConfig(mockConfig.id)).toMatchObject({ name: "Renamed", entityData });
+    });
+
+    it("writes nothing when the update throws", async () => {
+      await adapter.saveConfig(mockConfig);
+
+      const refuse = () => {
+        throw new Error("refused");
+      };
+      await expect(adapter.updateConfig(mockConfig.id, refuse)).rejects.toThrow("refused");
+
+      expect(await adapter.getConfig(mockConfig.id)).toMatchObject(mockConfig);
+    });
+  });
+
   describe("saveConfig", () => {
     it("should save a config successfully", async () => {
       await adapter.saveConfig(mockConfig);

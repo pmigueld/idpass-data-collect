@@ -146,6 +146,11 @@ components:
           description: 0 = LOCAL, 1 = SYNCED
         schemaVersion:
           type: integer
+        formVersion:
+          type: string
+          nullable: true
+          maxLength: 128
+          description: Version of the entity form the data was captured with. Without one, the entity keeps its version.
 
     AuditLog:
       type: object
@@ -193,6 +198,9 @@ components:
           items:
             type: string
           description: Present only when `type = group`
+        formVersion:
+          type: string
+          description: Version of the entity form the data was last captured with
         lastUpdated:
           type: string
           format: date-time
@@ -224,6 +232,16 @@ components:
               id: { type: string }
               name: { type: string }
               title: { type: string }
+              version:
+                type: string
+                nullable: true
+                maxLength: 128
+                example: 1.0.1+a1b2c3d4
+                description: Identifies one definition of the form. Assigned by the server when omitted.
+              formHash:
+                type: string
+                nullable: true
+                description: SHA-256 of the form definition. Always recomputed by the server.
               dependsOn: { type: string, nullable: true }
               entityType:
                 type: string
@@ -233,6 +251,14 @@ components:
                 type: object
                 description: Form.io schema
                 additionalProperties: true
+        entityFormHistory:
+          type: array
+          nullable: true
+          description: |
+            Replaced and removed form versions, oldest first. Maintained by the server; versions it
+            already stores cannot be overwritten. Items have the shape of `entityForms` plus `archivedAt`.
+          items:
+            type: object
         entityData:
           type: array
           items:
@@ -730,7 +756,9 @@ paths:
     post:
       tags: [App Configuration]
       summary: Upload a new app configuration
-      description: Admin-only. Upload a JSON file with `multipart/form-data`; max 10 MB.
+      description: |
+        Admin-only. Upload a JSON file with `multipart/form-data`; max 10 MB. Uploading over an existing
+        `id` updates that program: changed forms get the next version and replaced ones are archived.
       requestBody:
         required: true
         content:
@@ -753,6 +781,24 @@ paths:
                 properties:
                   status: { type: string, example: success }
                   artifactId: { type: string }
+                  assignedFormVersions:
+                    type: array
+                    description: Versions the server gave to forms that came without a usable one
+                    items:
+                      type: object
+                      required: [name, version]
+                      properties:
+                        name: { type: string }
+                        version: { type: string, example: 1.0.1+a1b2c3d4 }
+                        previousVersion:
+                          type: string
+                          description: The version it replaces. Absent for a form that is new to the program.
+                  warnings:
+                    type: array
+                    description: |
+                      The config was saved, but something needs attention. For example, its forms changed
+                      while its program `version` did not go up, so devices will not accept the update.
+                    items: { type: string }
         '400':
           description: Missing file or invalid config schema
         '403':
@@ -779,7 +825,9 @@ paths:
     put:
       tags: [App Configuration]
       summary: Replace app configuration
-      description: Admin-only. Upload JSON file; `id` in payload must match URL.
+      description: |
+        Admin-only. Upload JSON file; `id` in payload must match URL. A form whose definition changed
+        must carry a new `version`, otherwise the request is rejected with 400.
       parameters:
         - name: id
           in: path

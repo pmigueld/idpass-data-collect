@@ -82,6 +82,7 @@ async function handleFormSubmit(data: Record<string, unknown>) {
     formType: createFormType.value,
     formData,
     entityName: entityForm.value?.name,
+    formVersion: entityForm.value?.version,
   });
 
   if (result.success && result.entityGuid) {

@@ -99,6 +99,65 @@ describeIfPostgres("PostgresEventStorageAdapter", () => {
     expect(savedEvents).toEqual(expectedEvents);
   });
 
+  test("every event read returns the stored form version", async () => {
+    const since = "2026-01-01T00:00:00.000Z";
+    const makeEvent = (guid: string, minute: number, formVersion?: string): FormSubmission => ({
+      guid,
+      entityGuid: "entity-1",
+      type: "update-individual",
+      data: { name: "Alice" },
+      timestamp: `2026-01-02T00:0${minute}:00.000Z`,
+      userId: "user-1",
+      syncLevel: SyncLevel.LOCAL,
+      ...(formVersion ? { formVersion } : {}),
+    });
+    await adapter.saveEvents([makeEvent("with-version", 1, "1.0.0+aaaa1111"), makeEvent("without-version", 2)]);
+    const versions = (events: FormSubmission[]) =>
+      Object.fromEntries(events.map((event) => [event.guid, event.formVersion]));
+    const expected = { "with-version": "1.0.0+aaaa1111", "without-version": undefined };
+
+    expect(versions(await adapter.getEvents())).toEqual(expected);
+    expect(versions(await adapter.getEventsSince(since))).toEqual(expected);
+    expect(versions((await adapter.getEventsSincePagination(since, 10)).events)).toEqual(expected);
+  });
+
+  test("initialize adds the form version column to an older events table, or fails loudly", async () => {
+    const legacyUrl = new URL(getConnectionString());
+    legacyUrl.pathname += "_legacy_events";
+    await ensureDatabaseExists(legacyUrl.toString());
+    const impatientUrl = new URL(legacyUrl);
+    impatientUrl.searchParams.set("options", "-c lock_timeout=200");
+    const legacyAdapter = new PostgresEventStorageAdapter(legacyUrl.toString());
+    const impatientAdapter = new PostgresEventStorageAdapter(impatientUrl.toString());
+    const client = new Client({ connectionString: legacyUrl.toString() });
+    await client.connect();
+    const hasColumn = async () => {
+      const { rowCount } = await client.query(
+        "SELECT 1 FROM information_schema.columns WHERE table_name = 'events' AND column_name = 'form_version'",
+      );
+      return rowCount === 1;
+    };
+    try {
+      await legacyAdapter.initialize();
+      await client.query("ALTER TABLE events DROP COLUMN form_version");
+
+      // A long-running read keeps the migration from getting its lock.
+      await client.query("BEGIN");
+      await client.query("SELECT 1 FROM events");
+      await expect(impatientAdapter.initialize()).rejects.toThrow(/lock timeout/);
+      await client.query("ROLLBACK");
+      expect(await hasColumn()).toBe(false);
+
+      // Setup runs once per adapter, but a failed attempt is not remembered.
+      await impatientAdapter.initialize();
+      expect(await hasColumn()).toBe(true);
+    } finally {
+      await client.end();
+      await legacyAdapter.closeConnection();
+      await impatientAdapter.closeConnection();
+    }
+  });
+
   test("saveAuditLog and getAuditLog should work correctly", async () => {
     const timeStamp = new Date().toISOString();
     const auditLogEntries: AuditLogEntry[] = [

@@ -24,9 +24,9 @@ import { store } from '@/store'
 import { EntityForm } from '@/utils/formIoUtils'
 import { reverseTransformEntityData } from '@/utils/reverseTransformData'
 import FormioWrapper from '@/components/FormioWrapper.vue'
-import { SyncLevel, FormClassifier } from '@idpass/data-collect-core'
+import { SyncLevel, resolveEntityForm, type EntityDoc } from '@idpass/data-collect-core'
 import { v4 as uuidv4 } from 'uuid'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useInjiVerification } from '@/composables/useInjiVerification'
 import { usePageTitle } from '@/composables/usePageTitle'
@@ -40,11 +40,28 @@ const syncService = useSyncService()
 const database = useDatabase()
 const tenantapp = ref<TenantAppData>()
 const entityForm = ref<EntityForm>()
+const latestForm = ref<EntityForm>()
 const storedEntityData = ref<unknown>()
+const entityType = ref<EntityDoc['type']>()
 const formio = ref<unknown>()
 const isSubmitting = ref(false)
 const { formListeners } = useUnsavedChanges(isSubmitting)
 const inji = useInjiVerification()
+
+const hasNewerFormVersion = computed(() => {
+  return Boolean(
+    latestForm.value?.version &&
+    entityForm.value?.version &&
+    latestForm.value.version !== entityForm.value.version
+  )
+})
+
+const upgradeToLatestForm = () => {
+  if (!latestForm.value) return
+  entityForm.value = latestForm.value
+  formio.value = latestForm.value.formio
+  setPageTitle(latestForm.value.title ? `Edit ${latestForm.value.title}` : null)
+}
 
 onUnmounted(() => {
   inji.reset()
@@ -77,8 +94,23 @@ onMounted(async () => {
       })
       .exec()
     tenantapp.value = foundDocuments[0]
-    entityForm.value = tenantapp.value.entityForms.find(
+    latestForm.value = tenantapp.value.entityForms.find(
       (entity) => entity.name === route.params.entity
+    )
+
+    const entityData = await store.searchEntities([{ guid: route.params.guid }])
+    if (!entityData || entityData.length === 0) {
+      console.error('Entity not found for edit view')
+      navigateToDetail()
+      return
+    }
+
+    entityType.value = entityData[0].modified.type
+    entityForm.value = resolveEntityForm(
+      tenantapp.value.entityForms,
+      tenantapp.value.entityFormHistory,
+      route.params.entity as string,
+      entityData[0].modified.formVersion
     )
 
     if (!entityForm.value) {
@@ -89,13 +121,6 @@ onMounted(async () => {
 
     setPageTitle(entityForm.value.title ? `Edit ${entityForm.value.title}` : null)
     formio.value = entityForm.value.formio
-
-    const entityData = await store.searchEntities([{ guid: route.params.guid }])
-    if (!entityData || entityData.length === 0) {
-      console.error('Entity not found for edit view')
-      navigateToDetail()
-      return
-    }
 
     const rawData = entityData[0].modified.data
 
@@ -131,16 +156,11 @@ const onSubmit = async (submission: any) => {
   isSubmitting.value = true
   try {
     const entityGuid = route.params.guid
-    const formDefs = tenantapp.value.entityForms.map((f: EntityForm) => ({
-      name: f.name,
-      dependsOn: f.dependsOn,
-    }))
-    const classification = FormClassifier.classifyForm(entityForm.value.name, formDefs)
 
     await store.submitForm({
       guid: uuidv4(),
       entityGuid: entityGuid as string,
-      type: classification.updateEventType,
+      type: `update-${entityType.value}`,
       data: {
         ...submission.data,
         ...(inji.serializeForSave() ?? {}),
@@ -151,7 +171,8 @@ const onSubmit = async (submission: any) => {
       },
       timestamp: new Date().toISOString(),
       userId: 'admin',
-      syncLevel: SyncLevel.LOCAL
+      syncLevel: SyncLevel.LOCAL,
+      ...(entityForm.value.version ? { formVersion: entityForm.value.version } : {}),
     })
     void syncService.refreshCounts()
     navigateToDetail()
@@ -169,8 +190,8 @@ const onFormError = (error: unknown) => {
 <template>
   <v-container v-if="storedEntityData" fluid class="pa-2 pa-sm-4">
     <v-card elevation="0" class="form-shell">
-      <v-card-text class="px-3 px-sm-5 pt-4 pb-2">
-        <div class="d-flex align-center justify-space-between ga-3">
+      <v-card-text class="px-3 pt-3 pb-2 px-sm-5 pt-sm-4">
+        <div class="d-flex flex-wrap align-center justify-space-between ga-2">
           <div class="form-title-block">
             <h2 class="form-title">Edit: {{ entityForm?.title }}</h2>
             <p class="form-subtitle">Update the information below.</p>
@@ -179,14 +200,31 @@ const onFormError = (error: unknown) => {
             v-if="entityForm?.displayTemplate"
             size="x-small"
             variant="flat"
-            class="form-type-chip"
+            class="form-type-chip chip-truncate"
           >
-            {{ entityForm?.displayTemplate }}
+            <span class="text-truncate">{{ entityForm?.displayTemplate }}</span>
           </v-chip>
         </div>
       </v-card-text>
       <v-divider class="mx-3 mx-sm-5" />
-      <v-card-text class="px-3 px-sm-5 pt-3 pb-4">
+      <v-alert
+        v-if="hasNewerFormVersion"
+        type="info"
+        variant="tonal"
+        density="compact"
+        class="mx-3 mx-sm-5 mt-4"
+        data-testid="upgrade-form-banner"
+      >
+        <div class="d-flex align-center justify-space-between ga-2 flex-wrap">
+          <span>
+            Editing with form v{{ entityForm?.version }}. A newer version (v{{ latestForm?.version }}) is available.
+          </span>
+          <v-btn size="x-small" color="primary" variant="tonal" @click="upgradeToLatestForm">
+            Upgrade to latest form
+          </v-btn>
+        </div>
+      </v-alert>
+      <v-card-text class="px-3 pt-3 pb-4 px-sm-5 pt-sm-4 pb-sm-5">
         <FormioWrapper
           :form="formio"
           :submission="{ data: storedEntityData }"
@@ -212,14 +250,15 @@ const onFormError = (error: unknown) => {
 
 .form-title-block {
   min-width: 0;
-  flex: 1;
+  /* The basis reserves room for the title; a chip that no longer fits wraps below it. */
+  flex: 1 1 12rem;
 }
 
 .form-title {
   margin: 0;
   color: var(--text-main);
   font-family: var(--font-family);
-  font-size: 1.375rem;
+  font-size: 1.125rem;
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.2;

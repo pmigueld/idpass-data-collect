@@ -185,6 +185,7 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
           timestamp TIMESTAMPTZ,
           user_id TEXT,
           sync_level INTEGER,
+          form_version TEXT,
           seq SERIAL
         )
       `,
@@ -195,6 +196,8 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
         EXCEPTION WHEN others THEN NULL;
         END $$
       `,
+      // Add the form_version column as a standalone migration so failures are not swallowed.
+      `ALTER TABLE events ADD COLUMN IF NOT EXISTS form_version TEXT`,
       `
         CREATE TABLE IF NOT EXISTS audit_log (
           id SERIAL PRIMARY KEY,
@@ -269,6 +272,7 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
           timestamp: new Date(event.timestamp),
           userId: event.userId,
           syncLevel: event.syncLevel,
+          formVersion: event.formVersion ?? null,
         }).onConflictDoNothing({ target: events.guid }).returning({ guid: events.guid });
         if (inserted.length > 0) {
           guids.push(inserted[0].guid);
@@ -296,6 +300,7 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
         timestamp: events.timestamp,
         userId: events.userId,
         syncLevel: events.syncLevel,
+        formVersion: events.formVersion,
       })
       .from(events)
       .where(eq(events.tenantId, this.tenantId))
@@ -313,6 +318,7 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
         timestamp,
         userId: row.userId || "",
         syncLevel: row.syncLevel ?? SyncLevel.LOCAL,
+        ...(row.formVersion ? { formVersion: row.formVersion } : {}),
       };
     });
   }
@@ -426,6 +432,7 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
         timestamp: events.timestamp,
         userId: events.userId,
         syncLevel: events.syncLevel,
+        formVersion: events.formVersion,
       })
       .from(events)
       .where(and(gt(events.timestamp, timestampValue), eq(events.tenantId, this.tenantId)))
@@ -441,6 +448,7 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
         timestamp: row.timestamp ? new Date(row.timestamp as unknown as Date).toISOString() : "",
         userId: row.userId || "",
         syncLevel: row.syncLevel ?? SyncLevel.LOCAL,
+        ...(row.formVersion ? { formVersion: row.formVersion } : {}),
       };
     });
   }
@@ -471,7 +479,7 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
         // Composite cursor: "timestamp|guid" for deterministic pagination
         const [cursorTimestamp, cursorGuid] = cursorString.split("|", 2);
         query = `
-          SELECT guid, entity_guid, type, data, timestamp, user_id, sync_level
+          SELECT guid, entity_guid, type, data, timestamp, user_id, sync_level, form_version
           FROM events
           WHERE (timestamp > $1 OR (timestamp = $1 AND guid > $2))
           AND tenant_id = $3
@@ -482,7 +490,7 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
       } else {
         // Plain timestamp for backwards compatibility
         query = `
-          SELECT guid, entity_guid, type, data, timestamp, user_id, sync_level
+          SELECT guid, entity_guid, type, data, timestamp, user_id, sync_level, form_version
           FROM events
           WHERE timestamp > $1
           AND tenant_id = $2
@@ -501,6 +509,7 @@ export class PostgresEventStorageAdapter implements EventStorageAdapter {
         timestamp: row.timestamp.toISOString(),
         userId: row.user_id,
         syncLevel: row.sync_level,
+        ...(row.form_version ? { formVersion: row.form_version } : {}),
       }));
 
       let nextCursor: string | null = null;

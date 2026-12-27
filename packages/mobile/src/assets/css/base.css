@@ -78,6 +78,7 @@ a:hover {
 #dy-app .v-main {
   padding-top: calc(var(--v-layout-top) + env(safe-area-inset-top));
   padding-bottom: calc(var(--v-layout-bottom) + env(safe-area-inset-bottom));
+  overflow-x: clip;
 }
 
 /* Card styles - Updated for Humanitarian Tech theme */
@@ -209,6 +210,16 @@ a:hover {
 :focus-visible:not(.v-field *):not(.v-btn):not(.v-list-item):not(.v-expansion-panel *) {
   outline: var(--focus-outline-width) solid var(--focus-outline-color);
   outline-offset: var(--focus-outline-offset);
+}
+
+/* Flex truncation utility (not provided by Vuetify 4) */
+.min-width-0 {
+  min-width: 0;
+}
+
+/* Lets a .text-truncate child of a chip shrink, so long text ends in an ellipsis. */
+.chip-truncate > .v-chip__content {
+  min-width: 0;
 }
 
 /* Touch targets: keep standard/primary buttons at 48px without bloating small or icon buttons */

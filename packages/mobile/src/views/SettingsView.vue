@@ -235,8 +235,8 @@ const devHandleClickClearData = async () => {
 .settings {
   display: flex;
   flex-direction: column;
-  padding: 20px 16px 100px;
-  gap: 24px;
+  padding: 16px 16px 24px;
+  gap: 16px;
 }
 
 .settings-header {
