@@ -18,6 +18,7 @@
  */
 
 import { Pool } from "pg";
+import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import {
   ConflictService,
@@ -53,7 +54,9 @@ export interface BatchResult {
  * or NONE are.
  *
  * The approach:
- * 1. Create storage adapters with the shared Pool (tables already exist from server startup).
+ * 1. Create storage adapters with the shared Pool and initialize their schema.
+ *    This happens before the transaction so setup never waits for a second
+ *    pooled connection while the transaction holds one.
  * 2. Start a Drizzle transaction via `db.transaction()`.
  * 3. Inject the `tx` object into both adapters via `setDrizzleInstance()`.
  * 4. Build the EDM stack (EventStore, EntityStore, EventApplierService).
@@ -95,12 +98,26 @@ export async function processTransactionalBatch(
     // transaction.
     const conflictStore = new ConflictStorePg(pool, tenantId);
 
+    // Schema setup uses the pool before a transaction is opened. Adapter
+    // initialize() is idempotent per adapter instance, so the calls inside the
+    // transaction below reuse this setup instead of asking the pool for another
+    // connection while tx holds one.
+    await eventStorageAdapter.initialize();
+    await entityStorageAdapter.initialize();
+
     // Track the result from inside the transaction callback
     let batchApplied = 0;
     let batchError: { index: number; eventGuid: string; error: string } | null = null;
 
     try {
       await db.transaction(async (tx) => {
+        // Serialize batches for this tenant so each sees the previous batch's
+        // events and hash anchor, keeping the hash chain valid under concurrent
+        // pushes. Different tenants do not block one another.
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtext('sync-push'), hashtext(${tenantId}))`,
+        );
+
         // Inject the transaction context into all three stores so ALL database
         // operations (inserts, updates, queries) run on the same connection
         // within this transaction. If any event in the batch fails, the
