@@ -17,7 +17,7 @@
  * under the License.
  */
 
-import { EntityStore, EventStore } from "../interfaces/types";
+import { EntityDoc, EntityPair, EntityStore, EventStore } from "../interfaces/types";
 import { EventApplierService } from "./EventApplierService";
 
 /**
@@ -74,6 +74,9 @@ export class ProjectionRebuildService {
    * Failed events are recorded but do not stop the rebuild — the process
    * continues with subsequent events.
    *
+   * What each entity has synced is not in the event log. It is read before the
+   * store is cleared and put back afterwards.
+   *
    * @param options.onProgress Optional callback invoked after each batch with current progress
    * @param options.batchSize Number of events to process before invoking onProgress (default 100)
    * @returns Summary of the rebuild operation
@@ -100,6 +103,8 @@ export class ProjectionRebuildService {
 
     const totalEvents = sortedEvents.length;
 
+    const previousEntities = await this.entityStore.getAllEntities();
+
     // Clear existing entity projections before replaying
     await this.entityStore.clearStore();
 
@@ -107,7 +112,7 @@ export class ProjectionRebuildService {
       const event = sortedEvents[i];
 
       try {
-        await this.eventApplierService.replayEvent(event);
+        await this.eventApplierService.replayEvent(event, { replay: true });
         appliedEvents++;
       } catch (err) {
         const errorMessage = err instanceof Error ? err.message : String(err);
@@ -120,6 +125,10 @@ export class ProjectionRebuildService {
       }
     }
 
+    for (const previous of previousEntities) {
+      await this.restoreSyncState(previous);
+    }
+
     return {
       totalEvents,
       appliedEvents,
@@ -127,5 +136,38 @@ export class ProjectionRebuildService {
       errors,
       durationMs: Date.now() - startTime,
     };
+  }
+
+  /**
+   * Give a rebuilt entity the links and sync state it had before.
+   *
+   * A rebuild counts versions anew, so the stored version numbers mean nothing
+   * afterwards. What carries over is whether the entity was settled: with the
+   * external system in `externalSync`, and with devices in the baseline.
+   */
+  private async restoreSyncState({ guid, initial, modified }: EntityPair): Promise<void> {
+    const rebuilt = (await this.entityStore.getEntity(guid))?.modified;
+    if (!rebuilt) return;
+
+    const entity: EntityDoc = {
+      ...rebuilt,
+      data: { ...rebuilt.data },
+      // Decides conflicts and selects what to push, so it has to stay the time of
+      // the last edit.
+      lastUpdated: modified.lastUpdated,
+    };
+    if (modified.externalId) entity.externalId = modified.externalId;
+    if (modified.data?.externalId) entity.data.externalId = modified.data.externalId;
+    if (modified.identifiers) entity.identifiers = modified.identifiers;
+    if (modified.externalSync) {
+      const settled = modified.externalSync.version === modified.version;
+      entity.externalSync = { ...modified.externalSync, version: settled ? entity.version : 0 };
+    }
+
+    let baseline: EntityDoc | null = entity;
+    if (initial?.version !== modified.version) {
+      baseline = initial && { ...initial, version: Math.min(initial.version, entity.version - 1) };
+    }
+    await this.entityStore.saveEntity(baseline, entity);
   }
 }
