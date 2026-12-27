@@ -9,8 +9,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mock_server.config import Settings, get_settings
+from mock_server.db import utc_now
 from mock_server.errors import ConflictError, ForbiddenError, NotFoundError
-from mock_server.models import Group, Identifier, Person
+from mock_server.models import Enrollment, Group, Identifier, Person
 from mock_server.models.identifier import SYSTEM_ID_TYPE
 from mock_server.services._common import new_uuid
 
@@ -26,17 +27,25 @@ class IdentifierService:
 
     # ----- creation helpers used by PersonService/GroupService ---------------
 
-    async def auto_assign_system_id(self, *, person: Person | None = None, group: Group | None = None) -> Identifier:
-        """Auto-insert a ``system_id`` Identifier on Person/Group creation.
+    async def auto_assign_system_id(
+        self,
+        *,
+        person: Person | None = None,
+        group: Group | None = None,
+        enrollment: Enrollment | None = None,
+    ) -> Identifier:
+        """Auto-insert a ``system_id`` Identifier on Person/Group/Enrollment creation.
 
         The value is a fresh UUID; the scheme comes from settings. Callers
         should flush the owning entity first so the FK UUID is available.
         """
-        if (person is None) == (group is None):
-            raise ValueError("auto_assign_system_id: pass exactly one of person/group")
+        owners = [x for x in (person, group, enrollment) if x is not None]
+        if len(owners) != 1:
+            raise ValueError("auto_assign_system_id: pass exactly one of person/group/enrollment")
         ident = Identifier(
             person_uuid=person.uuid if person else None,
             group_uuid=group.uuid if group else None,
+            enrollment_uuid=enrollment.uuid if enrollment else None,
             identifier_type=SYSTEM_ID_TYPE,
             identifier_value=new_uuid(),
             identifier_scheme_id=self.settings.identifier_scheme,
@@ -44,11 +53,13 @@ class IdentifierService:
         )
         self.session.add(ident)
         await self.session.flush()
+        owner_kind = "person" if person else ("group" if group else "enrollment")
+        owner_uuid = person.uuid if person else (group.uuid if group else enrollment.uuid)  # type: ignore[union-attr]
         logger.info(
             "auto-assigned system_id identifier id=%s for %s=%s",
             ident.id,
-            "person" if person else "group",
-            person.uuid if person else (group.uuid if group else None),
+            owner_kind,
+            owner_uuid,
         )
         return ident
 
@@ -63,15 +74,97 @@ class IdentifierService:
         identifier_scheme_id: str | None = None,
         identifier_scheme_name: str | None = None,
     ) -> Identifier:
-        """Attach a new non-system_id identifier to a Person."""
+        """Attach a non-system_id identifier to a Person.
+
+        Repeating a request returns the identifier the Person already has. An
+        identifier held by someone else is a conflict.
+        """
         if identifier_type == SYSTEM_ID_TYPE:
             raise ForbiddenError(f"Identifier type '{SYSTEM_ID_TYPE}' is reserved and assigned by the server.")
         person = await self.session.get(Person, person_uuid)
         if person is None:
             raise NotFoundError(f"Person {person_uuid} not found")
 
+        scheme = identifier_scheme_id or self.settings.identifier_scheme
+        stmt = select(Identifier).where(
+            Identifier.person_uuid == person_uuid,
+            Identifier.identifier_type == identifier_type,
+            Identifier.identifier_value == identifier_value,
+            Identifier.identifier_scheme_id == scheme,
+        )
+        existing = (await self.session.execute(stmt)).scalar_one_or_none()
+        if existing is not None:
+            return existing
+
         ident = Identifier(
             person_uuid=person_uuid,
+            identifier_type=identifier_type,
+            identifier_value=identifier_value,
+            identifier_scheme_id=scheme,
+            identifier_scheme_name=identifier_scheme_name,
+        )
+        self.session.add(ident)
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            raise ConflictError(
+                f"An identifier with scheme/value already exists: {identifier_type}={identifier_value}"
+            ) from exc
+        # Bump person.updated_at so sync notices the new identifier.
+        person.updated_at = utc_now()
+        await self.session.flush()
+        return ident
+
+    async def add_group_identifier(
+        self,
+        group_uuid: str,
+        *,
+        identifier_type: str,
+        identifier_value: str,
+        identifier_scheme_id: str | None = None,
+        identifier_scheme_name: str | None = None,
+    ) -> Identifier:
+        """Attach a new non-system_id identifier to a Group."""
+        if identifier_type == SYSTEM_ID_TYPE:
+            raise ForbiddenError(f"Identifier type '{SYSTEM_ID_TYPE}' is reserved and assigned by the server.")
+        group = await self.session.get(Group, group_uuid)
+        if group is None:
+            raise NotFoundError(f"Group {group_uuid} not found")
+
+        ident = Identifier(
+            group_uuid=group_uuid,
+            identifier_type=identifier_type,
+            identifier_value=identifier_value,
+            identifier_scheme_id=identifier_scheme_id or self.settings.identifier_scheme,
+            identifier_scheme_name=identifier_scheme_name,
+        )
+        self.session.add(ident)
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            raise ConflictError(
+                f"An identifier with scheme/value already exists: {identifier_type}={identifier_value}"
+            ) from exc
+        return ident
+
+    async def add_enrollment_identifier(
+        self,
+        enrollment_uuid: str,
+        *,
+        identifier_type: str,
+        identifier_value: str,
+        identifier_scheme_id: str | None = None,
+        identifier_scheme_name: str | None = None,
+    ) -> Identifier:
+        """Attach a new non-system_id identifier to an Enrollment."""
+        if identifier_type == SYSTEM_ID_TYPE:
+            raise ForbiddenError(f"Identifier type '{SYSTEM_ID_TYPE}' is reserved and assigned by the server.")
+        enrollment = await self.session.get(Enrollment, enrollment_uuid)
+        if enrollment is None:
+            raise NotFoundError(f"Enrollment {enrollment_uuid} not found")
+
+        ident = Identifier(
+            enrollment_uuid=enrollment_uuid,
             identifier_type=identifier_type,
             identifier_value=identifier_value,
             identifier_scheme_id=identifier_scheme_id or self.settings.identifier_scheme,
@@ -96,33 +189,3 @@ class IdentifierService:
         if ident.identifier_type == SYSTEM_ID_TYPE:
             raise ForbiddenError("system_id identifiers cannot be modified or removed.")
         return ident
-
-    async def find_or_create_identifier_for_person(
-        self,
-        person_uuid: str,
-        *,
-        identifier_type: str,
-        identifier_value: str,
-        identifier_scheme_id: str | None = None,
-        identifier_scheme_name: str | None = None,
-    ) -> Identifier:
-        """Return a Person's matching identifier or create one."""
-        if identifier_type == SYSTEM_ID_TYPE:
-            raise ForbiddenError(f"Identifier type '{SYSTEM_ID_TYPE}' is reserved and assigned by the server.")
-        scheme = identifier_scheme_id or self.settings.identifier_scheme
-        stmt = select(Identifier).where(
-            Identifier.person_uuid == person_uuid,
-            Identifier.identifier_type == identifier_type,
-            Identifier.identifier_value == identifier_value,
-            Identifier.identifier_scheme_id == scheme,
-        )
-        existing = (await self.session.execute(stmt)).scalar_one_or_none()
-        if existing is not None:
-            return existing
-        return await self.add_person_identifier(
-            person_uuid,
-            identifier_type=identifier_type,
-            identifier_value=identifier_value,
-            identifier_scheme_id=scheme,
-            identifier_scheme_name=identifier_scheme_name,
-        )

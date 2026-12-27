@@ -169,7 +169,9 @@ async pull(since?: string): Promise<SyncResult> {
 }
 ```
 
-`ExternalSyncManager` owns the pull watermark via `getLastPullExternalSyncTimestamp` / `setLastPullExternalSyncTimestamp` on `EventStore`. The `since` argument is the stored watermark; the manager advances it on successful pull.
+By default `ExternalSyncManager` owns the pull watermark via `getLastPullExternalSyncTimestamp` / `setLastPullExternalSyncTimestamp` on `EventStore`. The `since` argument is the stored watermark, and the manager sets it to the current time after a successful pull.
+
+If the registry reports modification times, let the adapter own the position instead: set `managesPullCursor: true` in the descriptor. The manager then passes no `since` and stores nothing. The mock adapter does this and keeps one cursor per feed in the `EventStore` metadata. Server time and registry time can differ, and a single cursor over several feeds can step over a record saved while a later feed is read.
 
 ### Push pattern — the critical details
 
@@ -177,12 +179,14 @@ Push is where most adapter bugs hide. The mock adapter follows this sequence:
 
 1. Read push watermark from `EventStore.getLastPushExternalSyncTimestamp()`
 2. `entityStore.getModifiedEntitiesSince(watermark)` — get candidates
-3. **Filter stale pulled entities**: if `entity.externalId` is set and `initial.version === modified.version`, the entity was just pulled and hasn't been modified locally — skip it. Without this filter, every pull turns into a re-push that overwrites the remote with its own data.
+3. **Filter entities the registry already holds**: if `entity.externalSync.version === modified.version`, there is nothing to send — skip it. Without this filter, every pull turns into a re-push that overwrites the remote with its own data. Do not compare `initial` with `modified` here: core resets that pair when a device edit reaches the server, so the edit would never be sent
 4. Route each entity: new (no externalId) → `POST`, existing → `PATCH` with `If-Match`
 5. On 412 Precondition Failed: increment `skipped`, not `failed` — concurrent edit, retry later
 6. On 404 on PATCH target: fall back to create — remote record was deleted out-of-band
-7. On successful create: store the remote UUID back via `entityStore.setExternalId(entity.guid, remoteUuid)`
-8. Advance push watermark **only if `failed === 0`** — otherwise the next sync would skip over the failed entities
+7. On successful create: store the remote UUID on the entity right away, without marking the entity as synced
+8. Send dependent records (identifiers, documents, members) that the remote does not hold yet
+9. Set `externalSync.version` to the version that was **sent**. An edit saved during the push has a higher version and stays pending
+10. Move the push watermark to the **start** of the push, and only if nothing failed or has to wait — otherwise the next sync would skip those entities
 
 This is the OpenSPP V2 pattern, battle-tested through the April 2026 sync hardening sprint. See the post-mortem at `.claude/post-mortems/2026-04-16_sync-production-hardening.md` for why each of those rules exists.
 
@@ -231,10 +235,11 @@ The reference uses Jest's built-in `jest.mock("axios")` — no `nock` needed. Co
 - Pull identifier priority (real ID preferred over system_id)
 - Push: stale entity filter, 412 → skipped, 404 → create fallback
 - Push watermark only advances on zero failures
-- `saveExternalIdToEntity` called after successful create
+- External ID stored after a successful create, also when a dependent record then fails
+- An edit saved while a push is running is sent by the next one
 - Second-sync idempotency (run the same sync twice, no duplicates)
 
-Reference: `packages/adapter-mock/src/__tests__/MockRegistrySyncAdapter.test.ts`.
+Reference: `packages/adapter-mock/src/__tests__/`. `MockRegistrySyncAdapter.cycles.test.ts` runs several sync cycles against a fake registry.
 
 ## Step 6 — Register with the backend
 
@@ -293,10 +298,10 @@ Before declaring your adapter done:
 - [ ] Config schema validated by Zod
 - [ ] HTTP client has typed methods + 30s timeout + typed error hierarchy
 - [ ] Pull paginates; respects `since` parameter; advances watermark cleanly
-- [ ] Push filters stale pulled entities (externalId + equal versions)
+- [ ] Push filters entities the registry already holds (`externalSync.version`)
 - [ ] Push uses optimistic concurrency (`If-Match` or equivalent)
 - [ ] Push watermark only advances when `failed === 0`
-- [ ] `saveExternalIdToEntity` called for new creates
+- [ ] External ID stored for new creates before dependent records are sent
 - [ ] 412 counted as `skipped`, not `failed`
 - [ ] Tests cover second-sync idempotency
 - [ ] No PII in logs — hash or redact identifier values

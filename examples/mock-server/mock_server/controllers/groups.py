@@ -5,12 +5,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from litestar import Controller, Request, delete, get, patch, post
+from litestar import Controller, Request, Response, delete, get, patch, post
 from litestar.params import Parameter
 from litestar.status_codes import HTTP_201_CREATED, HTTP_204_NO_CONTENT
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mock_server.auth.guards import jwt_auth_guard
+from mock_server.jsonld import negotiate_response
 from mock_server.schemas import (
     CreateGroup,
     GroupOut,
@@ -36,42 +37,46 @@ class GroupController(Controller):
     @get("/")
     async def list_groups(
         self,
+        request: Request,
         db_session: AsyncSession,
         updated_since: Annotated[datetime | None, Parameter()] = None,
         limit: Annotated[int, Parameter(ge=1, le=500)] = 50,
         offset: Annotated[int, Parameter(ge=0)] = 0,
         search: str | None = None,
-    ) -> PaginatedResponse[GroupOut]:
+    ) -> Response[PaginatedResponse[GroupOut]]:
         """Paged list of groups (sorted by ``updated_at`` ascending)."""
         svc = GroupService(db_session)
         rows, total = await svc.list(updated_since=updated_since, limit=limit, offset=offset, search=search)
         next_offset = offset + limit if offset + limit < total else None
-        return PaginatedResponse[GroupOut](
+        page = PaginatedResponse[GroupOut](
             items=[_to_out(r) for r in rows],
             total=total,
             limit=limit,
             offset=offset,
             next_offset=next_offset,
         )
+        return negotiate_response(request, page, "Group", paginated=True)
 
     @get("/{uuid:str}")
-    async def get_group(self, uuid: str, db_session: AsyncSession) -> GroupOut:
+    async def get_group(self, uuid: str, request: Request, db_session: AsyncSession) -> Response[GroupOut]:
         """Fetch a single Group by UUID."""
         svc = GroupService(db_session)
-        return _to_out(await svc.get(uuid))
+        return negotiate_response(request, _to_out(await svc.get(uuid)), "Group")
 
     @post("/", status_code=HTTP_201_CREATED)
-    async def create_group(self, data: CreateGroup, db_session: AsyncSession) -> GroupOut:
+    async def create_group(self, data: CreateGroup, request: Request, db_session: AsyncSession) -> Response[GroupOut]:
         """Create a Group and auto-assign its ``system_id`` identifier."""
         svc = GroupService(db_session)
-        return _to_out(await svc.create(data))
+        return negotiate_response(request, _to_out(await svc.create(data)), "Group", status_code=HTTP_201_CREATED)
 
     @patch("/{uuid:str}")
-    async def update_group(self, uuid: str, data: UpdateGroup, request: Request, db_session: AsyncSession) -> GroupOut:
+    async def update_group(
+        self, uuid: str, data: UpdateGroup, request: Request, db_session: AsyncSession
+    ) -> Response[GroupOut]:
         """Patch a Group. Honours the optional ``If-Match`` header."""
         if_match = request.headers.get("if-match")
         svc = GroupService(db_session)
-        return _to_out(await svc.update(uuid, data, if_match=if_match))
+        return negotiate_response(request, _to_out(await svc.update(uuid, data, if_match=if_match)), "Group")
 
     @delete("/{uuid:str}", status_code=HTTP_204_NO_CONTENT)
     async def delete_group(self, uuid: str, db_session: AsyncSession) -> None:
@@ -82,11 +87,13 @@ class GroupController(Controller):
     # ----- membership --------------------------------------------------------
 
     @post("/{uuid:str}/members", status_code=HTTP_201_CREATED)
-    async def add_member(self, uuid: str, data: MemberAdd, db_session: AsyncSession) -> GroupOut:
+    async def add_member(
+        self, uuid: str, data: MemberAdd, request: Request, db_session: AsyncSession
+    ) -> Response[GroupOut]:
         """Add a Person to the Group."""
         svc = GroupService(db_session)
         await svc.add_member(uuid, data.person_uuid, role=data.role)
-        return _to_out(await svc.get(uuid))
+        return negotiate_response(request, _to_out(await svc.get(uuid)), "Group", status_code=HTTP_201_CREATED)
 
     @delete("/{uuid:str}/members/{person_uuid:str}", status_code=HTTP_204_NO_CONTENT)
     async def remove_member(self, uuid: str, person_uuid: str, db_session: AsyncSession) -> None:

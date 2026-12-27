@@ -35,6 +35,10 @@ const CLIENT_FORBIDDEN_EVENT_DATA_FIELDS: readonly string[] = [
   "identifierType",
   "changeRequest",
   "_changeRequest",
+  // Only external sync may set group membership records. `externalSync` is
+  // written by the adapter, not by a client submission.
+  "membershipRecords",
+  "externalSync",
 ];
 
 /**
