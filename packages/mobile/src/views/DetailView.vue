@@ -29,7 +29,11 @@ import { useSyncService } from '@/store/syncService'
 import { v4 as uuidv4 } from 'uuid'
 import type { FormSubmission, EntityDoc } from '@idpass/data-collect-core'
 import { SyncLevel } from '@idpass/data-collect-core'
-import { extractEntitySummaryFields } from '@/utils/entitySummary'
+import {
+  extractEntitySummaryFields,
+  redactEntityData,
+  redactEvent,
+} from '@/utils/entitySummary'
 
 const route = useRoute()
 const router = useRouter()
@@ -270,14 +274,30 @@ const getSyncColor = (syncLevel: SyncLevel) => {
   return 'warning'
 }
 
+const summarySource = computed(() => ({
+  forms: tenantapp.value?.entityForms ?? [],
+  openedAs: route.params.entity as string,
+  events: events.value,
+}))
+
 const summaryFields = computed(() => {
   const data = storedEntityData.value?.[0]?.modified?.data as Record<string, unknown> | undefined
-  return extractEntitySummaryFields(data, {
-    forms: tenantapp.value?.entityForms ?? [],
-    openedAs: route.params.entity as string,
-    events: events.value,
-  })
+  return extractEntitySummaryFields(data, summarySource.value)
 })
+
+const redactedEntityData = computed(() =>
+  redactEntityData(
+    storedEntityData.value?.[0]?.modified?.data as Record<string, unknown> | undefined,
+    summarySource.value,
+  ),
+)
+
+const displayEvents = computed(() =>
+  events.value.map((event) => ({
+    event,
+    redacted: redactEvent(event as unknown as Record<string, unknown>, summarySource.value),
+  })),
+)
 
 const getEntityName = () => {
   if (!storedEntityData.value || storedEntityData.value.length === 0) {
@@ -457,10 +477,10 @@ const getEntityName = () => {
       </v-list>
     </template>
 
-    <template v-if="events.length > 0">
+    <template v-if="displayEvents.length > 0">
       <div class="section-heading">Events</div>
       <v-expansion-panels variant="accordion" class="mb-4">
-        <v-expansion-panel v-for="event in events" :key="event.guid">
+        <v-expansion-panel v-for="{ event, redacted } in displayEvents" :key="event.guid">
           <v-expansion-panel-title>
             <div class="d-flex flex-column ga-1 flex-grow-1 mr-2">
               <span class="text-body-2 font-weight-bold">{{ formatEventType(event.type) }}</span>
@@ -475,9 +495,9 @@ const getEntityName = () => {
           <v-expansion-panel-text>
             <div class="text-caption text-medium-emphasis mb-2">by {{ event.userId }}</div>
             <div class="text-overline mb-1">Event Data</div>
-            <pre class="json-block mb-3">{{ JSON.stringify(event.data, null, 2) }}</pre>
+            <pre class="json-block mb-3">{{ JSON.stringify(redacted.data, null, 2) }}</pre>
             <div class="text-overline mb-1">Full Event</div>
-            <pre class="json-block">{{ JSON.stringify(event, null, 2) }}</pre>
+            <pre class="json-block">{{ JSON.stringify(redacted, null, 2) }}</pre>
           </v-expansion-panel-text>
         </v-expansion-panel>
       </v-expansion-panels>
@@ -488,7 +508,7 @@ const getEntityName = () => {
     <v-card rounded="lg">
       <v-card-title class="pa-4">View Entity</v-card-title>
       <v-card-text class="pa-4 pt-0">
-        <pre class="json-block">{{ storedEntityData && storedEntityData[0] ? JSON.stringify(storedEntityData[0].modified.data, null, 2) : '' }}</pre>
+        <pre class="json-block">{{ JSON.stringify(redactedEntityData, null, 2) }}</pre>
       </v-card-text>
       <v-card-actions class="pa-4 pt-0">
         <v-spacer />
